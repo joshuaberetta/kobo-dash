@@ -27,3 +27,5 @@ them live in `../kobo-mcp`; this service hosts, polls and serves them.
 
 - Branch per step (e.g. `step-2`), commit in logical steps, don't push unless asked.
 - `uv sync`; `docker compose up -d db`; `uv run pytest`; `uv run ruff check`.
+- Live: `set -a; source ../kobo-mcp/.dev.vars; set +a; uv run pytest -m live` (makes and
+  deletes a throwaway kf project through kobo-mcp's `scripts/dash_fixture.py`).

@@ -1,6 +1,6 @@
 # Live dashboards from Kobo projects — Plan
 
-Status: **steps 0 and 1 done** (2026-10-18). Step 2 (the poller) next. This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
+Status: **steps 0–2 done** (2026-10-18). Step 3 (the spec and engine) next. This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
 
 Progress:
 - **Step 0: done** (2026-10-18). See the step's entry under "Build order".
@@ -21,6 +21,25 @@ Progress:
     - **Custom routes, not the SDK provider.** The SDK's token endpoint couldn't return the assertion, so the sign-in is two custom routes on kobo-mcp, as the fallback in "Owner identity" allowed.
     - **Owners are identified by server and username, not user uid:** `/me/` gives the username directly, and Kobo usernames don't change.
     - **No client secret.** kobo-dash proves the exchange with PKCE alone, and the assertion is signed, so kobo-mcp and kobo-dash share no secret. kobo-dash has only the public key.
+  - **Staging, 2026-10-18:** kobo-dash-staging is live at `staging.dash.kobolabs.dev`, with kobo-mcp staging's `/sso` routes; the user signed in through the browser.
+- **Step 2: done** (2026-10-18), on branch `step-2` here and `dashboards-step-2` in kobo-mcp.
+  - `kobo.py`: a read-only client with retries, `next` paging, a host guard (no `next` or redirect to another host) and errors that never carry the token.
+  - `poller.py`: one poll, as under "Polling".
+  - `worker.py`: claims due projects with `FOR UPDATE SKIP LOCKED` and a 15-minute lease, so more than one worker is safe.
+  - `crypto.py` and `credentials.py`: the owner's dashboard account. It is checked with `/me/`, the owner's own account is refused, and the token is AES-GCM encrypted under `CRED_KEYS`, bound to owner, server and username.
+  - Admin page: the Kobo access form (add, replace, remove), each dashboard's data status and "Refresh now", with CSRF tokens on the forms.
+  - API: `GET /api/dashboards/{slug}` (with a `data` status block) and `POST /api/dashboards/{slug}/refresh` (202, or 429 within a minute).
+  - Migration `0002`: projects, form versions, submissions, poll runs, credentials, and `dashboards.project_id`.
+  - `.do/staging.yaml` gains the `poller` worker and `CRED_KEYS`.
+  - Tests: 72 unit tests against an in-memory fake of Kobo's `/data/` (`tests/fake_kobo.py`), plus `tests/live/test_live_poll.py`.
+  - **Acceptance: the live test passed on kf, 2026-10-18.** On a throwaway project shared view-only with the dashboard account, an added, an edited and a deleted submission each showed after one poll. Unsharing gave `no_access` with its message, and the cached rows were kept. kobo-mcp's `scripts/dash_fixture.py` makes and deletes the project, since only kobo-mcp can create submissions.
+  - **Changed from the design while building:**
+    - **Kobo access is built now, not in step 5:** the poller can't run without the dashboard account's token.
+    - **Validation changes are refetched,** like edits, not patched in place. The cached JSON then always matches Kobo's.
+    - **The reconcile runs on every poll below 5,000 cached rows.** Above that it runs on every 6th poll since the last one, and the first poll of a large project doesn't reconcile.
+    - **`no_access` retries every 6 hours,** so a re-share is noticed without the owner doing anything. `token_refused` and `needs_account` wait for the owner to save a token, which makes their projects due at once.
+    - **A dashboard poll is triggered by `next_poll_at = now`,** which the worker picks up within `POLL_TICK` (5 s). There is no separate queue.
+    - **One project row per (server, asset)** carries the owner. If ownership moves in Kobo, the next `create_dashboard` (checked by kobo-mcp) moves it here too.
 
 Asked for (2026-10-18): during a team call, Claude Desktop used this MCP to read a Kobo project, designed an HTML dashboard and published it as a public artifact; "refresh the data" re-pulled the submissions and republished at the same link (9 → 14 responses). Do the same **outside Claude's artifact hosting**:
 
@@ -308,15 +327,15 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
    - Results go into the KB (§5.1, §10).
    - *Done when* every ⚠ above has an answer.
 1. **Skeleton:** repo, `uv`, Starlette, Postgres + migrations, `/healthz`, the owner assertion check, sign-in via kobo-mcp, Dockerfile, DO app with web + worker components.
-   - *Done when* an owner can sign in on staging and a signed assertion from kobo-mcp creates an empty dashboard. **Done locally, 2026-10-18** (see Progress); not yet on staging.
+   - *Done when* an owner can sign in on staging and a signed assertion from kobo-mcp creates an empty dashboard. **Done 2026-10-18:** the assertion locally, the sign-in on staging (see Progress).
 2. **Poller:** project jobs, incremental pull, reconcile, form versions, status, limits.
-   - *Done when* a live test sees an added, an edited and a deleted submission reflected within one interval, and the access-removed path shows its message.
+   - *Done when* a live test sees an added, an edited and a deleted submission reflected within one interval, and the access-removed path shows its message. **Done 2026-10-18** (see Progress).
 3. **Spec + engine:** the pydantic spec, measures, filters, base query, payloads with `n`, and the first widgets (KPI, bar, stacked bar, donut, histogram, time line, table, text).
    - *Done when* unit tests match hand-computed numbers and `get_submission_stats` on the same data.
 4. **Viewer frontend:** React + Vite, widgets ported from ven-eq-rna, Chart/Table/Details, Copy-as-TSV, language switch, filters, public and password access with sessions, and live updates over SSE with the polling fallback.
    - *Done when* the sports-survey dashboard from the call can be rebuilt as a spec, renders public, and works behind a password, and a password change signs viewers out.
    - *And when* a submission added in Kobo appears in an already-open tab within one poll interval, with no reload, and keeps the viewer's filters and table page. A hidden tab catches up when it is shown again.
-5. **Admin page:** the v1 settings above, with revisions and delete.
+5. **Admin page:** the v1 settings above, with revisions and delete. (Kobo access and "Refresh now" came early, in step 2.)
 6. **More widgets:** ordinal and Likert matrix, Borda ranking, point map, choropleth with uploaded boundaries, top text values, custom HTML sandbox.
 7. **MCP tools** in kobo-mcp, including the generator and the confirm-gated delete.
    - *Done when* a fresh project goes from "make me a dashboard of this project" to a live, auto-refreshing public dashboard in one chat, with no manual step except setting access.

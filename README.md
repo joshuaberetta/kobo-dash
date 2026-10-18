@@ -5,8 +5,12 @@ through the [kobo-mcp](../kobo-mcp) connector; the poller keeps them up to date 
 and open browsers update by themselves. The design and build order are in
 [`plans/dashboards-plan.md`](plans/dashboards-plan.md).
 
-Built so far (step 1): owner sign-in through kobo-mcp, the owner API that kobo-mcp's
-tools will call, and a minimal admin page.
+Built so far:
+- **Step 1:** owner sign-in through kobo-mcp, the owner API that kobo-mcp's tools will call,
+  and a minimal admin page.
+- **Step 2:** the poller worker (`worker.py`, `poller.py`), the submission cache, owners'
+  dashboard accounts stored encrypted (`credentials.py`, `crypto.py`), and in the admin
+  page each dashboard's data status, "Refresh now" and Kobo access.
 
 ## Develop
 
@@ -30,7 +34,16 @@ PYTHONPATH=src uv run python -m kobo_dash
 ```
 
 Then open `http://127.0.0.1:8101/admin`, or run `scripts/smoke_signin.py` (see its
-docstring) to drive the sign-in with a test token.
+docstring) to drive the sign-in with a test token. The poller is a third process:
+`PYTHONPATH=src uv run python -m kobo_dash.worker` (it needs `DATABASE_URL` and `CRED_KEYS`).
+
+Live test (kf, makes and deletes a throwaway project through kobo-mcp's
+`scripts/dash_fixture.py`):
+
+```sh
+set -a; source ../kobo-mcp/.dev.vars; set +a
+uv run pytest -m live
+```
 
 ## How owners are identified
 
@@ -54,6 +67,6 @@ Before the first deploy:
 
 1. Create the GitHub repo `joshuaberetta/kobo-dash` and push `main`.
 2. `doctl apps create --spec .do/staging.yaml`, then set `SECRET_KEY` and `DASH_PUBLIC_KEY`
-   in the console.
+   in the console, and `CRED_KEYS` on both web and poller (one value, step 2).
 3. On kobo-mcp staging, set `DASH_URL=https://staging.dash.kobolabs.dev` and the matching
    `DASH_SIGNING_KEY` (SECRET), and deploy the `dashboards-step-1` branch there.

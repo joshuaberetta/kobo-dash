@@ -1,9 +1,9 @@
-# DigitalOcean App Platform spec (staging). Apply with:
-#   doctl apps create --spec .do/staging.yaml            (first time)
-#   doctl apps update <app-id> --spec .do/staging.yaml   (afterwards)
-# SECRET values (SECRET_KEY, DASH_PUBLIC_KEY is public but kept with them) are set in the
-# App Platform console, never here. kobo-mcp staging needs DASH_URL and the matching
-# DASH_SIGNING_KEY (kobo-mcp auth/sso.py: dash_key_pair()).
+# DigitalOcean App Platform spec (staging). First time: doctl apps create --spec .do/staging.yaml
+# SECRET values (SECRET_KEY, CRED_KEYS, and DASH_PUBLIC_KEY, which is public but kept with
+# them) live only in DO, never here; CRED_KEYS goes on web and poller. Once the app runs,
+# don't apply this file as-is (its empty SECRETs could blank the live ones): fetch the live
+# spec with `doctl apps spec get <app-id>`, merge the change in, and apply that instead.
+# kobo-mcp staging needs DASH_URL and the matching DASH_SIGNING_KEY (auth/sso.py).
 name: kobo-dash-staging
 region: nyc
 alerts:
@@ -68,4 +68,25 @@ services:
       - key: SECRET_KEY
         scope: RUN_TIME
         type: SECRET
-# The poller (step 2) is added here as a worker.
+      # Encrypts dashboard-account tokens. The same value on web (stores) and worker (uses).
+      - key: CRED_KEYS
+        scope: RUN_TIME
+        type: SECRET
+workers:
+  # The poller: claims due projects, so more instances are safe (worker.py).
+  - name: poller
+    github:
+      repo: joshuaberetta/kobo-dash
+      branch: main
+      deploy_on_push: true
+    dockerfile_path: Dockerfile
+    run_command: python -m kobo_dash.worker
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    envs:
+      - key: DATABASE_URL
+        scope: RUN_TIME
+        value: ${db.DATABASE_URL}
+      - key: CRED_KEYS
+        scope: RUN_TIME
+        type: SECRET
