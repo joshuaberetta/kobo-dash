@@ -1,6 +1,6 @@
 # Live dashboards from Kobo projects — Plan
 
-Status: **steps 0–6 done** (2026-10-19). Step 7 (the MCP tools, in kobo-mcp) next. This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
+Status: **all build steps (0–7) done** (2026-10-19). What's left is under "Later" and "Open questions"; deploying steps 3–7 to staging is a merge away (see the README). This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
 
 Progress:
 - **Step 0: done** (2026-10-18). See the step's entry under "Build order".
@@ -123,6 +123,33 @@ Progress:
   - **Tests:**
     - 154 unit tests: `tests/sample2.py`, whose numbers are worked out by hand; `test_widgets.py`; `test_frames.py`.
     - 2 browser tests. The new one renders every step 6 widget and reads the frame's own DOM ("Top: Swim"). Screenshots were checked in both themes.
+- **Step 7: done** (2026-10-19), on branch `step-7` here and `dashboards-step-7` in kobo-mcp.
+  - **kobo-mcp `tools/dashboards.py`:** `create_dashboard`, `generate_dashboard_layout`, `get_dashboard`, `list_dashboards`, `update_dashboard`, `set_dashboard_settings`, `refresh_dashboard`, `get_dashboard_data`, `list_dashboard_revisions`, `revert_dashboard` and `delete_dashboard`.
+    - They are registered only when dashboards are on. The homepage documents them between `<!-- dash -->` markers, and the server instructions gain a dashboards paragraph.
+    - Each call to kobo-dash carries a fresh 60-second assertion. The Kobo token is never sent: the fake kobo-dash in the unit tests asserts that on every request.
+  - **`create_dashboard`:**
+    - Owner only (`owner__username`), kf and eu only. It has a dry run by default, which lists what would happen.
+    - It shares the project with the named dashboard account, view-only, unless that account can already view it, and warns if the account can do more than view. It refuses the owner's own account.
+    - `layout="auto"` saves a first layout. The result tells the agent the dashboard starts offline, and whether the owner still has to add the account's token in Kobo access.
+  - **The generator** (`dashlayout.generate`): a responses KPI and a cumulative timeline, then by type, two to a row: bars for select_one and select_multiple, a mean KPI for numbers, a timeline for dates, a map for geopoints.
+    - Filters: a date range on `_submission_time`, plus up to two select_ones with 2–20 choices.
+    - **Free text is left out on purpose**, since its answers would show as written, and the result says so.
+    - Select_ones whose labels read like a scale are listed as ordinal candidates for the user to confirm; they are never assumed.
+  - **`update_dashboard`'s ops:** `add_widget`, `update_widget` (a deep merge; `null` removes a key), `remove_widget`, `move_widget`, `add_page`, `remove_page`, `set` (title, language, theme, filters, base, min_n) and `replace`. The tool's description carries a compact widget reference.
+  - **`set_dashboard_settings`:** access and refresh in minutes, never a password. **`delete_dashboard`** sits behind `tools/confirm.py`, and its token is bound to the dashboard and its current revision. kobo-dash's `DELETE` needs an assertion with `delete` set to that slug, which kobo-mcp signs only after the gate.
+  - **kobo-dash API added:** `GET /api/me`, a fuller `GET /api/dashboards/{slug}` (problems, `shown_as_written`, boundaries, `effective_access`), `GET …/revisions`, `POST …/revisions/{id}/restore`, and `DELETE /api/dashboards/{slug}`.
+  - **Tests:** kobo-mcp has 902 unit tests (13 new in `test_dashboards.py`, plus the homepage test with dashboards on); kobo-dash has 155.
+  - **Acceptance: passed live on kf, 2026-10-19** (kobo-mcp `scripts/verify_dash_tools.py`, with kobo-dash's web and poller running locally):
+    1. A fresh project went through `create_dashboard`: the dry run, then the view-only share and a 4-widget layout.
+    2. The owner's one manual step (the dashboard account's token) was done directly in kobo-dash.
+    3. `set_dashboard_settings` made it public.
+    4. The public viewer API showed 2 responses after the first poll, then 3 after a new submission was polled.
+    5. `update_dashboard` added a table, after which `comment` appeared in `shown_as_written`. `revert_dashboard` restored the first layout.
+    6. The two-step `delete_dashboard` removed it, and the viewer then answered 404. The project was deleted.
+  - **Changed from the design while building:**
+    - **`set_dashboard_settings` takes `refresh_minutes`** (0, 5, 15, 60, 360, 1440), which is easier for an agent than seconds.
+    - **The generator puts every question on one page** rather than one per form group: simpler to edit, and pages are one `add_page` away.
+    - **`get_dashboard_data` was added**, so the agent can read the numbers it built and describe them.
 
 Asked for (2026-10-18): during a team call, Claude Desktop used this MCP to read a Kobo project, designed an HTML dashboard and published it as a public artifact; "refresh the data" re-pulled the submissions and republished at the same link (9 → 14 responses). Do the same **outside Claude's artifact hosting**:
 
@@ -429,7 +456,7 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
    - *And when* a submission added in Kobo appears in an already-open tab within one poll interval, with no reload, and keeps the viewer's filters and table page. A hidden tab catches up when it is shown again. **Done 2026-10-19** (see Progress).
 5. **Admin page:** the v1 settings above, with revisions and delete. (Kobo access and "Refresh now" came early, in step 2.) **Done 2026-10-19** (see Progress).
 6. **More widgets:** ordinal and Likert matrix, Borda ranking, point map, choropleth with uploaded boundaries, top text values, custom HTML sandbox. **Done 2026-10-19** (see Progress).
-7. **MCP tools** in kobo-mcp, including the generator and the confirm-gated delete.
+7. **MCP tools** in kobo-mcp, including the generator and the confirm-gated delete. **Done 2026-10-19** (see Progress).
    - *Done when* a fresh project goes from "make me a dashboard of this project" to a live, auto-refreshing public dashboard in one chat, with no manual step except setting access.
 
 ## Later

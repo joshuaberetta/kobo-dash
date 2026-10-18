@@ -17,6 +17,12 @@ Built so far:
   public and password access (`access.py`, `viewer.py`), and live updates over
   Server-Sent Events (`live.py`). `examples/sports-survey.json` rebuilds the call's
   dashboard on `tests/sample.py`'s form.
+- **Step 5:** the owner's settings page (`settings.py`): refresh, presentation, approved-only,
+  what's shown as written, indexing and embedding, a new link, a logo, history and delete.
+- **Step 6:** ordinal scales, Likert matrices, rankings, point maps, choropleths from uploaded
+  boundary layers (`boundaries.py`), and sandboxed custom HTML frames.
+- **Step 7:** the API kobo-mcp's dashboard tools call (`/api/me`, revisions, delete); the
+  tools themselves are in kobo-mcp (`tools/dashboards.py`).
 
 ## Develop
 
@@ -73,6 +79,15 @@ assertions (kobo-mcp `auth/sso.py`), and kobo-dash checks them with `DASH_PUBLIC
   checked that the caller owns the project.
 
 Each assertion works once (`used_assertions`), lives 60 s, and must be for kf or eu.
+
+## Deploying steps 3–7
+
+Merging into `main` deploys web, the poller and the pre-deploy migrations (`0003`–`0006`)
+with no new secrets. The web service's spec gained `CLIENT_IP_HEADER=do-connecting-ip`
+(step 4); add it to the live app (console, or merge it into `doctl apps spec get`). The
+viewer is built inside the Docker image. kobo-mcp's dashboard tools need its branch
+`dashboards-step-7` on staging; they appear once `DASH_URL` and `DASH_SIGNING_KEY` are set
+there (they already are).
 
 ## Deploy (staging)
 
