@@ -78,7 +78,10 @@ export function App() {
     <TooltipProvider>
       <div ref={rootRef} className={`viz-root${dark ? " viz-dark" : ""}`}>
         <header className="dash-header">
-          <h1>{page.title}</h1>
+          <div className="brand">
+            {page.logo && <img src={page.logo} alt="" height={36} />}
+            <h1>{page.title}</h1>
+          </div>
           <div className="dash-meta">
             <span title={live === "live" ? "Updates appear by themselves" : live === "polling" ? "Checking for updates every minute" : "Reconnecting"}>
               <span className={`live-dot${live === "live" || live === "polling" ? "" : " off"}`} />

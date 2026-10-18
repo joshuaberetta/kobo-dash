@@ -1,6 +1,6 @@
 # Live dashboards from Kobo projects — Plan
 
-Status: **steps 0–4 done** (2026-10-19). Step 5 (the admin page) next. This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
+Status: **steps 0–5 done** (2026-10-19). Step 6 (more widgets) next. This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
 
 Progress:
 - **Step 0: done** (2026-10-18). See the step's entry under "Build order".
@@ -89,6 +89,18 @@ Progress:
     - **No "live updates off" setting yet.** Live updates are always on; the setting can come with step 5's other settings if it's wanted.
     - **"Due now" uses the database's clock** (`func.now()`) everywhere the app schedules a poll, so the app and the worker never disagree about whether something is due.
     - **`CLIENT_IP_HEADER`** (`do-connecting-ip` on DO) is new in the web service's spec.
+- **Step 5: done** (2026-10-19), on branch `step-5`. `/admin/d/{slug}` holds every v1 setting; `settings.py` has the logic.
+  - **Who can see it:** access, the password, and the link (from step 4). Also "let search engines list it" (public only), up to 10 https origins allowed to embed it (public only, since the password cookie isn't sent in a cross-site frame), and **"Make a new link"**: a new slug, with open viewers of the old one closed. That is how an owner revokes a leaked link.
+  - **Updates:** the refresh interval (manual, 5 min, 15 min, 1 h, 6 h, daily) and "Refresh now".
+  - **Presentation and data** (saved as a spec revision by "admin", so it can be undone): title, default language (the form's languages), theme (light with OS dark, always light, always dark), accent colour, the minimum group size, and **"Only approved submissions"**, which adds or removes one `base` condition and keeps the others.
+  - **Answers shown as written** (`settings.exposure`): table columns, free-text fields in bars, and free-text select filters, whose values become choices. Free text, geopoints and `_submitted_by` are flagged, with a warning when the dashboard is public.
+  - **Logo:** PNG, JPEG or WebP (checked by magic bytes, not just the type), at most 200 KB. It is stored on the row and served at `/logo/{slug}/{digest}` to whoever may view the dashboard. It appears in the viewer's header.
+  - **History:** the last 20 revisions, with "Restore", which saves the old spec as a new revision.
+  - **Delete:** two steps. The first shows what goes, and that Kobo is untouched, and carries a 10-minute token bound to the dashboard and its current revision; the second deletes. The dashboard and its revisions go. The project's cache (submissions, form versions, poll runs) goes too, unless another dashboard uses it. Open viewers are closed.
+  - Forms redirect after saving (a flash message in the session), carry the session CSRF token, and run no scripts.
+  - Migration `0005`: `dashboards.logo`, `logo_type`, `logo_digest`.
+  - **Tests:** 139 unit tests (`tests/test_settings.py` covers each setting, the refusals, restore, the delete token's binding, and keeping a shared cache). The browser test still passes.
+  - **Not built:** a "live updates off" switch (nobody needs it yet) and a custom slug. A new random slug covers the leaked-link case without making links guessable.
 
 Asked for (2026-10-18): during a team call, Claude Desktop used this MCP to read a Kobo project, designed an HTML dashboard and published it as a public artifact; "refresh the data" re-pulled the submissions and republished at the same link (9 → 14 responses). Do the same **outside Claude's artifact hosting**:
 
@@ -393,7 +405,7 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
 4. **Viewer frontend:** React + Vite, widgets ported from ven-eq-rna, Chart/Table/Details, Copy-as-TSV, language switch, filters, public and password access with sessions, and live updates over SSE with the polling fallback.
    - *Done when* the sports-survey dashboard from the call can be rebuilt as a spec, renders public, and works behind a password, and a password change signs viewers out.
    - *And when* a submission added in Kobo appears in an already-open tab within one poll interval, with no reload, and keeps the viewer's filters and table page. A hidden tab catches up when it is shown again. **Done 2026-10-19** (see Progress).
-5. **Admin page:** the v1 settings above, with revisions and delete. (Kobo access and "Refresh now" came early, in step 2.)
+5. **Admin page:** the v1 settings above, with revisions and delete. (Kobo access and "Refresh now" came early, in step 2.) **Done 2026-10-19** (see Progress).
 6. **More widgets:** ordinal and Likert matrix, Borda ranking, point map, choropleth with uploaded boundaries, top text values, custom HTML sandbox.
 7. **MCP tools** in kobo-mcp, including the generator and the confirm-gated delete.
    - *Done when* a fresh project goes from "make me a dashboard of this project" to a live, auto-refreshing public dashboard in one chat, with no manual step except setting access.

@@ -102,6 +102,7 @@ export type PagePayload = {
   status: string;
   theme?: { preset?: string; accent?: string };
   owner?: string | null;
+  logo?: string | null;
 };
 
 export type FilterValues = Record<string, unknown>;
