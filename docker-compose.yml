@@ -1,0 +1,14 @@
+# Local Postgres for development and tests: `docker compose up -d db`.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: kobo_dash
+      POSTGRES_PASSWORD: kobo_dash
+      POSTGRES_DB: kobo_dash
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:

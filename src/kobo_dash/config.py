@@ -1,0 +1,51 @@
+"""Settings from the environment. The plan is plans/dashboards-plan.md."""
+
+from functools import lru_cache
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings
+
+# The Kobo servers dashboards can read (plan, "Decisions": kf and eu only).
+DEFAULT_SERVERS = "https://kf.kobotoolbox.org,https://eu.kobotoolbox.org"
+
+
+class Settings(BaseSettings):
+    # postgresql+asyncpg://user:pass@host:5432/db
+    database_url: str = "postgresql+asyncpg://kobo_dash:kobo_dash@127.0.0.1:5433/kobo_dash"
+    # This service's public URL, and kobo-mcp's, which signs owners in.
+    public_url: str = "https://dash.kobolabs.dev"
+    mcp_url: str = "https://mcp.kobolabs.dev"
+    # The Ed25519 public key matching kobo-mcp's DASH_SIGNING_KEY: base64url, 32 bytes.
+    dash_public_key: str = ""
+    # Signs the session and sign-in cookies. Any long random string; SECRET.
+    secret_key: str = ""
+    session_ttl: int = 12 * 3600
+    allowed_servers: str = DEFAULT_SERVERS
+    host: str = "127.0.0.1"
+    port: int = 8000
+
+    @field_validator("database_url")
+    @classmethod
+    def _asyncpg_url(cls, value: str) -> str:
+        """DO gives `postgresql://...?sslmode=require`; asyncpg wants its own scheme and
+        `ssl=` instead of `sslmode=`."""
+        parts = urlsplit(value)
+        scheme = parts.scheme
+        if scheme in ("postgres", "postgresql"):
+            scheme = "postgresql+asyncpg"
+        query = [("ssl" if k == "sslmode" else k, v) for k, v in parse_qsl(parts.query)]
+        return urlunsplit(parts._replace(scheme=scheme, query=urlencode(query)))
+
+    @property
+    def servers(self) -> frozenset[str]:
+        return frozenset(s.strip().rstrip("/") for s in self.allowed_servers.split(",") if s)
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.public_url.startswith("https://")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
