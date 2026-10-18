@@ -1,6 +1,6 @@
 # Live dashboards from Kobo projects — Plan
 
-Status: **steps 0–5 done** (2026-10-19). Step 6 (more widgets) next. This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
+Status: **steps 0–6 done** (2026-10-19). Step 7 (the MCP tools, in kobo-mcp) next. This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
 
 Progress:
 - **Step 0: done** (2026-10-18). See the step's entry under "Build order".
@@ -101,6 +101,28 @@ Progress:
   - Migration `0005`: `dashboards.logo`, `logo_type`, `logo_digest`.
   - **Tests:** 139 unit tests (`tests/test_settings.py` covers each setting, the refusals, restore, the delete token's binding, and keeping a shared cache). The browser test still passes.
   - **Not built:** a "live updates off" switch (nobody needs it yet) and a custom slug. A new random slug covers the leaked-link case without making links guessable.
+- **Step 6: done** (2026-10-19), on branch `step-6`.
+  - **Ordinal scales:** `bar` with `options.ordinal` (and an optional `order`, low to high) keeps the scale order and shades on the ordinal ramp. The ramp is 5 steps, validated with the dataviz skill's `--ordinal` check in both modes; 7 steps failed its gap check. Scales over 5 levels use one hue and let the order carry the meaning.
+  - **New measures:** `ordinal_mean` (mean level, with the nearest level's label), `mode`, and `pct_of_answers` (its denominator is the answers given, not the respondents).
+  - **`matrix`** (a Likert block): one 100% bar per question on a shared scale. Ordinal, or `diverging`: red and blue arms of up to 3 validated steps around a neutral gray middle. Labels sit inside a segment only when it is at least 12%, in a per-mode ink chosen for that fill.
+  - **`ranking`:** Borda scores from 1st/2nd/3rd choice questions or a rank block's levels. Weights default to n…1 and can be given.
+  - **`map`:** geopoints (or `_geolocation`) grouped into cells of `precision` decimal places (default 2, about 1 km), drawn as area-scaled dots in SVG. The owner's boundary layer can be drawn as outlines.
+    - **No tile basemap:** that would load from another host, which the CSP forbids. A basemap is "later", with an allowed tile host.
+    - Unset fixes (0, 0) and unreadable points are counted, not drawn. A precision of 4 or finer is flagged in the exposure list.
+  - **`choropleth`:** answer codes joined to a boundary layer's code property (never names), in 5 equal classes from 0 to the maximum. Areas with no answers get a neutral fill. Codes missing from the layer are listed in Details.
+  - **Boundary layers** (`boundaries.py`):
+    - Owners upload GeoJSON polygons in the admin page (3 MB and 5000 features at most), naming the layer's key and the property holding the codes.
+    - Only the code, a name and the geometry (rounded to 5 places) are kept, so no other property reaches viewers.
+    - They are served at `GET /api/d/{slug}/boundaries/{key}`. `check()` reports a spec naming a layer that doesn't exist.
+  - **`custom`** (owner HTML), as designed under "Custom HTML":
+    - `/frame/{slug}/{widget}` answers only `Sec-Fetch-Dest: iframe` and checks viewer access. It sends `Content-Security-Policy: sandbox allow-scripts; connect-src 'none'; frame-ancestors 'self'`, and the iframe has `sandbox="allow-scripts"`.
+    - A bridge script is prepended to the owner's HTML: `window.dash.data`, a `dash:data` event, `<html data-theme>`, and base styles for light and dark.
+    - The page posts the payloads of the widgets in `uses` on load, after each live update, and on a theme change. The HTML itself never appears in the page payload.
+  - **Free-text "top values"** needed no new widget: it is a `bar` on a text field, already flagged in the exposure list.
+  - Migration `0006`: `boundaries`.
+  - **Tests:**
+    - 154 unit tests: `tests/sample2.py`, whose numbers are worked out by hand; `test_widgets.py`; `test_frames.py`.
+    - 2 browser tests. The new one renders every step 6 widget and reads the frame's own DOM ("Top: Swim"). Screenshots were checked in both themes.
 
 Asked for (2026-10-18): during a team call, Claude Desktop used this MCP to read a Kobo project, designed an HTML dashboard and published it as a public artifact; "refresh the data" re-pulled the submissions and republished at the same link (9 → 14 responses). Do the same **outside Claude's artifact hosting**:
 
@@ -406,13 +428,14 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
    - *Done when* the sports-survey dashboard from the call can be rebuilt as a spec, renders public, and works behind a password, and a password change signs viewers out.
    - *And when* a submission added in Kobo appears in an already-open tab within one poll interval, with no reload, and keeps the viewer's filters and table page. A hidden tab catches up when it is shown again. **Done 2026-10-19** (see Progress).
 5. **Admin page:** the v1 settings above, with revisions and delete. (Kobo access and "Refresh now" came early, in step 2.) **Done 2026-10-19** (see Progress).
-6. **More widgets:** ordinal and Likert matrix, Borda ranking, point map, choropleth with uploaded boundaries, top text values, custom HTML sandbox.
+6. **More widgets:** ordinal and Likert matrix, Borda ranking, point map, choropleth with uploaded boundaries, top text values, custom HTML sandbox. **Done 2026-10-19** (see Progress).
 7. **MCP tools** in kobo-mcp, including the generator and the confirm-gated delete.
    - *Done when* a fresh project goes from "make me a dashboard of this project" to a live, auto-refreshing public dashboard in one chat, with no manual step except setting access.
 
 ## Later
 
 - `preview_dashboard` as an MCP App.
+- A tile basemap under maps (needs an allowed tile host in the viewer's CSP).
 - A webhook accelerator for near-instant updates.
 - A visual layout editor in the admin page.
 - PDF and PNG export (ven-eq-rna's Typst report and server-side SVG charts).

@@ -6,6 +6,7 @@ import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { num, pct, seriesColor } from "../format";
 import type { BarPayload } from "../types";
+import { ordinal } from "./colors";
 import { useChanged } from "./useChanged";
 
 type Opts = { label?: "count" | "pct" | "pct_count"; stack?: boolean };
@@ -77,7 +78,7 @@ export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
                 </div>
               ) : (
                 <div className="bar-track">
-                  <div className="bar-fill mark" style={{ width: `${(metric(c) / max) * 80}%` }}
+                  <div className="bar-fill mark" style={{ width: `${(metric(c) / max) * 80}%`, ...(w.levels ? { background: ordinal(w.categories.indexOf(c), w.levels) } : {}) }}
                     {...tipTarget(tip, value(c.count, c.pct, opts.label), c.label)} />
                   <span className={`bar-value${flash ? " changed" : ""}`}>{value(c.count, c.pct, opts.label)}</span>
                 </div>

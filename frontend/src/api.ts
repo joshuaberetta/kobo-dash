@@ -63,3 +63,12 @@ export function fetchVersion() {
 }
 
 export const eventsUrl = `${base}/events`;
+
+export type Feature = { code: string; name: string | null; geometry: { type: "Polygon" | "MultiPolygon"; coordinates: any } };
+const layers = new Map<string, Promise<{ features: Feature[] }>>();
+
+/** A boundary layer's geometry, fetched once per page load. */
+export function fetchBoundary(key: string) {
+  if (!layers.has(key)) layers.set(key, get<{ features: Feature[] }>(`/boundaries/${encodeURIComponent(key)}`));
+  return layers.get(key)!;
+}

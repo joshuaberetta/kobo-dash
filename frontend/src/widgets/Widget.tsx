@@ -2,6 +2,11 @@ import { Figure } from "../components/Figure";
 import { Markdown } from "../components/Markdown";
 import type { BarPayload, FilterValues, Widget as W } from "../types";
 import { Bars } from "./Bars";
+import { Choropleth } from "./Choropleth";
+import { Custom } from "./Custom";
+import { MapPoints } from "./MapPoints";
+import { Matrix } from "./Matrix";
+import { Ranking } from "./Ranking";
 import { DataTable } from "./DataTable";
 import { Donut } from "./Donut";
 import { Histogram } from "./Histogram";
@@ -11,6 +16,7 @@ import { Timeline } from "./Timeline";
 type Props = {
   w: W;
   hero: boolean;
+  dark: boolean;
   filters: FilterValues;
   language?: string;
   dataVersion: number;
@@ -23,7 +29,7 @@ function slots(w: BarPayload): Map<string, number> {
   return m;
 }
 
-export function Widget({ w, hero, filters, language, dataVersion }: Props) {
+export function Widget({ w, hero, dark, filters, language, dataVersion }: Props) {
   switch (w.type) {
     case "kpi":
       return <Kpi w={w} hero={hero} />;
@@ -39,5 +45,15 @@ export function Widget({ w, hero, filters, language, dataVersion }: Props) {
       return <DataTable w={w} filters={filters} language={language} dataVersion={dataVersion} />;
     case "text":
       return <Figure><Markdown text={w.markdown} /></Figure>;
+    case "matrix":
+      return <Matrix w={w} />;
+    case "ranking":
+      return <Ranking w={w} />;
+    case "map":
+      return <MapPoints w={w} />;
+    case "choropleth":
+      return <Choropleth w={w} />;
+    case "custom":
+      return <Custom w={w} dark={dark} />;
   }
 }

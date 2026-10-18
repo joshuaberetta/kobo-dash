@@ -27,6 +27,19 @@
   --series-8: #e34948;
   --critical: #d03b3b;
   --warning: #fab219;
+  /* Ordinal ramp (validated --ordinal, 5 steps light to dark); scales over 5 levels use
+     one hue and let the order carry the meaning. Diverging arms: blue and red, 3 steps
+     each from validated ramps, around a neutral gray. */
+  --ord-1: #86b6ef; --ord-2: #5598e7; --ord-3: #2a78d6; --ord-4: #1c5cab; --ord-5: #104281;
+  --pos-1: #86b6ef; --pos-2: #2a78d6; --pos-3: #104281;
+  --neg-1: #ee9190; --neg-2: #d8403f; --neg-3: #8f2220;
+  --neutral: #e1e0d9;
+  --nodata: #efeee9;
+  /* Ink for a label set inside each fill: dark on the light steps, white on the dark. */
+  --on-ord-1: #0b0b0b; --on-ord-2: #0b0b0b; --on-ord-3: #fff; --on-ord-4: #fff; --on-ord-5: #fff;
+  --on-pos-1: #0b0b0b; --on-pos-2: #fff; --on-pos-3: #fff;
+  --on-neg-1: #0b0b0b; --on-neg-2: #fff; --on-neg-3: #fff;
+  --on-neutral: #0b0b0b; --on-series-1: #fff;
 }
 
 .viz-dark {
@@ -49,6 +62,15 @@
   --series-6: #008300;
   --series-7: #9085e9;
   --series-8: #e66767;
+  --ord-1: #184f95; --ord-2: #256abf; --ord-3: #3987e5; --ord-4: #6da7ec; --ord-5: #9ec5f4;
+  --pos-1: #184f95; --pos-2: #3987e5; --pos-3: #9ec5f4;
+  --neg-1: #a32a28; --neg-2: #e34948; --neg-3: #f2a3a2;
+  --neutral: #383835;
+  --nodata: #242423;
+  --on-ord-1: #fff; --on-ord-2: #fff; --on-ord-3: #0b0b0b; --on-ord-4: #0b0b0b; --on-ord-5: #0b0b0b;
+  --on-pos-1: #fff; --on-pos-2: #0b0b0b; --on-pos-3: #0b0b0b;
+  --on-neg-1: #fff; --on-neg-2: #0b0b0b; --on-neg-3: #0b0b0b;
+  --on-neutral: #fff; --on-series-1: #fff;
 }
 
 * { box-sizing: border-box; }
@@ -232,3 +254,21 @@ table.data td.num { font-variant-numeric: tabular-nums; text-align: right; }
 @media (forced-colors: active) {
   .bar-fill, .seg, svg.chart .col { forced-color-adjust: none; }
 }
+
+/* -- matrix, ranking, maps, frames ------------------------------------------- */
+.matrix { display: grid; gap: 8px; }
+.matrix-row { display: grid; grid-template-columns: minmax(7rem, 32%) 1fr; gap: 0.6rem;
+  align-items: center; }
+.stack100 { display: flex; gap: 2px; height: 20px; }
+.stack100 .seg:first-child { border-radius: 4px 0 0 4px; }
+.stack100 .seg:last-child { border-radius: 0 4px 4px 0; }
+.seg-label { font-size: 0.72rem; line-height: 20px; text-align: center; overflow: hidden;
+  white-space: nowrap; }
+svg.chart .area-shape { stroke: var(--surface-1); stroke-width: 0.6; }
+svg.chart .outline { fill: none; stroke: var(--axis); stroke-width: 1; }
+svg.chart .bubble { fill: var(--series-1); fill-opacity: 0.55; stroke: var(--surface-1);
+  stroke-width: 2; }
+.scale-legend { display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem;
+  color: var(--text-muted); margin-top: 0.4rem; }
+.scale-legend .key { width: 22px; height: 10px; border-radius: 2px; display: inline-block; }
+iframe.custom { width: 100%; border: 0; display: block; background: transparent; }

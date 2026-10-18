@@ -6,12 +6,15 @@ import { useChanged } from "./useChanged";
 const MEASURE: Record<string, string> = {
   count: "Count", pct_of_respondents: "Share of respondents who answered (%)",
   mean: "Mean", median: "Median", sum: "Sum", min: "Lowest", max: "Highest", distinct: "Distinct answers",
+  pct_of_answers: "Share of all answers (%)", mode: "Most common answer", ordinal_mean: "Average level",
 };
 
 export function Kpi({ w, hero }: { w: KpiPayload; hero: boolean }) {
   const flash = useChanged(w.value);
-  const shown = w.suppressed ? "—" : w.measure === "pct_of_respondents" && typeof w.value === "number"
-    ? `${num(w.value, 1)}%` : num(w.value, 1);
+  const percent = w.measure === "pct_of_respondents" || w.measure === "pct_of_answers";
+  const shown = w.suppressed ? "—" : percent && typeof w.value === "number" ? `${num(w.value, 1)}%` : num(w.value, 1);
+  const sub = w.measure === "ordinal_mean" && w.nearest ? `≈ ${w.nearest}, on a scale of 1–${w.levels}`
+    : w.measure === "mode" && w.mode_count ? `${num(w.mode_count)} gave it` : undefined;
   return (
     <Figure
       title={w.title ?? MEASURE[w.measure]}
@@ -22,7 +25,7 @@ export function Kpi({ w, hero }: { w: KpiPayload; hero: boolean }) {
         {w.suppressed && <><dt>Hidden</dt><dd>Fewer answers than this dashboard's minimum group size.</dd></>}</dl>}
     >
       <div className={`kpi-value${hero ? " hero" : ""}${flash ? " changed" : ""}`}>{shown}</div>
-      {nLine(w.n, w.denominator)}
+      {nLine(w.n, w.denominator, sub)}
     </Figure>
   );
 }

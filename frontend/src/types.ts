@@ -33,12 +33,52 @@ export type BarPayload = Common & {
   series?: Series[];
   more_series?: number;
   options?: { label?: "count" | "pct" | "pct_count"; stack?: boolean };
+  levels?: number;
 };
+
+export type MatrixPayload = Common & {
+  type: "matrix";
+  scale: { name: string; label: string }[];
+  diverging: boolean;
+  rows: { field: string; label: string; n: number; not_on_scale: number;
+    segments: { name: string; label: string; count: number | null; pct: number | null; suppressed?: boolean }[] }[];
+};
+
+export type RankingPayload = Common & {
+  type: "ranking";
+  items: { name: string; label: string; score: number; first: number }[];
+  weights: number[];
+  more: number;
+};
+
+export type MapPayload = Common & {
+  type: "map";
+  points: { lat: number; lon: number; count: number }[];
+  bounds: { south: number; west: number; north: number; east: number } | null;
+  precision: number;
+  invalid: number;
+  hidden: number;
+  boundary?: string | null;
+};
+
+export type ChoroplethPayload = Common & {
+  type: "choropleth";
+  areas: { code: string; label: string; count: number | null; pct: number | null; suppressed?: boolean }[];
+  boundary: string;
+  measure: "count" | "pct";
+  missing?: number;
+};
+
+export type CustomPayload = { id: string; type: "custom"; title?: string | null; height: number;
+  uses: string[]; frame: string; data: Record<string, unknown> };
 
 export type KpiPayload = Common & {
   type: "kpi";
   measure: string;
   value: number | string | null;
+  nearest?: string;
+  levels?: number;
+  mode_count?: number;
 };
 
 export type Bin = { from: number; to: number; count: number | null; pct: number | null;
@@ -73,6 +113,11 @@ export type TablePayload = Common & {
 export type TextPayload = { id: string; type: "text"; markdown: string };
 
 export type Widget =
+  | MatrixPayload
+  | RankingPayload
+  | MapPayload
+  | ChoroplethPayload
+  | CustomPayload
   | BarPayload
   | KpiPayload
   | HistogramPayload
