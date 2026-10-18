@@ -8,11 +8,12 @@ kobo-mcp sets it only after checking, with the owner's own token, that they own 
 import json
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from kobo_dash import assertions, dashboards, db, owners
+from kobo_dash import assertions, dashboards, db, engine, owners, views
 from kobo_dash.models import Owner
 
 MAX_BODY = 64_000
@@ -103,3 +104,124 @@ async def refresh_dashboard(request: Request) -> JSONResponse:
         return _error(404, str(exc))
     except dashboards.TooSoon as exc:
         return _error(429, str(exc))
+
+
+MAX_SPEC = 512_000
+
+
+def _problems(exc: ValidationError) -> list[str]:
+    """pydantic's errors as short lines: where, then what."""
+    out = []
+    for e in exc.errors()[:20]:
+        where = ".".join(str(p) for p in e.get("loc", ()))
+        out.append(f"{where}: {e.get('msg')}" if where else str(e.get("msg")))
+    return out
+
+
+async def get_spec(request: Request) -> JSONResponse:
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            spec, rev = await views.current_spec(s, d)
+            return _ok({"spec": spec.dump(), "revision": rev.id})
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+    except views.NotReady as exc:
+        return _error(409, str(exc))
+
+
+async def put_spec(request: Request) -> JSONResponse:
+    """Save a whole new spec as a revision. 400 lists what is invalid; a valid spec that
+    doesn't fit the form is saved, and `problems` says what to fix."""
+    raw = await request.body()
+    if len(raw) > MAX_SPEC:
+        return _error(400, "The spec is too large.")
+    try:
+        body = json.loads(raw or b"{}")
+    except ValueError:
+        return _error(400, "The body must be JSON.")
+    if not isinstance(body, dict) or not isinstance(body.get("spec"), dict):
+        return _error(400, 'Send {"spec": {...}, "note": "..."}.')
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            note = body.get("note")
+            rev, problems = await views.save_spec(
+                s, d, body["spec"], "mcp", note[:500] if isinstance(note, str) else None
+            )
+            return _ok({"revision": rev.id, "problems": problems})
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+    except ValidationError as exc:
+        return JSONResponse(
+            {"error": "The spec isn't valid.", "problems": _problems(exc)},
+            status_code=400,
+            headers=_HEADERS,
+        )
+
+
+def _filters(request: Request) -> dict[str, Any] | None:
+    raw = request.query_params.get("filters")
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        raise engine.BadFilter("filters must be a JSON object.") from None
+    if not isinstance(value, dict):
+        raise engine.BadFilter("filters must be a JSON object.")
+    return value
+
+
+async def get_widgets(request: Request) -> JSONResponse:
+    """A page's widget payloads, as viewers will get them (the owner's preview)."""
+    q = request.query_params
+    try:
+        filters = _filters(request)
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            body = await views.page(s, d, q.get("page"), filters, q.get("language"))
+            return _ok(body)
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+    except (views.NotReady, engine.BadFilter) as exc:
+        return _error(409 if isinstance(exc, views.NotReady) else 400, str(exc))
+
+
+async def get_table_rows(request: Request) -> JSONResponse:
+    q = request.query_params
+    try:
+        filters = _filters(request)
+        page_no = int(q.get("page", "1"))
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            body = await views.table_page(
+                s,
+                d,
+                request.path_params["widget"],
+                filters=filters,
+                language=q.get("language"),
+                page_no=page_no,
+                search=q.get("q", ""),
+                sort=q.get("sort"),
+                descending=None if "desc" not in q else q["desc"] == "1",
+            )
+            return _ok(body)
+    except ValueError:
+        return _error(400, "page must be a number.")
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+    except (views.NotReady, engine.BadFilter) as exc:
+        return _error(409 if isinstance(exc, views.NotReady) else 400, str(exc))

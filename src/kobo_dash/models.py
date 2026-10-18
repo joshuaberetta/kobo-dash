@@ -56,6 +56,11 @@ class Dashboard(Base):
     owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
     asset_uid: Mapped[str] = mapped_column(String(64))
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    # The current spec; None until the first one is saved. use_alter: the two tables
+    # point at each other.
+    spec_revision_id: Mapped[int | None] = mapped_column(
+        ForeignKey("spec_revisions.id", use_alter=True, name="dashboards_spec_revision_fkey")
+    )
     title: Mapped[str] = mapped_column(Text)
     # New dashboards are offline until the owner chooses (plan, "Viewer access").
     access: Mapped[str] = mapped_column(String(16), server_default=OFFLINE)
@@ -168,3 +173,17 @@ class PollRun(Base):
     deleted: Mapped[int] = mapped_column(Integer, server_default="0")
     reconciled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class SpecRevision(Base):
+    """Every saved spec, so an edit (often an agent's) can be undone."""
+
+    __tablename__ = "spec_revisions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    dashboard_id: Mapped[int] = mapped_column(ForeignKey("dashboards.id"), index=True)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # "mcp" or "admin"
+    author: Mapped[str] = mapped_column(String(16))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()

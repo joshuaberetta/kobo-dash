@@ -1,6 +1,6 @@
 # Live dashboards from Kobo projects — Plan
 
-Status: **steps 0–2 done** (2026-10-18). Step 3 (the spec and engine) next. This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
+Status: **steps 0–3 done** (2026-10-18). Step 4 (the viewer) next. This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
 
 Progress:
 - **Step 0: done** (2026-10-18). See the step's entry under "Build order".
@@ -40,6 +40,27 @@ Progress:
     - **`no_access` retries every 6 hours,** so a re-share is noticed without the owner doing anything. `token_refused` and `needs_account` wait for the owner to save a token, which makes their projects due at once.
     - **A dashboard poll is triggered by `next_poll_at = now`,** which the worker picks up within `POLL_TICK` (5 s). There is no separate queue.
     - **One project row per (server, asset)** carries the owner. If ownership moves in Kobo, the next `create_dashboard` (checked by kobo-mcp) moves it here too.
+- **Step 3: done** (2026-10-18), on branch `step-3` here and `dashboards-step-2` in kobo-mcp.
+  - `form.py`: questions from the stored form, trimmed from kobo-mcp's `describe.py`, with labels in any form language and metadata fields.
+  - `spec.py`: the schema-1 spec (pydantic, unknown keys refused, unique ids) and `check()` against the form: missing fields, fields inside a repeat, wrong types.
+  - `engine.py`: the KPI, bar (with `by`), donut, histogram, timeline, table and text widgets, plus conditions, filters and `min_n`.
+  - `views.py`: the caches, `save_spec` (a new revision, and NOTIFY `dash_layout`) and page and table computation.
+  - API: `GET`/`PUT /api/dashboards/{slug}/spec`, `GET …/widgets` and `GET …/widgets/{id}/rows`.
+  - Migration `0003`: `spec_revisions` and `dashboards.spec_revision_id`.
+  - Tests:
+    - 115 unit tests, including `tests/sample.py`, a 10-row table whose numbers are worked out by hand;
+    - `tests/live/test_live_engine.py`.
+  - **Acceptance: passed, 2026-10-18.**
+    - The unit tests match the hand-computed numbers.
+    - Live on kf, the engine's choice counts and percentages, and the mean, median, min and max, equal kobo-mcp's `summarize_submissions` on the same throwaway project. That tool replaced `get_submission_stats` in the criterion, since it is the one with per-question numbers.
+    - kobo-mcp's `scripts/dash_fixture.py` gained `summary` and `add <uid> [sport] [hours]`.
+  - **Changed from the design while building:**
+    - **Plain Python instead of Polars** (see "Computation").
+    - **`base` is a list of conditions, not a Mongo `base_query`.**
+    - **Bar `sort` is `count`, `form` or `label`.**
+    - **Stacked bars:** with `by`, each category carries `segments` per group, with `pct` as the share of that group's respondents, so grouped and stacked charts read the same payload. There are at most 12 groups.
+    - **Fields inside repeats** are refused by `check()` for now, and so are timelines on non-date fields.
+    - **A spec that doesn't fit the form is still saved,** with its `problems` listed: a form may change after the spec is written. Only a spec that is invalid in itself is refused (400).
 
 Asked for (2026-10-18): during a team call, Claude Desktop used this MCP to read a Kobo project, designed an HTML dashboard and published it as a public artifact; "refresh the data" re-pulled the submissions and republished at the same link (9 → 14 responses). Do the same **outside Claude's artifact hosting**:
 
@@ -137,20 +158,22 @@ Versioned JSON (`"schema": 1`), validated with pydantic on every write. Each wri
 ```jsonc
 {
   "schema": 1,
-  "title": {"en": "Sports survey", "es": "Encuesta deportiva"},
-  "language": "default",                 // or a form translation; viewers can switch
+  "title": {"English (en)": "Sports survey", "es": "Encuesta deportiva"},  // or plain text
+  "language": "es",                      // default for viewers; they can switch
   "theme": {"preset": "kobo", "accent": "#2f6fdf", "logo": null},
   "filters": [                           // global, apply to every widget
     {"id": "f1", "field": "region", "kind": "select"},
     {"id": "f2", "field": "_submission_time", "kind": "date_range"}
   ],
-  "base_query": {"_validation_status.uid": "validation_status_approved"},  // optional
+  "base": [                              // optional, ANDed, before every filter
+    {"field": "_validation_status", "op": "eq", "value": "validation_status_approved"}
+  ],
   "pages": [{
     "id": "p1", "title": "Overview",
     "rows": [
       {"widgets": [
         {"id": "w1", "type": "kpi", "measure": {"op": "count"}, "title": "Responses"},
-        {"id": "w2", "type": "bar", "field": "sport_now", "options": {"top": 10, "sort": "desc", "label": "pct_count"}},
+        {"id": "w2", "type": "bar", "field": "sport_now", "options": {"top": 10, "sort": "count", "label": "pct_count"}},
         {"id": "w3", "type": "bar", "field": "sport_now", "by": "gender", "options": {"stack": true}}
       ]},
       {"widgets": [
@@ -162,7 +185,10 @@ Versioned JSON (`"schema": 1`), validated with pydantic on every write. Each wri
 ```
 
 - **Fields** are referenced by full xpath (`group/question`). Labels and choice labels come from the stored form version in the chosen language (every `label::lang` column, not just es/en).
-- **Measures** are a typed enum, never free text (ven-eq-rna parsed rules out of strings, which broke easily): `count`, `pct_of_respondents`, `pct_of_answers`, `mean`, `median`, `sum`, `min`, `max`, `mode`, `ordinal_mean`, `borda`, `distinct`.
+- **Measures** are a typed enum, never free text (ven-eq-rna parsed rules out of strings, which broke easily). Built in step 3: `count`, `pct_of_respondents`, `mean`, `median`, `sum`, `min`, `max`, `distinct`. To come with the step 6 widgets: `pct_of_answers`, `mode`, `ordinal_mean`, `borda`.
+- **Conditions** (`base`, and a widget's own `where`) are `{field, op, value}`, ANDed, with `op` one of `eq ne in nin gt gte lt lte exists missing has`. This is our own small language, not Mongo, so a spec can only ask for what the engine supports. `has` means "this choice is among the answers" for select_multiple; `eq` there compares the whole answer. Number tests never match a non-numeric answer.
+- **Filters** are `select` (any of the chosen values), `date_range` (`{from, to}`, inclusive, on the date part as written) and `number_range` (`{min, max}`).
+- **Spec texts** (titles, notes, markdown) are plain strings, or maps keyed by the form's language name, its code or its bare name, with `default` as the fallback.
 - **Every widget payload carries its `n` and denominator**, so the Chart, Table and Details tabs can show where each number comes from (ven-eq-rna's `chart-data-tables` and `chart-calculation-details`).
 - **An optional `min_n` per widget or dashboard** hides small groups. Off by default and not enforced, as decided; the admin page suggests it for public dashboards.
 
@@ -207,9 +233,13 @@ Not carried over: the key-informant → community grouping, the review queue and
 ## Computation
 
 - kobo-dash computes every widget on the server from the submission cache. The browser gets payloads, never the cache.
-- **v1 engine:** load a project's cached submissions into a Polars frame, keyed by `(asset, data_version)`, then apply the base query, the filters, and then the measure. Results are cached by `(data_version, spec_revision, widget_id, filters)`. Every poll that changes data bumps `data_version`.
-- Revisit DuckDB or SQL over JSONB if the 100k cap is raised.
-- `GET /api/d/{slug}/widgets?filters=…` returns every widget on a page in one response. `GET /api/d/{slug}/widgets/{id}/rows?page=…` pages a table.
+- **v1 engine (built in step 3):** plain Python over the cached rows (`engine.py`), not Polars as first planned. At the 100k cap that is fast enough. It is also easy to keep identical to kobo-mcp's `summarize_submissions`, and it adds no dependency.
+  - Rows are cached per `(project, data_version)` and forms per version and language. Payloads are cached per `(data_version, spec revision, widget, filters, language, table args)` (`views.py`).
+  - Every poll that changes data bumps `data_version`, so stale entries are never read again.
+- Revisit Polars, DuckDB or SQL over JSONB if profiling or a higher cap calls for it.
+- `GET /api/d/{slug}/widgets?filters=…` returns every widget on a page in one response, and `GET /api/d/{slug}/widgets/{id}/rows?page=…` pages a table. Both come in step 4, for viewers.
+  - The owner already has the same thing in step 3: `GET /api/dashboards/{slug}/widgets?page=&filters=&language=` and `…/widgets/{id}/rows?page=&q=&sort=&desc=`.
+  - The spec is saved with `PUT /api/dashboards/{slug}/spec` and read with `GET` on the same path.
 - **Exposure:** the API serves only the fields a widget references. The owner's admin page lists, per dashboard, the fields that leave the server as **raw values** (table columns, points, custom-widget rows). Tool results repeat that list whenever a public dashboard exposes raw text, geopoints or `_submitted_by`, so the agent can tell the user.
 
 ## Live updates in open browsers
@@ -331,7 +361,7 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
 2. **Poller:** project jobs, incremental pull, reconcile, form versions, status, limits.
    - *Done when* a live test sees an added, an edited and a deleted submission reflected within one interval, and the access-removed path shows its message. **Done 2026-10-18** (see Progress).
 3. **Spec + engine:** the pydantic spec, measures, filters, base query, payloads with `n`, and the first widgets (KPI, bar, stacked bar, donut, histogram, time line, table, text).
-   - *Done when* unit tests match hand-computed numbers and `get_submission_stats` on the same data.
+   - *Done when* unit tests match hand-computed numbers and `get_submission_stats` on the same data. **Done 2026-10-18,** against `summarize_submissions` (see Progress).
 4. **Viewer frontend:** React + Vite, widgets ported from ven-eq-rna, Chart/Table/Details, Copy-as-TSV, language switch, filters, public and password access with sessions, and live updates over SSE with the polling fallback.
    - *Done when* the sports-survey dashboard from the call can be rebuilt as a spec, renders public, and works behind a password, and a password change signs viewers out.
    - *And when* a submission added in Kobo appears in an already-open tab within one poll interval, with no reload, and keeps the viewer's filters and table page. A hidden tab catches up when it is shown again.

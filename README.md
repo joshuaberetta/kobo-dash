@@ -11,6 +11,8 @@ Built so far:
 - **Step 2:** the poller worker (`worker.py`, `poller.py`), the submission cache, owners'
   dashboard accounts stored encrypted (`credentials.py`, `crypto.py`), and in the admin
   page each dashboard's data status, "Refresh now" and Kobo access.
+- **Step 3:** the dashboard spec (`spec.py`), the engine that turns cached rows into widget
+  payloads (`engine.py`, `views.py`), and the owner API to save a spec and preview pages.
 
 ## Develop
 

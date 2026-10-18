@@ -1,0 +1,225 @@
+"""Running the engine for a dashboard: its spec, its project's cached rows and form.
+
+Rows are cached in memory per (project, data_version), forms per (project, version)
+and payloads per (data_version, spec revision, widget, filters, language, table args),
+so many viewers of one dashboard cost one computation. A poll that changes data bumps
+data_version, which makes new keys; old entries age out of the LRUs. Cached payloads are
+shared: callers must not change them.
+"""
+
+import json
+from collections import OrderedDict
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from kobo_dash import engine
+from kobo_dash import form as forms
+from kobo_dash import spec as specs
+from kobo_dash.models import Dashboard, FormVersion, Project, SpecRevision, Submission
+
+LAYOUT_CHANNEL = "dash_layout"
+ROW_SETS = 8
+FORMS = 32
+PAYLOADS = 4096
+
+
+class Lru(OrderedDict):
+    def __init__(self, size: int) -> None:
+        super().__init__()
+        self.size = size
+
+    def get_or(self, key: Any, make: Any) -> Any:
+        if key in self:
+            self.move_to_end(key)
+            return self[key]
+        value = self[key] = make()
+        if len(self) > self.size:
+            self.popitem(last=False)
+        return value
+
+
+_rows: Lru = Lru(ROW_SETS)
+_forms: Lru = Lru(FORMS)
+_payloads: Lru = Lru(PAYLOADS)
+
+
+class NotReady(Exception):
+    """No spec yet, or no data/form yet; the message is safe to show."""
+
+
+def clear_caches() -> None:
+    for cache in (_rows, _forms, _payloads):
+        cache.clear()
+
+
+async def rows(s: AsyncSession, project: Project) -> list[engine.Row]:
+    key = (project.id, project.data_version)
+    if key in _rows:
+        return _rows.get_or(key, list)
+    found = list(
+        await s.scalars(
+            select(Submission.data)
+            .where(Submission.project_id == project.id)
+            .order_by(Submission.kobo_id)
+        )
+    )
+    return _rows.get_or(key, lambda: found)
+
+
+async def form_content(s: AsyncSession, project: Project) -> dict[str, Any] | None:
+    if not project.deployed_version_id:
+        return None
+    return await s.scalar(
+        select(FormVersion.content).where(
+            FormVersion.project_id == project.id,
+            FormVersion.version_id == project.deployed_version_id,
+        )
+    )
+
+
+async def form(s: AsyncSession, project: Project, language: str | None) -> forms.Form:
+    key = (project.id, project.deployed_version_id, language)
+    if key in _forms:
+        return _forms.get_or(key, lambda: None)
+    content = await form_content(s, project)
+    if content is None:
+        raise NotReady("The project hasn't been read from Kobo yet.")
+    return _forms.get_or(key, lambda: forms.build(content, language))
+
+
+async def current_spec(s: AsyncSession, d: Dashboard) -> tuple[specs.Spec, SpecRevision]:
+    if d.spec_revision_id is None:
+        raise NotReady("This dashboard has no layout yet.")
+    rev = await s.get(SpecRevision, d.spec_revision_id)
+    assert rev is not None
+    return specs.parse(rev.spec), rev
+
+
+async def save_spec(
+    s: AsyncSession, d: Dashboard, raw: Any, author: str, note: str | None = None
+) -> tuple[SpecRevision, list[str]]:
+    """Validate and store a new revision. Returns it with the problems found against
+    the deployed form (empty if it fits, or if the form isn't known yet). Raises
+    pydantic.ValidationError for a spec that isn't valid at all."""
+    spec = specs.parse(raw)
+    problems: list[str] = []
+    project = await s.get(Project, d.project_id) if d.project_id else None
+    if project is not None:
+        content = await form_content(s, project)
+        if content is not None:
+            problems = specs.check(spec, forms.build(content, spec.language))
+    rev = SpecRevision(dashboard_id=d.id, spec=spec.dump(), author=author, note=note)
+    s.add(rev)
+    await s.flush()
+    d.spec_revision_id = rev.id
+    d.updated_at = datetime.now(UTC)
+    # Open viewers re-render on this (step 4).
+    await s.execute(
+        text("SELECT pg_notify(:c, :m)"), {"c": LAYOUT_CHANNEL, "m": f"{d.id}:{rev.id}"}
+    )
+    return rev, problems
+
+
+def _key(*parts: Any) -> str:
+    return json.dumps(parts, sort_keys=True, default=str)
+
+
+async def page(
+    s: AsyncSession,
+    d: Dashboard,
+    page_id: str | None = None,
+    filters: dict[str, Any] | None = None,
+    language: str | None = None,
+) -> dict[str, Any]:
+    """Every widget on one page (the first if page_id is None), with what the page needs
+    around them: the page list, filters with their choices, and the data's age."""
+    spec, rev = await current_spec(s, d)
+    project = await s.get(Project, d.project_id) if d.project_id else None
+    if project is None:
+        raise NotReady("This dashboard has no project.")
+    f = await form(s, project, language or spec.language)
+    # The form's own name for the language ("es" -> "Español (es)"), for spec texts.
+    language = f.language
+    data = await rows(s, project)
+    chosen = next((p for p in spec.pages if p.id == page_id), None) if page_id else spec.pages[0]
+    if chosen is None:
+        raise NotReady(f"There is no page {page_id!r}.")
+    widgets = []
+    for row in chosen.rows:
+        out_row = []
+        for w in row.widgets:
+            key = _key(project.data_version, rev.id, w.id, filters or {}, language)
+            out_row.append(
+                _payloads.get_or(
+                    key, lambda w=w: engine.compute(w, data, spec, f, filters, language)
+                )
+            )
+        widgets.append(out_row)
+    return {
+        "title": engine.text_for(spec.title, language) or d.title,
+        "language": f.language,
+        "languages": f.languages,
+        "pages": [{"id": p.id, "title": engine.text_for(p.title, language)} for p in spec.pages],
+        "page": chosen.id,
+        "filters": [_filter(fd, f, data, language) for fd in spec.filters],
+        "rows": widgets,
+        "data_version": project.data_version,
+        "spec_revision": rev.id,
+        "as_of": project.last_ok_at.isoformat() if project.last_ok_at else None,
+        "status": project.status,
+    }
+
+
+def _filter(fd: specs.FilterDef, f: forms.Form, data: list[engine.Row], language: str | None):
+    out: dict[str, Any] = {
+        "id": fd.id,
+        "kind": fd.kind,
+        "field": fd.field,
+        "label": engine.text_for(fd.label, language)
+        or (f.get(fd.field).label if f.get(fd.field) else None)
+        or fd.field,
+    }
+    if fd.kind == "select":
+        q = f.get(fd.field)
+        choices = dict(q.choices) if q and q.choices else {}
+        if not choices:  # free text or metadata: the values that occur, most common first
+            seen: dict[str, int] = {}
+            for r in data:
+                v = engine.raw(r, fd.field)
+                if engine.answered(v):
+                    seen[str(v)] = seen.get(str(v), 0) + 1
+            choices = {v: v for v in sorted(seen, key=lambda v: -seen[v])[:200]}
+        out["choices"] = [{"name": k, "label": v} for k, v in choices.items()]
+    return out
+
+
+async def table_page(
+    s: AsyncSession,
+    d: Dashboard,
+    widget_id: str,
+    *,
+    filters: dict[str, Any] | None = None,
+    language: str | None = None,
+    page_no: int = 1,
+    search: str = "",
+    sort: str | None = None,
+    descending: bool | None = None,
+) -> dict[str, Any]:
+    spec, rev = await current_spec(s, d)
+    w = spec.widget(widget_id)
+    if w is None or w.type != "table":
+        raise NotReady(f"There is no table {widget_id!r}.")
+    project = await s.get(Project, d.project_id) if d.project_id else None
+    if project is None:
+        raise NotReady("This dashboard has no project.")
+    f = await form(s, project, language or spec.language)
+    language = f.language
+    data = await rows(s, project)
+    args = {"page": page_no, "search": search[:200], "sort": sort, "descending": descending}
+    key = _key(project.data_version, rev.id, w.id, filters or {}, language, args)
+    return _payloads.get_or(
+        key, lambda: engine.compute(w, data, spec, f, filters, language, **args)
+    )

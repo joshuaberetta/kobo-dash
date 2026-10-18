@@ -24,6 +24,14 @@ class FakeKobo:
         self.status = 200  # forced status for every call, e.g. 401, 404, 503
         self.calls: list[str] = []
         self.users = {GOOD: "bob_dash", OWNER_TOKEN: "bob"}
+        self.content: dict[str, Any] = {"survey": [{"type": "text", "name": "sport"}]}
+
+    def load(self, content: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+        """Serve this form and these submissions (each with its `_id`)."""
+        self.content = content
+        for row in rows:
+            self.rows[row["_id"]] = {"meta/instanceID": f"uuid:{row['_id']}", **row}
+        self.next_id = max([self.next_id, *self.rows])
 
     # -- changing the project ----------------------------------------------
 
@@ -63,7 +71,7 @@ class FakeKobo:
             "deployed_version_id": self.version,
             "deployment__submission_count": len(self.rows),
             "deployment__last_submission_time": max(times) if times else None,
-            "content": {"survey": [{"type": "text", "name": "sport"}], "version": self.version},
+            "content": self.content,
         }
 
     def handle(self, request: httpx.Request) -> httpx.Response:

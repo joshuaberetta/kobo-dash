@@ -78,7 +78,9 @@ async def database():
 
     get_settings.cache_clear()
     async with db.engine().begin() as c:
-        await c.run_sync(Base.metadata.drop_all)
+        # A fresh schema each run, whatever an older run left behind.
+        await c.execute(text("DROP SCHEMA public CASCADE"))
+        await c.execute(text("CREATE SCHEMA public"))
         await c.run_sync(Base.metadata.create_all)
     yield
     await db.dispose()
@@ -92,8 +94,8 @@ async def clean(database):
     async with db.engine().begin() as c:
         await c.execute(
             text(
-                "TRUNCATE poll_runs, submissions, form_versions, dashboards, projects, "
-                "kobo_credentials, owners, used_assertions RESTART IDENTITY"
+                "TRUNCATE spec_revisions, poll_runs, submissions, form_versions, dashboards, "
+                "projects, kobo_credentials, owners, used_assertions RESTART IDENTITY"
             )
         )
 
