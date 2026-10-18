@@ -13,7 +13,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from kobo_dash import access, assertions, dashboards, db, engine, owners, views
+from kobo_dash import (
+    access,
+    assertions,
+    boundaries,
+    credentials,
+    dashboards,
+    db,
+    engine,
+    owners,
+    settings,
+    views,
+)
+from kobo_dash import form as forms
+from kobo_dash import spec as specs
+from kobo_dash.config import get_settings
 from kobo_dash.models import Owner
 
 MAX_BODY = 64_000
@@ -76,12 +90,124 @@ async def list_dashboards(request: Request) -> JSONResponse:
         return _error(401, str(exc))
 
 
+async def _details(s: AsyncSession, d, project) -> dict[str, Any]:
+    """Everything an agent needs to work on a dashboard: status, the spec's revision,
+    problems against the deployed form, what it shows as written, and the map layers."""
+    out = dashboards.summary(d, project)
+    out["effective_access"] = access.effective(d)
+    out["spec_revision"] = d.spec_revision_id
+    out["boundaries"] = [
+        {"key": b.key, "code_property": b.code_property, "areas": b.features}
+        for b in await boundaries.layers(s, d)
+    ]
+    try:
+        spec, _ = await views.current_spec(s, d)
+    except views.NotReady:
+        out["problems"], out["shown_as_written"] = [], []
+        return out
+    content = await views.form_content(s, project) if project is not None else None
+    if content is None:
+        out["problems"], out["shown_as_written"] = [], []
+        return out
+    form = forms.build(content, spec.language)
+    out["problems"] = specs.check(spec, form, {b["key"]: set() for b in out["boundaries"]})
+    out["shown_as_written"] = [
+        {"field": e.field, "label": e.label, "where": e.where, "sensitive": e.sensitive}
+        for e in settings.exposure(spec, form)
+    ]
+    return out
+
+
 async def get_dashboard(request: Request) -> JSONResponse:
     try:
         async with db.session() as s:
             _, owner = await _caller(request, s)
             d, project = await dashboards.owned(s, owner.id, request.path_params["slug"])
-            return _ok(dashboards.summary(d, project))
+            return _ok(await _details(s, d, project))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+
+
+async def me(request: Request) -> JSONResponse:
+    """The owner as kobo-dash knows them: their dashboard account, if they set one."""
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            cred = await credentials.for_owner(s, owner.id, owner.server)
+            base = get_settings().public_url.rstrip("/")
+            return _ok(
+                {
+                    "username": owner.username,
+                    "server": owner.server,
+                    "dashboard_account": cred.username if cred else None,
+                    "dashboard_account_problem": cred.last_error if cred else None,
+                    "kobo_access_url": f"{base}/admin",
+                }
+            )
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+
+
+async def list_revisions(request: Request) -> JSONResponse:
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            revs = await settings.revisions(s, d, limit=50)
+            return _ok(
+                {
+                    "current": d.spec_revision_id,
+                    "revisions": [
+                        {
+                            "id": r.id,
+                            "author": r.author,
+                            "note": r.note,
+                            "created_at": r.created_at.isoformat() if r.created_at else None,
+                        }
+                        for r in revs
+                    ],
+                }
+            )
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+
+
+async def restore_revision(request: Request) -> JSONResponse:
+    try:
+        revision = int(request.path_params["revision"])
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            new = await settings.restore(s, d, revision)
+            return _ok({"revision": new.id, "restored": revision})
+    except ValueError:
+        return _error(400, "revision must be a number.")
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+    except settings.SettingProblem as exc:
+        return _error(404, str(exc))
+
+
+async def delete_dashboard(request: Request) -> JSONResponse:
+    """Delete, for kobo-mcp's delete_dashboard once its confirmation gate has passed:
+    the assertion must carry `delete` equal to this slug, so no other assertion (or a
+    replay for another dashboard) can delete."""
+    slug = request.path_params["slug"]
+    try:
+        async with db.session() as s:
+            caller, owner = await _caller(request, s)
+            if caller.claims.get("delete") != slug:
+                return _error(403, "This assertion doesn't approve deleting this dashboard.")
+            d, _ = await dashboards.owned(s, owner.id, slug)
+            title = d.title
+            cache = await settings.delete_dashboard(s, d)
+            return _ok({"deleted": slug, "title": title, "cache_deleted": cache})
     except assertions.InvalidAssertion as exc:
         return _error(401, str(exc))
     except dashboards.InvalidRequest as exc:
@@ -227,7 +353,7 @@ async def get_table_rows(request: Request) -> JSONResponse:
         return _error(409 if isinstance(exc, views.NotReady) else 400, str(exc))
 
 
-REFRESH_CHOICES = (0, 300, 900, 3600, 6 * 3600, 24 * 3600)
+REFRESH_CHOICES = tuple(settings.REFRESH_CHOICES)
 
 
 async def patch_settings(request: Request) -> JSONResponse:

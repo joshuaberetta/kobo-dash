@@ -72,3 +72,37 @@ async def test_get_and_refresh(client):
         f"/api/dashboards/{slug}", headers=bearer(sign(usr="eve", sub="kf.kobotoolbox.org/eve"))
     )
     assert other.status_code == 404
+
+
+async def test_me_details_revisions_and_delete(client, kobo):
+    from tests.sample import CONTENT, rows
+    from tests.test_spec import GOOD
+
+    kobo.load(CONTENT, rows())
+    created = (await create(client)).json()
+    slug = created["slug"]
+    me = (await client.get("/api/me", headers=bearer(sign()))).json()
+    assert me["username"] == "alice" and me["dashboard_account"] is None
+    put = await client.put(
+        f"/api/dashboards/{slug}/spec", json={"spec": GOOD}, headers=bearer(sign())
+    )
+    assert put.status_code == 200
+    details = (await client.get(f"/api/dashboards/{slug}", headers=bearer(sign()))).json()
+    assert details["spec_revision"] == put.json()["revision"]
+    assert details["effective_access"] == "offline" and details["boundaries"] == []
+    revs = (await client.get(f"/api/dashboards/{slug}/revisions", headers=bearer(sign()))).json()
+    assert [r["author"] for r in revs["revisions"]] == ["mcp"]
+    again = await client.post(
+        f"/api/dashboards/{slug}/revisions/{revs['current']}/restore", headers=bearer(sign())
+    )
+    assert again.status_code == 200 and again.json()["restored"] == revs["current"]
+    # Delete needs an assertion that names this dashboard.
+    assert (
+        await client.delete(f"/api/dashboards/{slug}", headers=bearer(sign()))
+    ).status_code == 403
+    assert (
+        await client.delete(f"/api/dashboards/{slug}", headers=bearer(sign(delete="other")))
+    ).status_code == 403
+    gone = await client.delete(f"/api/dashboards/{slug}", headers=bearer(sign(delete=slug)))
+    assert gone.status_code == 200 and gone.json()["deleted"] == slug
+    assert (await client.get(f"/api/dashboards/{slug}", headers=bearer(sign()))).status_code == 404
