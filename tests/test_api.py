@@ -56,3 +56,19 @@ async def test_list_shows_only_the_callers_dashboards(client):
     await create(client, title="Alice on eu", srv="https://eu.kobotoolbox.org")
     resp = await client.get("/api/dashboards", headers=bearer(sign()))
     assert [d["title"] for d in resp.json()["dashboards"]] == ["Alice's"]
+
+
+async def test_get_and_refresh(client):
+    created = (await create(client)).json()
+    slug = created["slug"]
+    got = await client.get(f"/api/dashboards/{slug}", headers=bearer(sign()))
+    assert got.status_code == 200
+    assert got.json()["data"]["status"] == "waiting"
+    first = await client.post(f"/api/dashboards/{slug}/refresh", headers=bearer(sign()))
+    assert first.status_code == 202
+    again = await client.post(f"/api/dashboards/{slug}/refresh", headers=bearer(sign()))
+    assert again.status_code == 429
+    other = await client.get(
+        f"/api/dashboards/{slug}", headers=bearer(sign(usr="eve", sub="kf.kobotoolbox.org/eve"))
+    )
+    assert other.status_code == 404

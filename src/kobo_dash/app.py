@@ -15,6 +15,7 @@ from starlette.staticfiles import StaticFiles
 from kobo_dash import admin, api, db, login
 from kobo_dash.assertions import check_public_key
 from kobo_dash.config import get_settings
+from kobo_dash.crypto import keyring
 
 SESSION_COOKIE = "kd_session"
 
@@ -28,6 +29,7 @@ def build_app() -> Starlette:
     if len(settings.secret_key) < 32:
         raise RuntimeError("SECRET_KEY must be set, at least 32 characters.")
     check_public_key()
+    keyring()  # fail at startup if CRED_KEYS is missing or malformed
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
@@ -43,6 +45,10 @@ def build_app() -> Starlette:
         Route("/auth/logout", login.logout, methods=["POST"]),
         Route("/api/dashboards", api.create_dashboard, methods=["POST"]),
         Route("/api/dashboards", api.list_dashboards, methods=["GET"]),
+        Route("/api/dashboards/{slug}", api.get_dashboard, methods=["GET"]),
+        Route("/api/dashboards/{slug}/refresh", api.refresh_dashboard, methods=["POST"]),
+        Route("/admin/kobo-access", admin.kobo_access, methods=["POST"]),
+        Route("/admin/d/{slug}/refresh", admin.refresh, methods=["POST"]),
         Mount("/static", StaticFiles(directory=str(files("kobo_dash").joinpath("static")))),
     ]
     middleware = [

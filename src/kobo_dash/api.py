@@ -73,3 +73,33 @@ async def list_dashboards(request: Request) -> JSONResponse:
             return _ok({"dashboards": [dashboards.summary(d) for d in items]})
     except assertions.InvalidAssertion as exc:
         return _error(401, str(exc))
+
+
+async def get_dashboard(request: Request) -> JSONResponse:
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, project = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            return _ok(dashboards.summary(d, project))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+
+
+async def refresh_dashboard(request: Request) -> JSONResponse:
+    """Ask the worker to poll the dashboard's project now; it answers 202 at once."""
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, project = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            if project is None:
+                return _error(409, "This dashboard has no project to poll.")
+            await dashboards.request_refresh(s, project)
+            return _ok(dashboards.summary(d, project), 202)
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+    except dashboards.TooSoon as exc:
+        return _error(429, str(exc))

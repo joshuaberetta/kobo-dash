@@ -7,3 +7,9 @@ a { color: #2f6fdf; }
 .error { color: #b42318; }
 button { font: inherit; padding: 0.4rem 0.9rem; border-radius: 6px; border: 1px solid #c8ced6;
   background: #fff; cursor: pointer; }
+.notice { color: #05603a; }
+label { display: block; margin-top: 1rem; font-weight: 600; }
+input[type=password], input[type=text] { font: inherit; width: 100%; max-width: 28rem;
+  padding: 0.4rem 0.5rem; border: 1px solid #c8ced6; border-radius: 6px; box-sizing: border-box; }
+form { margin: 0.5rem 0; }
+li { margin-bottom: 1rem; }
