@@ -1,0 +1,71 @@
+# DigitalOcean App Platform spec (staging). Apply with:
+#   doctl apps create --spec .do/staging.yaml            (first time)
+#   doctl apps update <app-id> --spec .do/staging.yaml   (afterwards)
+# SECRET values (SECRET_KEY, DASH_PUBLIC_KEY is public but kept with them) are set in the
+# App Platform console, never here. kobo-mcp staging needs DASH_URL and the matching
+# DASH_SIGNING_KEY (kobo-mcp auth/sso.py: dash_key_pair()).
+name: kobo-dash-staging
+region: nyc
+alerts:
+  - rule: DEPLOYMENT_FAILED
+  - rule: DOMAIN_FAILED
+domains:
+  - domain: staging.dash.kobolabs.dev
+    type: PRIMARY
+    zone: kobolabs.dev
+databases:
+  - name: db
+    engine: PG
+    version: "17"
+    production: false
+jobs:
+  # Migrations run before each deploy goes live.
+  - name: migrate
+    kind: PRE_DEPLOY
+    github:
+      repo: joshuaberetta/kobo-dash
+      branch: main
+      deploy_on_push: true
+    dockerfile_path: Dockerfile
+    run_command: alembic upgrade head
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    envs:
+      - key: DATABASE_URL
+        scope: RUN_TIME
+        value: ${db.DATABASE_URL}
+services:
+  - name: web
+    github:
+      repo: joshuaberetta/kobo-dash
+      branch: main
+      deploy_on_push: true
+    dockerfile_path: Dockerfile
+    http_port: 8080
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    health_check:
+      http_path: /healthz
+    envs:
+      # config.py turns the plain postgresql:// URL into the asyncpg form.
+      - key: DATABASE_URL
+        scope: RUN_TIME
+        value: ${db.DATABASE_URL}
+      - key: PUBLIC_URL
+        scope: RUN_TIME
+        value: https://staging.dash.kobolabs.dev
+      - key: MCP_URL
+        scope: RUN_TIME
+        value: https://staging.mcp.kobolabs.dev
+      - key: HOST
+        scope: RUN_TIME
+        value: 0.0.0.0
+      - key: PORT
+        scope: RUN_TIME
+        value: "8080"
+      - key: DASH_PUBLIC_KEY
+        scope: RUN_TIME
+        type: SECRET
+      - key: SECRET_KEY
+        scope: RUN_TIME
+        type: SECRET
+# The poller (step 2) is added here as a worker.
