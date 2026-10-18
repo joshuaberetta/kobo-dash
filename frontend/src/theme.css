@@ -1,0 +1,232 @@
+/* The viewer's look. Colours are the dataviz skill's validated reference palette
+   (categorical order passes CVD and normal-vision checks in both modes; light slots 3-5
+   are under 3:1, so every chart has direct labels and a Table view). Dark mode is its
+   own steps, chosen by the spec's theme ("dark") or the OS ("kobo"); "plain" stays light.
+   The owner's accent colours chrome only (header rule, links, focus), never data. */
+
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface-1: #fcfcfb;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #898781;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --border: rgba(11, 11, 11, 0.1);
+  --wash: rgba(11, 11, 11, 0.04);
+  --other: #b6b4ac;
+  --accent: #2a78d6;
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --series-6: #008300;
+  --series-7: #6250d6;
+  --series-8: #e34948;
+  --critical: #d03b3b;
+  --warning: #fab219;
+}
+
+.viz-dark {
+  color-scheme: dark;
+  --page: #0d0d0d;
+  --surface-1: #1a1a19;
+  --text-primary: #f0efec;
+  --text-secondary: #c3c2b7;
+  --text-muted: #898781;
+  --grid: #2c2c2a;
+  --axis: #383835;
+  --border: rgba(255, 255, 255, 0.1);
+  --wash: rgba(255, 255, 255, 0.05);
+  --other: #5c5b56;
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #008300;
+  --series-7: #9085e9;
+  --series-8: #e66767;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body, .viz-root {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--page);
+  color: var(--text-primary);
+  font-size: 15px;
+  line-height: 1.45;
+}
+.viz-root { min-height: 100vh; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button, input, select { font: inherit; color: inherit; }
+
+/* -- header ---------------------------------------------------------------- */
+.dash-header {
+  background: var(--surface-1);
+  border-bottom: 3px solid var(--accent);
+  padding: 1rem 1.5rem 0;
+}
+.dash-header h1 { margin: 0; font-size: 1.5rem; font-weight: 650; }
+.dash-meta {
+  display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;
+  color: var(--text-secondary); font-size: 0.875rem; margin-top: 0.25rem;
+}
+.live-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--series-6); margin-right: 0.35rem; vertical-align: middle;
+}
+.live-dot.off { background: var(--text-muted); }
+.status-note { color: var(--critical); }
+.tabs { display: flex; gap: 0.25rem; margin-top: 0.75rem; }
+.tabs button {
+  border: 0; background: none; padding: 0.5rem 0.75rem; cursor: pointer;
+  color: var(--text-secondary); border-bottom: 2px solid transparent;
+}
+.tabs button[aria-selected="true"] { color: var(--text-primary); border-color: var(--accent); }
+.lang { margin-left: auto; }
+.lang select {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px;
+  padding: 0.2rem 0.4rem;
+}
+
+/* -- filters: one row above everything they scope --------------------------- */
+.filters {
+  display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;
+  padding: 0.75rem 1.5rem; background: var(--surface-1); border-bottom: 1px solid var(--border);
+}
+.filter { position: relative; }
+.filter > button, .chip {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 999px;
+  padding: 0.3rem 0.8rem; cursor: pointer; font-size: 0.875rem;
+}
+.filter > button[aria-pressed="true"] { border-color: var(--accent); }
+.popover {
+  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 14rem;
+  max-height: 20rem; overflow: auto; background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 8px; padding: 0.35rem;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+}
+.popover .row {
+  display: flex; gap: 0.5rem; align-items: center; width: 100%; text-align: left;
+  border: 0; background: none; padding: 0.35rem 0.5rem; border-radius: 6px; cursor: pointer;
+}
+.popover .row:hover { background: var(--wash); }
+.popover .check { width: 16px; font-weight: 700; }
+.popover .footer { border-top: 1px solid var(--grid); margin-top: 0.35rem; padding: 0.5rem; }
+.popover input { width: 100%; background: var(--page); border: 1px solid var(--border);
+  border-radius: 6px; padding: 0.25rem 0.4rem; margin-top: 0.25rem; }
+.reset { background: none; border: 0; color: var(--accent); cursor: pointer; font-size: 0.875rem; }
+
+/* -- grid of figures --------------------------------------------------------- */
+main.dash { padding: 1.25rem 1.5rem 3rem; transition: opacity 150ms; }
+main.dash.loading { opacity: 0.6; }
+.dash-row { display: grid; gap: 1rem; margin-bottom: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.figure {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+  padding: 1rem 1.1rem; min-width: 0; position: relative;
+}
+.figure-head { display: flex; gap: 0.5rem; align-items: flex-start; }
+.figure-head h2 { font-size: 1rem; font-weight: 600; margin: 0; flex: 1; }
+.figure-note { color: var(--text-secondary); font-size: 0.875rem; margin: 0.25rem 0 0; }
+.figure-tabs { display: flex; gap: 0.15rem; }
+.figure-tabs button, .copy {
+  border: 1px solid transparent; background: none; color: var(--text-muted);
+  font-size: 0.78rem; padding: 0.15rem 0.45rem; border-radius: 6px; cursor: pointer;
+}
+.figure-tabs button[aria-selected="true"] { color: var(--text-primary); border-color: var(--border); }
+.figure-body { margin-top: 0.75rem; }
+.n-line { color: var(--text-muted); font-size: 0.8rem; margin-top: 0.6rem; }
+.empty { color: var(--text-muted); padding: 1rem 0; }
+
+/* -- KPI ------------------------------------------------------------------- */
+.kpi-value { font-size: 2.25rem; font-weight: 600; line-height: 1.1; }
+.kpi-value.hero { font-size: 3.25rem; }
+.changed { animation: changed 1.6s ease-out; border-radius: 6px; }
+@keyframes changed { 0% { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  100% { background: transparent; } }
+
+/* -- bars (HTML, so widths animate) ------------------------------------------ */
+.bars { display: grid; gap: 6px; }
+.bar-row { display: grid; grid-template-columns: minmax(6rem, 32%) 1fr; gap: 0.6rem;
+  align-items: center; }
+.bar-label { color: var(--text-secondary); font-size: 0.875rem; overflow-wrap: anywhere; }
+.bar-track { display: flex; align-items: center; gap: 0.5rem; min-height: 20px; }
+.bar-fill {
+  height: 20px; border-radius: 0 4px 4px 0; background: var(--series-1);
+  transition: width 450ms ease; min-width: 1px; display: flex; gap: 2px;
+}
+.bar-fill.stack { background: none; }
+.seg { height: 100%; transition: width 450ms ease; }
+.seg:last-child { border-radius: 0 4px 4px 0; }
+.bar-value { font-size: 0.85rem; color: var(--text-primary); white-space: nowrap;
+  font-variant-numeric: tabular-nums; }
+.bar-value .count { color: var(--text-muted); }
+.grouped { display: grid; gap: 2px; width: 100%; }
+.grouped .bar-fill { height: 10px; }
+.mark:hover, .mark:focus-visible { filter: brightness(1.12); outline: none; }
+.more-note { color: var(--text-muted); font-size: 0.8rem; margin-top: 0.4rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; font-size: 0.82rem;
+  color: var(--text-secondary); margin-bottom: 0.6rem; }
+.legend .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+  margin-right: 0.35rem; vertical-align: -1px; }
+
+/* -- SVG charts -------------------------------------------------------------- */
+svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+svg.chart text { fill: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+svg.chart .grid { stroke: var(--grid); stroke-width: 1; }
+svg.chart .axis { stroke: var(--axis); stroke-width: 1; }
+svg.chart .line { fill: none; stroke: var(--series-1); stroke-width: 2;
+  stroke-linejoin: round; stroke-linecap: round; }
+svg.chart .area { fill: var(--series-1); opacity: 0.1; }
+svg.chart .crosshair { stroke: var(--text-muted); stroke-width: 1; }
+svg.chart .dot { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 2; }
+svg.chart .col { fill: var(--series-1); transition: height 450ms ease, y 450ms ease; }
+svg.chart .seg-arc { stroke: var(--surface-1); stroke-width: 2; }
+.donut-wrap { display: grid; grid-template-columns: minmax(120px, 180px) 1fr; gap: 1rem;
+  align-items: center; }
+.donut-center { font-size: 1.4rem; font-weight: 600; fill: var(--text-primary) !important; }
+
+/* -- tooltip: value leads, label follows ------------------------------------- */
+.tooltip {
+  position: fixed; z-index: 50; pointer-events: none; background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.6rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14); font-size: 0.82rem; max-width: 18rem;
+}
+.tooltip strong { display: block; font-size: 0.95rem; }
+.tooltip .linekey { display: inline-block; width: 12px; height: 2px; vertical-align: middle;
+  margin-right: 0.35rem; }
+
+/* -- tables ---------------------------------------------------------------- */
+.table-tools { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+.table-tools input { flex: 1; max-width: 18rem; background: var(--page);
+  border: 1px solid var(--border); border-radius: 6px; padding: 0.3rem 0.5rem; }
+.table-scroll { overflow-x: auto; }
+table.data { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+table.data th, table.data td { text-align: left; padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--grid); vertical-align: top; }
+table.data th { color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
+table.data th button { border: 0; background: none; padding: 0; cursor: pointer;
+  font-weight: 600; color: inherit; }
+table.data td.num { font-variant-numeric: tabular-nums; text-align: right; }
+.pager { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.5rem;
+  color: var(--text-muted); font-size: 0.82rem; }
+.pager button, .pill { border: 1px solid var(--border); background: var(--surface-1);
+  border-radius: 6px; padding: 0.15rem 0.6rem; cursor: pointer; }
+.pill { border-color: var(--accent); color: var(--accent); border-radius: 999px; }
+.details dt { color: var(--text-muted); font-size: 0.8rem; }
+.details dd { margin: 0 0 0.5rem; }
+.markdown h1, .markdown h2, .markdown h3 { margin: 0.2rem 0 0.4rem; }
+.markdown p { margin: 0 0 0.6rem; }
+.banner { padding: 0.6rem 1.5rem; background: var(--wash); color: var(--text-secondary);
+  font-size: 0.875rem; }
+.footer { color: var(--text-muted); font-size: 0.8rem; padding: 0 1.5rem 2rem; }
+
+@media (forced-colors: active) {
+  .bar-fill, .seg, svg.chart .col { forced-color-adjust: none; }
+}

@@ -1,3 +1,11 @@
+# The viewer app (frontend/), built into the package before it is installed.
+FROM node:22-slim AS viewer
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend ./
+RUN mkdir -p /src/kobo_dash && npm run build
+
 # Build: install the locked dependencies, then the project, into /app/.venv.
 FROM python:3.12-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.9.5 /uv /bin/uv
@@ -7,6 +15,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY README.md ./
 COPY src ./src
+COPY --from=viewer /src/kobo_dash/viewer ./src/kobo_dash/viewer
 RUN uv sync --frozen --no-dev --no-editable
 
 # Run: the venv and the migrations, as a non-root user.

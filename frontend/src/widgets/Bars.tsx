@@ -1,0 +1,93 @@
+// Horizontal bars: one hue for one series (never a ramp on nominal categories), value
+// at the tip, 20px thick with a 4px rounded data end. With `by`: a legend, then either
+// stacked segments (2px surface gaps) or grouped thin bars, coloured by the group's
+// stable slot so a filter never repaints a group.
+import { Figure, nLine } from "../components/Figure";
+import { tipTarget, useTooltip } from "../components/Tooltip";
+import { num, pct, seriesColor } from "../format";
+import type { BarPayload } from "../types";
+import { useChanged } from "./useChanged";
+
+type Opts = { label?: "count" | "pct" | "pct_count"; stack?: boolean };
+
+function value(count: number | null, p: number | null, mode: Opts["label"]) {
+  if (count === null) return "hidden";
+  if (mode === "count") return num(count);
+  if (mode === "pct") return pct(p);
+  return `${pct(p)} (${num(count)})`;
+}
+
+export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
+  const tip = useTooltip();
+  const flash = useChanged(w.categories.map((c) => c.count));
+  const series = w.series ?? [];
+  const usePct = opts.label !== "count";
+  const metric = (c: { count: number | null; pct: number | null }) => (usePct ? c.pct ?? 0 : c.count ?? 0);
+  const max = Math.max(1e-9, ...w.categories.map(metric));
+  const stackMax = Math.max(1, ...w.categories.map((c) => c.count ?? 0));
+  const segMetric = (g: { count: number | null; pct: number | null }) => (usePct ? g.pct ?? 0 : g.count ?? 0);
+  const groupMax = Math.max(1e-9, ...w.categories.flatMap((c) => (c.segments ?? []).map(segMetric)));
+  const head = ["Answer", "Count", "%", ...series.flatMap((s) => [`${s.label} count`, `${s.label} %`])];
+  const rows = w.categories.map((c) => [c.label, c.count, c.pct,
+    ...(c.segments ?? []).flatMap((g) => [g.count, g.pct])]);
+  const multi = w.denominator?.kind === "respondents" && w.categories.reduce((a, c) => a + (c.pct ?? 0), 0) > 100.5;
+
+  return (
+    <Figure
+      title={w.title} note={w.note} table={{ head, rows }}
+      details={<dl>
+        <dt>Percentages</dt>
+        <dd>Count over the {w.n} respondents who answered{multi ? "; a respondent could choose several, so they add up to more than 100%" : ""}.</dd>
+        {!!w.missing && <><dt>Not answered</dt><dd>{w.missing}</dd></>}
+        {!!w.more && <><dt>Not shown</dt><dd>{w.more} more answers (see the table view of the data)</dd></>}
+        {w.categories.some((c) => c.suppressed) && <><dt>Hidden</dt><dd>Groups smaller than the minimum group size.</dd></>}
+      </dl>}
+    >
+      {series.length > 1 && (
+        <div className="legend">
+          {series.map((s) => (
+            <span key={s.name}><span className="key" style={{ background: seriesColor(s.slot) }} />{s.label} <span className="count">({s.n})</span></span>
+          ))}
+        </div>
+      )}
+      {w.categories.length === 0 ? <div className="empty">No answers{w.suppressed ? " to show" : " yet"}.</div> : (
+        <div className="bars">
+          {w.categories.map((c) => (
+            <div className="bar-row" key={c.name}>
+              <div className="bar-label">{c.label}</div>
+              {series.length > 1 && opts.stack ? (
+                <div className="bar-track">
+                  <div className="bar-fill stack" style={{ width: `${((c.count ?? 0) / stackMax) * 85}%` }}>
+                    {(c.segments ?? []).map((g, i) => (
+                      <div key={g.name} className="seg mark" style={{ width: `${((g.count ?? 0) / Math.max(1, c.count ?? 0)) * 100}%`, background: seriesColor(series[i]?.slot) }}
+                        {...tipTarget(tip, value(g.count, g.pct, opts.label), `${c.label} · ${series[i]?.label}`, seriesColor(series[i]?.slot))} />
+                    ))}
+                  </div>
+                  <span className={`bar-value${flash ? " changed" : ""}`}>{num(c.count)}</span>
+                </div>
+              ) : series.length > 1 ? (
+                <div className="grouped">
+                  {(c.segments ?? []).map((g, i) => (
+                    <div className="bar-track" key={g.name}>
+                      <div className="bar-fill mark" style={{ width: `${(segMetric(g) / groupMax) * 80}%`, background: seriesColor(series[i]?.slot) }}
+                        {...tipTarget(tip, value(g.count, g.pct, opts.label), `${c.label} · ${series[i]?.label}`, seriesColor(series[i]?.slot))} />
+                      <span className="bar-value">{value(g.count, g.pct, opts.label)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="bar-track">
+                  <div className="bar-fill mark" style={{ width: `${(metric(c) / max) * 80}%` }}
+                    {...tipTarget(tip, value(c.count, c.pct, opts.label), c.label)} />
+                  <span className={`bar-value${flash ? " changed" : ""}`}>{value(c.count, c.pct, opts.label)}</span>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {!!w.more && <div className="more-note">{w.more} more not shown</div>}
+      {nLine(w.n, w.denominator, w.missing ? `${w.missing} didn't answer` : undefined)}
+    </Figure>
+  );
+}

@@ -1,0 +1,68 @@
+// Submissions over time: a 2px line with a 10% wash, a crosshair that snaps to the
+// nearest period and one tooltip, and the latest value labelled at the end.
+import { useState } from "react";
+import { Figure, nLine } from "../components/Figure";
+import { useTooltip } from "../components/Tooltip";
+import { num } from "../format";
+import type { TimelinePayload } from "../types";
+import { niceTicks } from "./scale";
+import { useWidth } from "./useWidth";
+
+const H = 180, L = 34, R = 40, B = 22, T = 10;
+
+export function Timeline({ w }: { w: TimelinePayload }) {
+  const tip = useTooltip();
+  const [ref, W] = useWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<number | null>(null);
+  const pts = w.points;
+  const cumulative = pts.some((p) => p.cumulative !== undefined);
+  const val = (p: (typeof pts)[number]) => (cumulative ? p.cumulative ?? 0 : p.count ?? 0);
+  const max = Math.max(1, ...pts.map(val));
+  const ticks = niceTicks(max);
+  const top = ticks[ticks.length - 1];
+  const x = (i: number) => L + (pts.length <= 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (pts.length - 1));
+  const y = (v: number) => T + (H - T - B) * (1 - v / top);
+  const line = pts.map((p, i) => `${i ? "L" : "M"} ${x(i)} ${y(val(p))}`).join(" ");
+  const area = pts.length ? `${line} L ${x(pts.length - 1)} ${H - B} L ${x(0)} ${H - B} Z` : "";
+  const what = cumulative ? "Total so far" : "Submissions";
+  const move = (e: React.PointerEvent<SVGRectElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const fx = L + ((e.clientX - box.left) / box.width) * (W - L - R);
+    const i = Math.max(0, Math.min(pts.length - 1, Math.round(((fx - L) / Math.max(1, W - L - R)) * (pts.length - 1))));
+    setHover(i);
+    tip.show({ x: e.clientX, y: e.clientY, value: num(val(pts[i])), label: `${what} · ${pts[i].start}`, color: "var(--series-1)" });
+  };
+  const last = pts[pts.length - 1];
+  return (
+    <Figure title={w.title} note={w.note}
+      table={{ head: ["Period starting", "Count", ...(cumulative ? ["Total so far"] : [])], rows: pts.map((p) => [p.start, p.count, ...(cumulative ? [p.cumulative ?? null] : [])]) }}
+      details={<dl><dt>Period</dt><dd>{w.period}</dd>{!!w.undated && <><dt>Without a date</dt><dd>{w.undated}</dd></>}</dl>}>
+      {pts.length === 0 ? <div className="empty">No dates yet.</div> : (
+        <div ref={ref}><svg className="chart" width={W} height={H} role="img" aria-label={w.title ?? "Timeline"}>
+          {ticks.map((t) => (
+            <g key={t}>
+              <line className="grid" x1={L} x2={W - R} y1={y(t)} y2={y(t)} />
+              <text x={L - 4} y={y(t) + 3} textAnchor="end">{num(t)}</text>
+            </g>
+          ))}
+          <path className="area" d={area} />
+          <path className="line" d={line} />
+          <text x={L} y={H - 6}>{pts[0].start}</text>
+          {pts.length > 1 && <text x={W - R} y={H - 6} textAnchor="end">{last.start}</text>}
+          <circle className="dot" cx={x(pts.length - 1)} cy={y(val(last))} r={4} />
+          <text x={x(pts.length - 1) + 7} y={y(val(last)) + 4} style={{ fill: "var(--text-primary)" }}>{num(val(last))}</text>
+          {hover !== null && (
+            <g pointerEvents="none">
+              <line className="crosshair" x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} />
+              <circle className="dot" cx={x(hover)} cy={y(val(pts[hover]))} r={4} />
+            </g>
+          )}
+          <rect x={L} y={T} width={W - L - R} height={H - T - B} fill="transparent" tabIndex={0}
+            aria-label={`${what}: ${num(val(last))} by ${last.start}`}
+            onPointerMove={move} onPointerLeave={() => { setHover(null); tip.hide(); }} />
+        </svg></div>
+      )}
+      {nLine(w.n, w.denominator, w.undated ? `${w.undated} without a date` : undefined)}
+    </Figure>
+  );
+}

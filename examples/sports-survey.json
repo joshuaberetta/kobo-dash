@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "title": {"English (en)": "Sports Survey Results", "Español (es)": "Resultados de la encuesta deportiva"},
+  "filters": [
+    {"id": "region", "field": "region", "kind": "select"},
+    {"id": "joined", "field": "joined", "kind": "date_range"}
+  ],
+  "pages": [
+    {
+      "id": "overview",
+      "title": "Overview",
+      "rows": [
+        {"widgets": [{"id": "responses", "type": "kpi", "title": "Responses"}]},
+        {"widgets": [
+          {"id": "hours", "type": "kpi", "title": "Hours a week, on average",
+           "measure": {"op": "mean", "field": "hours"}},
+          {"id": "swim", "type": "kpi", "title": "Swim as their main sport",
+           "measure": {"op": "pct_of_respondents", "field": "g/sport", "value": "swim"}}
+        ]},
+        {"widgets": [
+          {"id": "played", "type": "bar", "title": "Sports people play now", "field": "g/played"},
+          {"id": "main", "type": "bar", "title": "Main sport, by region", "field": "g/sport",
+           "by": "region", "options": {"stack": true, "label": "count"}}
+        ]},
+        {"widgets": [
+          {"id": "main_share", "type": "donut", "title": "Main sport", "field": "g/sport"},
+          {"id": "hours_hist", "type": "histogram", "title": "Hours a week", "field": "hours"}
+        ]},
+        {"widgets": [
+          {"id": "joined_line", "type": "timeline", "title": "When people joined", "field": "joined",
+           "options": {"cumulative": true}}
+        ]},
+        {"widgets": [
+          {"id": "comments", "type": "table", "title": "What people wrote",
+           "columns": ["g/sport", "region", "comment"], "options": {"page_size": 3}},
+          {"id": "about", "type": "text",
+           "markdown": "## About this survey\nAnswers from the **sports survey**, refreshed from KoboToolbox by themselves.\n\n- Percentages are of the people who answered each question."}
+        ]}
+      ]
+    }
+  ]
+}
