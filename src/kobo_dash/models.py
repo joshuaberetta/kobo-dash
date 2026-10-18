@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -68,6 +69,11 @@ class Dashboard(Base):
     # viewer out; a "password" dashboard with no hash yet is served as offline.
     password_hash: Mapped[str | None] = mapped_column(Text)
     password_version: Mapped[int] = mapped_column(Integer, server_default="0")
+    # The owner's logo (settings.py): PNG, JPEG or WebP, at most 200 KB.
+    logo: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    logo_type: Mapped[str | None] = mapped_column(String(32))
+    # Part of the logo's URL, so browsers can cache it and a new logo gets a new URL.
+    logo_digest: Mapped[str | None] = mapped_column(String(16))
     refresh_seconds: Mapped[int] = mapped_column(Integer, server_default=str(DEFAULT_REFRESH))
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
     created_at: Mapped[datetime] = _now()

@@ -1,0 +1,268 @@
+"""Dashboard settings the owner changes in the admin page (plan, "Owner admin").
+
+Settings that live in the spec (theme, language, minimum group size, the "approved
+only" base condition, the title text) are saved as a new spec revision by "admin", so
+they can be undone like any layout edit. The rest live on the dashboard row: refresh,
+access, indexing, embedding, the logo and the link itself.
+"""
+
+import hashlib
+import re
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
+from urllib.parse import urlsplit
+
+from itsdangerous import BadSignature, URLSafeTimedSerializer
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from kobo_dash import access, dashboards, views
+from kobo_dash import form as forms
+from kobo_dash import spec as specs
+from kobo_dash.config import get_settings
+from kobo_dash.models import (
+    OFFLINE,
+    PUBLIC,
+    Dashboard,
+    FormVersion,
+    PollRun,
+    Project,
+    SpecRevision,
+    Submission,
+)
+
+REFRESH_CHOICES = {
+    0: "Manual only",
+    300: "Every 5 minutes",
+    900: "Every 15 minutes",
+    3600: "Every hour",
+    6 * 3600: "Every 6 hours",
+    24 * 3600: "Once a day",
+}
+LOGO_TYPES = {"image/png": b"\x89PNG", "image/jpeg": b"\xff\xd8\xff", "image/webp": b"RIFF"}
+MAX_LOGO = 200_000
+MAX_EMBED_ORIGINS = 10
+APPROVED = specs.Condition(field="_validation_status", op="eq", value="validation_status_approved")
+DELETE_TTL = timedelta(minutes=10)
+
+
+class SettingProblem(Exception):
+    """A setting that can't be applied; the message is safe to show."""
+
+
+# -- what leaves the server as raw values ------------------------------------------
+
+
+@dataclass
+class Exposure:
+    field: str
+    label: str
+    where: str
+    sensitive: bool
+
+
+def exposure(spec: specs.Spec, form: forms.Form) -> list[Exposure]:
+    """Fields whose answers reach viewers as they were written, not as counts: table
+    columns, free-text answers in bars (their top values), free-text select filters
+    (their values become the choices), and the enumerator's username."""
+    found: dict[str, Exposure] = {}
+
+    def add(xpath: str, where: str) -> None:
+        q = form.get(xpath)
+        label = (q.label if q else None) or xpath
+        sensitive = xpath == "_submitted_by" or (
+            q is not None and q.kind in (forms.TEXT, forms.GEO)
+        )
+        if xpath not in found:
+            found[xpath] = Exposure(xpath, label, where, sensitive)
+
+    for w in spec.widgets():
+        if w.type == "table":
+            for c in w.columns:
+                add(c, f"table {w.title or w.id}")
+        elif w.type in ("bar", "donut"):
+            q = form.get(w.field)
+            if q is not None and q.kind == forms.TEXT:
+                add(w.field, f"chart {w.title or w.id}")
+    for f in spec.filters:
+        q = form.get(f.field)
+        if f.kind == "select" and q is not None and q.kind == forms.TEXT:
+            add(f.field, f"filter {f.id}")
+    return list(found.values())
+
+
+# -- spec-held settings -------------------------------------------------------------
+
+
+async def _revise(s: AsyncSession, d: Dashboard, change, note: str) -> list[str]:
+    spec, _ = await views.current_spec(s, d)
+    raw = spec.dump()
+    change(raw)
+    _, problems = await views.save_spec(s, d, raw, "admin", note)
+    return problems
+
+
+async def presentation(
+    s: AsyncSession,
+    d: Dashboard,
+    *,
+    title: str,
+    language: str | None,
+    preset: str,
+    accent: str | None,
+    min_n: int | None,
+    approved_only: bool,
+) -> None:
+    title = title.strip()[: dashboards.MAX_TITLE]
+    if not title:
+        raise SettingProblem("A dashboard needs a title.")
+    if preset not in ("kobo", "plain", "dark"):
+        raise SettingProblem("Choose a theme.")
+    if accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
+        raise SettingProblem("The accent colour must look like #2f6fdf.")
+    if min_n is not None and not 1 <= min_n <= 1000:
+        raise SettingProblem("The minimum group size is between 1 and 1000.")
+    d.title = title
+
+    def change(raw: dict[str, Any]) -> None:
+        if isinstance(raw.get("title"), dict):
+            raw["title"]["default"] = title
+        else:
+            raw.pop("title", None)  # the dashboard's own title shows
+        raw["language"] = language or None
+        raw["theme"] = {**raw.get("theme", {}), "preset": preset, "accent": accent or None}
+        raw["min_n"] = min_n
+        base = [c for c in raw.get("base", []) if c != APPROVED.model_dump(exclude_none=True)]
+        raw["base"] = ([APPROVED.model_dump(exclude_none=True)] if approved_only else []) + base
+        for key in ("language", "min_n"):
+            if raw.get(key) is None:
+                raw.pop(key, None)
+        raw["theme"] = {k: v for k, v in raw["theme"].items() if v is not None}
+
+    await _revise(s, d, change, "Presentation and data settings")
+
+
+def approved_only(spec: specs.Spec) -> bool:
+    return APPROVED in spec.base
+
+
+async def restore(s: AsyncSession, d: Dashboard, revision_id: int) -> SpecRevision:
+    rev = await s.get(SpecRevision, revision_id)
+    if rev is None or rev.dashboard_id != d.id:
+        raise SettingProblem("No such revision of this dashboard.")
+    new, _ = await views.save_spec(s, d, rev.spec, "admin", f"Restored revision {rev.id}")
+    return new
+
+
+async def revisions(s: AsyncSession, d: Dashboard, limit: int = 20) -> list[SpecRevision]:
+    rows = await s.scalars(
+        select(SpecRevision)
+        .where(SpecRevision.dashboard_id == d.id)
+        .order_by(SpecRevision.id.desc())
+        .limit(limit)
+    )
+    return list(rows)
+
+
+# -- dashboard-held settings --------------------------------------------------------
+
+
+def set_refresh(d: Dashboard, seconds: int) -> None:
+    if seconds not in REFRESH_CHOICES:
+        raise SettingProblem("Choose a refresh interval.")
+    d.refresh_seconds = seconds
+
+
+def _origin(value: str) -> str:
+    parts = urlsplit(value.strip())
+    if parts.scheme != "https" or not parts.hostname or parts.path not in ("", "/"):
+        raise SettingProblem(f"{value.strip()!r} isn't an https origin like https://example.org.")
+    return f"https://{parts.netloc.lower()}"
+
+
+def set_link_options(d: Dashboard, *, allow_indexing: bool, embed_origins: str) -> None:
+    origins = [_origin(v) for v in re.split(r"[\s,]+", embed_origins) if v.strip()]
+    if len(origins) > MAX_EMBED_ORIGINS:
+        raise SettingProblem(f"At most {MAX_EMBED_ORIGINS} sites can embed a dashboard.")
+    settings = dict(d.settings or {})
+    settings["allow_indexing"] = allow_indexing
+    settings["embed_origins"] = list(dict.fromkeys(origins))
+    d.settings = settings
+
+
+async def new_link(s: AsyncSession, d: Dashboard) -> None:
+    """A new slug: the old link stops working, and open viewers of it are closed."""
+    await s.execute(
+        text("SELECT pg_notify(:c, :m)"),
+        {"c": access.ACCESS_CHANNEL, "m": f"{d.id}:{d.password_version}:{OFFLINE}"},
+    )
+    d.slug = dashboards.new_slug()
+
+
+def set_logo(d: Dashboard, data: bytes, content_type: str) -> None:
+    magic = LOGO_TYPES.get(content_type)
+    if magic is None or not data.startswith(magic):
+        raise SettingProblem("The logo must be a PNG, JPEG or WebP image.")
+    if len(data) > MAX_LOGO:
+        raise SettingProblem(f"The logo must be under {MAX_LOGO // 1000} KB.")
+    d.logo, d.logo_type = data, content_type
+    d.logo_digest = hashlib.sha256(data).hexdigest()[:12]
+
+
+def remove_logo(d: Dashboard) -> None:
+    d.logo, d.logo_type, d.logo_digest = None, None, None
+
+
+def logo_url(d: Dashboard) -> str | None:
+    return f"/logo/{d.slug}/{d.logo_digest}" if d.logo_digest else None
+
+
+# -- delete -----------------------------------------------------------------------
+
+
+def _deletes() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(get_settings().secret_key, salt="kobo-dash delete")
+
+
+def delete_token(d: Dashboard) -> str:
+    """The second step's token, bound to this dashboard and its current revision."""
+    return _deletes().dumps({"d": d.id, "r": d.spec_revision_id})
+
+
+def delete_token_ok(d: Dashboard, token: str) -> bool:
+    try:
+        value = _deletes().loads(token, max_age=int(DELETE_TTL.total_seconds()))
+    except BadSignature:
+        return False
+    return value == {"d": d.id, "r": d.spec_revision_id}
+
+
+async def delete_dashboard(s: AsyncSession, d: Dashboard) -> bool:
+    """Delete the dashboard and its revisions; if no other dashboard uses its project,
+    the project's cache too. Kobo is never touched. Returns whether the cache went."""
+    await s.execute(
+        text("SELECT pg_notify(:c, :m)"),
+        {"c": access.ACCESS_CHANNEL, "m": f"{d.id}:{d.password_version}:{OFFLINE}"},
+    )
+    project_id = d.project_id
+    d.spec_revision_id = None
+    await s.flush()
+    await s.execute(delete(SpecRevision).where(SpecRevision.dashboard_id == d.id))
+    await s.delete(d)
+    await s.flush()
+    if project_id is None:
+        return False
+    others = await s.scalar(
+        select(func.count()).select_from(Dashboard).where(Dashboard.project_id == project_id)
+    )
+    if others:
+        return False
+    for table in (Submission, FormVersion, PollRun):
+        await s.execute(delete(table).where(table.project_id == project_id))
+    await s.execute(delete(Project).where(Project.id == project_id))
+    return True
+
+
+def is_public(d: Dashboard) -> bool:
+    return access.effective(d) == PUBLIC

@@ -17,6 +17,7 @@ from importlib.resources import files
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.orm import undefer
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import (
@@ -27,7 +28,7 @@ from starlette.responses import (
     StreamingResponse,
 )
 
-from kobo_dash import access, db, engine, views
+from kobo_dash import access, db, engine, settings, views
 from kobo_dash.config import get_settings
 from kobo_dash.live import broker
 from kobo_dash.models import OFFLINE, PASSWORD, Dashboard, Project
@@ -43,19 +44,26 @@ VIEWER_CSP = (
 
 
 def _headers(d: Dashboard | None = None) -> dict[str, str]:
-    index = (
-        d is not None
-        and access.effective(d) == "public"
-        and (d.settings or {}).get("allow_indexing")
-    )
-    return {
-        "Content-Security-Policy": VIEWER_CSP,
-        "X-Frame-Options": "DENY",
+    conf = (d.settings or {}) if d is not None else {}
+    public = d is not None and access.effective(d) == "public"
+    # Embedding works for public dashboards only: browsers don't send the password
+    # cookie (SameSite=Lax) inside another site's frame.
+    embed = [o for o in conf.get("embed_origins", []) if isinstance(o, str)] if public else []
+    headers = {
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
         "Cache-Control": "no-store",
-        **({} if index else {"X-Robots-Tag": "noindex"}),
+        "Content-Security-Policy": VIEWER_CSP,
     }
+    if embed:
+        headers["Content-Security-Policy"] = VIEWER_CSP.replace(
+            "frame-ancestors 'none'", "frame-ancestors 'self' " + " ".join(embed)
+        )
+    else:
+        headers["X-Frame-Options"] = "DENY"
+    if not (public and conf.get("allow_indexing")):
+        headers["X-Robots-Tag"] = "noindex"
+    return headers
 
 
 async def _dashboard(slug: str) -> Dashboard | None:
@@ -162,6 +170,7 @@ async def page(request: Request) -> JSONResponse:
         filters = _filters(request)
         async with db.session() as s:
             body = await views.page(s, d, q.get("page"), filters, q.get("language"))
+        body = {**body, "logo": settings.logo_url(d)}
     except views.NotReady as exc:
         return _error(409, str(exc))
     except engine.BadFilter as exc:
@@ -265,3 +274,29 @@ async def events(request: Request) -> Response:
         "X-Robots-Tag": "noindex",
     }
     return StreamingResponse(body(), media_type="text/event-stream", headers=headers)
+
+
+async def logo(request: Request) -> Response:
+    """The owner's logo, for anyone who may view the dashboard."""
+    async with db.session() as s:
+        d = await s.scalar(
+            select(Dashboard)
+            .options(undefer(Dashboard.logo))
+            .where(Dashboard.slug == request.path_params["slug"], Dashboard.deleted_at.is_(None))
+        )
+    if d is None or not d.logo or not access.can_view(request, d):
+        return Response(status_code=404)
+    if request.path_params["digest"] != d.logo_digest:
+        return RedirectResponse(settings.logo_url(d) or "/", status_code=302)
+    public = access.effective(d) == "public"
+    return Response(
+        d.logo,
+        media_type=d.logo_type,
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable"
+            if public
+            else "private, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'",
+        },
+    )

@@ -138,7 +138,9 @@ async def test_admin_access_and_password_forms(client, kobo, dash):
     csrf = await signed_in(client, kobo)
     page = await client.get(f"/admin/d/{dash}")
     assert page.status_code == 200 and "Who can see it" in page.text
-    resp = await client.post(f"/admin/d/{dash}/access", data={"csrf": csrf, "access": "password"})
+    resp = await client.post(
+        f"/admin/d/{dash}/access", data={"csrf": csrf, "access": "password"}, follow_redirects=True
+    )
     assert "Set a password below" in resp.text
     resp = await client.post(
         f"/admin/d/{dash}/password", data={"csrf": csrf, "password": "short", "confirm": "short"}
@@ -146,6 +148,7 @@ async def test_admin_access_and_password_forms(client, kobo, dash):
     assert resp.status_code == 400
     resp = await client.post(
         f"/admin/d/{dash}/password",
+        follow_redirects=True,
         data={"csrf": csrf, "password": "a fine one", "confirm": "a fine one"},
     )
     assert "Password saved" in resp.text and "a fine one" not in resp.text

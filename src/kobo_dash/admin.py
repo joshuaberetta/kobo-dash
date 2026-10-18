@@ -1,5 +1,5 @@
-"""The owner's admin pages: Kobo access (the dashboard account), and each dashboard's data
-status with "refresh now". The other settings come in step 5.
+"""The owner's admin pages: the dashboard list, Kobo access (the dashboard account), and
+each dashboard's settings (plan, "Owner admin"; the logic is in settings.py).
 
 Forms carry a CSRF token tied to the session. Pages have no scripts.
 """
@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from kobo_dash import access, credentials, dashboards, db, owners
+from kobo_dash import access, credentials, dashboards, db, owners, settings, views
 from kobo_dash.login import owner_id
 from kobo_dash.models import (
     FAILING,
@@ -28,6 +28,7 @@ from kobo_dash.models import (
 from kobo_dash.pages import PAGE_HEADERS, esc, page
 
 CSRF = "csrf"
+FLASH = "flash"
 STATUS_LABELS = {
     OK: "Up to date",
     WAITING: "Waiting for the first poll",
@@ -119,6 +120,7 @@ def _account(cred, csrf: str) -> str:
 
 
 async def home(request: Request, *, error: str = "", notice: str = "") -> Response:
+    notice = notice or str(request.session.pop(FLASH, ""))
     try:
         async with db.session() as s:
             owner = await _owner(request, s)
@@ -202,17 +204,44 @@ ACCESS_LABELS = {
 }
 
 
-async def dashboard_page(request: Request, *, error: str = "", notice: str = "") -> Response:
+def _messages(error: str, notice: str) -> str:
+    return (f'<p class="error">{esc(error)}</p>' if error else "") + (
+        f'<p class="notice">{esc(notice)}</p>' if notice else ""
+    )
+
+
+def _hidden(csrf: str) -> str:
+    return f'<input type="hidden" name="csrf" value="{csrf}">'
+
+
+async def dashboard_page(
+    request: Request, *, error: str = "", notice: str = "", slug: str | None = None
+) -> Response:
+    notice = notice or str(request.session.pop(FLASH, ""))
     try:
         async with db.session() as s:
             owner = await _owner(request, s)
-            d, p = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            d, p = await dashboards.owned(s, owner.id, slug or request.path_params["slug"])
+            try:
+                spec, _ = await views.current_spec(s, d)
+            except views.NotReady:
+                spec = None
+            f = None
+            if spec is not None and p is not None:
+                try:
+                    f = await views.form(s, p, spec.language)
+                except views.NotReady:
+                    f = None
+            revs = await settings.revisions(s, d)
     except _NotSignedIn:
         return _to_login()
     except dashboards.InvalidRequest:
         return page("Not found", "<p>No such dashboard of yours.</p>", 404)
     csrf = esc(_csrf(request))
-    options = "".join(
+    h = _hidden(csrf)
+    a = f"/admin/d/{esc(d.slug)}"
+    view = dashboards.view_url(d)
+    access_opts = "".join(
         f"<label class='check'><input type='radio' name='access' value='{m}'"
         f"{' checked' if d.access == m else ''}> {esc(label)}</label>"
         for m, label in ACCESS_LABELS.items()
@@ -220,30 +249,114 @@ async def dashboard_page(request: Request, *, error: str = "", notice: str = "")
     warn = ""
     if d.access == "password" and not d.password_hash:
         warn = "<p class='error'>Set a password below: until then the dashboard is offline.</p>"
-    messages = (f'<p class="error">{esc(error)}</p>' if error else "") + (
-        f'<p class="notice">{esc(notice)}</p>' if notice else ""
+    refresh_opts = "".join(
+        f"<option value='{v}'{' selected' if d.refresh_seconds == v else ''}>{esc(label)}</option>"
+        for v, label in settings.REFRESH_CHOICES.items()
     )
-    view = dashboards.view_url(d)
+    conf = d.settings or {}
+
+    # Presentation and data: from the spec, once there is one.
+    if spec is None:
+        present = (
+            "<p class='hint'>These come once the layout exists: ask your assistant "
+            "to design it.</p>"
+        )
+        exposed = ""
+    else:
+        langs = [n for n in (f.languages if f else []) if n]
+        lang_opts = "<option value=''>The form's default</option>" + "".join(
+            f"<option{' selected' if spec.language == n else ''}>{esc(n)}</option>" for n in langs
+        )
+        theme_opts = "".join(
+            f"<option value='{t}'{' selected' if spec.theme.preset == t else ''}>{label}</option>"
+            for t, label in (
+                ("kobo", "Light, dark when the viewer's device is"),
+                ("plain", "Always light"),
+                ("dark", "Always dark"),
+            )
+        )
+        present = f"""
+<form method="post" action="{a}/presentation">{h}
+  <label for="title">Title</label>
+  <input id="title" name="title" type="text" required maxlength="{dashboards.MAX_TITLE}"
+         value="{esc(d.title)}">
+  <label for="language">Default language</label>
+  <select id="language" name="language">{lang_opts}</select>
+  <label for="preset">Theme</label>
+  <select id="preset" name="preset">{theme_opts}</select>
+  <label for="accent">Accent colour (header and links; charts keep their palette)</label>
+  <input id="accent" name="accent" type="text" pattern="#[0-9a-fA-F]{{6}}" placeholder="#2a78d6"
+         value="{esc(spec.theme.accent or "")}">
+  <label for="min_n">Hide groups smaller than</label>
+  <input id="min_n" name="min_n" type="text" inputmode="numeric" placeholder="off"
+         value="{esc(spec.min_n or "")}">
+  <div class="hint">Small groups can identify people; 5 is a common choice for public
+  dashboards.</div>
+  <label class="check"><input type="checkbox" name="approved_only" value="1"
+    {" checked" if settings.approved_only(spec) else ""}> Only approved submissions</label>
+  <button type="submit">Save</button>
+</form>"""
+        items = settings.exposure(spec, f) if f else []
+        if items:
+            flag = " <span class=error>free text or identifying</span>"
+            rows_ = "".join(
+                f"<li><b>{esc(e.label)}</b> "
+                f"<span class='hint'>{esc(e.field)} · {esc(e.where)}</span>"
+                f"{flag if e.sensitive else ''}</li>"
+                for e in items
+            )
+            caution = (
+                "<p class='error'>This dashboard is public: anyone with the link sees "
+                "these answers as written.</p>"
+                if settings.is_public(d) and any(e.sensitive for e in items)
+                else ""
+            )
+            exposed = f"<h3>Answers shown as written</h3>{caution}<ul>{rows_}</ul>"
+        else:
+            exposed = "<p class='hint'>Only counts and summaries leave the server.</p>"
+
+    logo = settings.logo_url(d)
+    logo_html = (
+        f"<p><img src='{esc(logo)}' alt='Logo' height='40'></p>"
+        f"<form method='post' action='{a}/logo/remove'>{h}"
+        "<button type='submit'>Remove the logo</button></form>"
+        if logo
+        else ""
+    )
+    history = (
+        "".join(
+            f"<li>#{r.id} · {esc(_when(r.created_at))} · {esc(r.author)}"
+            f"{' · ' + esc(r.note) if r.note else ''}"
+            + (
+                " <b>(current)</b>"
+                if r.id == d.spec_revision_id
+                else f"<form class='inline' method='post' action='{a}/restore'>{h}"
+                f"<input type='hidden' name='revision' value='{r.id}'>"
+                "<button type='submit'>Restore</button></form>"
+            )
+            + "</li>"
+            for r in revs
+        )
+        or "<li class='hint'>No layout saved yet.</li>"
+    )
     body = f"""
 <p><a href="/admin">← All dashboards</a></p>
-{messages}
+{_messages(error, notice)}
 <p>Link: <a href="{esc(view)}">{esc(view)}</a> · now <b>{esc(access.effective(d))}</b></p>
 {_status(p)}
 <h2>Who can see it</h2>
-<form method="post" action="/admin/d/{esc(d.slug)}/access">
-  <input type="hidden" name="csrf" value="{csrf}">
-  {options}
+<form method="post" action="{a}/access">{h}
+  {access_opts}
   {warn}
   <button type="submit">Save access</button>
 </form>
-<h2>Password</h2>
+<h3>Password</h3>
 <p class="hint">{
         "A password is set. Setting a new one signs every viewer out."
         if d.password_hash
         else "No password yet."
     }</p>
-<form method="post" action="/admin/d/{esc(d.slug)}/password">
-  <input type="hidden" name="csrf" value="{csrf}">
+<form method="post" action="{a}/password">{h}
   <label for="pw">New password</label>
   <input id="pw" name="password" type="password" autocomplete="new-password" required
          minlength="{access.MIN_PASSWORD}" maxlength="{access.MAX_PASSWORD}">
@@ -251,30 +364,77 @@ async def dashboard_page(request: Request, *, error: str = "", notice: str = "")
   <input id="pw2" name="confirm" type="password" autocomplete="new-password" required
          minlength="{access.MIN_PASSWORD}" maxlength="{access.MAX_PASSWORD}">
   <button type="submit">{"Change" if d.password_hash else "Set"} password</button>
+</form>
+<h3>The link</h3>
+<form method="post" action="{a}/link">{h}
+  <label class="check"><input type="checkbox" name="allow_indexing" value="1"
+    {
+        " checked" if conf.get("allow_indexing") else ""
+    }> Let search engines list it (public only)</label>
+  <label for="embed">Sites that may embed it (https origins, one per line)</label>
+  <textarea id="embed" name="embed_origins" rows="3">{
+        esc(chr(10).join(conf.get("embed_origins", [])))
+    }</textarea>
+  <button type="submit">Save</button>
+</form>
+<form method="post" action="{a}/new-link">{h}
+  <button type="submit">Make a new link</button>
+  <span class="hint">The current link stops working at once, for everyone.</span>
+</form>
+<h2>Updates</h2>
+<form method="post" action="{a}/refresh-interval">{h}
+  <label for="every">Check KoboToolbox for new data</label>
+  <select id="every" name="refresh_seconds">{refresh_opts}</select>
+  <button type="submit">Save</button>
+</form>
+<form method="post" action="{a}/refresh">{h}<button type="submit">Refresh now</button></form>
+<h2>Presentation and data</h2>
+{present}
+{exposed}
+<h3>Logo</h3>
+{logo_html}
+<form method="post" action="{a}/logo" enctype="multipart/form-data">{h}
+  <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required>
+  <button type="submit">Upload</button> <span class="hint">PNG, JPEG or WebP, under 200 KB.</span>
+</form>
+<h2>History</h2>
+<ul class="history">{history}</ul>
+<h2>Delete</h2>
+<form method="post" action="{a}/delete">{h}
+  <button type="submit">Delete this dashboard…</button>
+  <span class="hint">You'll be asked to confirm. KoboToolbox data is never touched.</span>
 </form>"""
     return page(d.title, body, 400 if error else 200)
 
 
-async def _dashboard_form(request: Request, apply) -> Response:
-    form = await request.form()
+async def _dashboard_form(request: Request, apply, *, multipart: bool = False) -> Response:
+    form = (
+        await request.form(max_part_size=settings.MAX_LOGO + 1)
+        if multipart
+        else (await request.form())
+    )
     if not _csrf_ok(request, str(form.get("csrf", ""))):
         return await dashboard_page(request, error="This form expired. Try again.")
     try:
         async with db.session() as s:
             owner = await _owner(request, s)
-            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
-            notice = await apply(s, d, form)
+            d, p = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            result = await apply(s, d, p, form)
+            slug = d.slug
     except _NotSignedIn:
         return _to_login()
     except dashboards.InvalidRequest:
         return page("Not found", "<p>No such dashboard of yours.</p>", 404)
-    except access.PasswordProblem as exc:
+    except (access.PasswordProblem, settings.SettingProblem, dashboards.TooSoon) as exc:
         return await dashboard_page(request, error=str(exc))
-    return await dashboard_page(request, notice=notice)
+    if isinstance(result, Response):
+        return result
+    request.session[FLASH] = result
+    return RedirectResponse(f"/admin/d/{slug}", status_code=303, headers=PAGE_HEADERS)
 
 
 async def set_access(request: Request) -> Response:
-    async def apply(s, d, form) -> str:
+    async def apply(s, d, p, form) -> str:
         await access.set_access(s, d, str(form.get("access", "")))
         return f"Access is now {access.effective(d)}."
 
@@ -282,9 +442,144 @@ async def set_access(request: Request) -> Response:
 
 
 async def set_password(request: Request) -> Response:
-    async def apply(s, d, form) -> str:
+    async def apply(s, d, p, form) -> str:
         await access.set_password(s, d, str(form.get("password", "")), str(form.get("confirm", "")))
         return "Password saved. Anyone viewing with the old one is signed out."
+
+    return await _dashboard_form(request, apply)
+
+
+async def set_link(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        settings.set_link_options(
+            d,
+            allow_indexing=form.get("allow_indexing") == "1",
+            embed_origins=str(form.get("embed_origins", "")),
+        )
+        return "Saved."
+
+    return await _dashboard_form(request, apply)
+
+
+async def new_link(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        await settings.new_link(s, d)
+        return "Made a new link. The old one no longer works."
+
+    return await _dashboard_form(request, apply)
+
+
+async def set_refresh_interval(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        try:
+            seconds = int(str(form.get("refresh_seconds", "")))
+        except ValueError:
+            raise settings.SettingProblem("Choose a refresh interval.") from None
+        settings.set_refresh(d, seconds)
+        if p is not None and seconds:
+            await dashboards.request_refresh(s, p, force=True)
+        return f"It now checks {settings.REFRESH_CHOICES[seconds].lower()}."
+
+    return await _dashboard_form(request, apply)
+
+
+async def set_presentation(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        raw_min = str(form.get("min_n", "")).strip()
+        try:
+            min_n = int(raw_min) if raw_min else None
+        except ValueError:
+            raise settings.SettingProblem("The minimum group size must be a number.") from None
+        try:
+            await settings.presentation(
+                s,
+                d,
+                title=str(form.get("title", "")),
+                language=str(form.get("language", "")) or None,
+                preset=str(form.get("preset", "kobo")),
+                accent=str(form.get("accent", "")).strip() or None,
+                min_n=min_n,
+                approved_only=form.get("approved_only") == "1",
+            )
+        except views.NotReady as exc:
+            raise settings.SettingProblem(str(exc)) from None
+        return "Saved as a new revision."
+
+    return await _dashboard_form(request, apply)
+
+
+async def upload_logo(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        upload = form.get("logo")
+        if upload is None or isinstance(upload, str):
+            raise settings.SettingProblem("Choose an image.")
+        data = await upload.read(settings.MAX_LOGO + 1)
+        settings.set_logo(d, data, upload.content_type or "")
+        return "Logo saved."
+
+    return await _dashboard_form(request, apply, multipart=True)
+
+
+async def remove_logo(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        settings.remove_logo(d)
+        return "Logo removed."
+
+    return await _dashboard_form(request, apply)
+
+
+async def restore(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        try:
+            revision = int(str(form.get("revision", "")))
+        except ValueError:
+            raise settings.SettingProblem("No such revision.") from None
+        new = await settings.restore(s, d, revision)
+        return f"Restored revision {revision} as #{new.id}."
+
+    return await _dashboard_form(request, apply)
+
+
+async def delete(request: Request) -> Response:
+    """Two steps: the first POST shows what goes and a token bound to the dashboard and
+    its current revision; only a second POST with that token deletes."""
+
+    async def apply(s, d, p, form):
+        token = str(form.get("confirm", ""))
+        if not token:
+            others = 0
+            if p is not None:
+                others = len(
+                    [
+                        x
+                        for x in await dashboards.for_owner(s, d.owner_id)
+                        if x.project_id == p.id and x.id != d.id
+                    ]
+                )
+            cache = (
+                f"the cached copy of the project's {p.row_count} submissions"
+                if p is not None and not others
+                else "nothing else (another dashboard still uses the project's data)"
+            )
+            body = f"""<p><a href="/admin/d/{esc(d.slug)}">← Back</a></p>
+<p>Delete <b>{esc(d.title)}</b>? Its link stops working at once, and its layout history
+goes. Also deleted: {esc(cache)}.</p>
+<p><b>Nothing in KoboToolbox is deleted.</b> To stop sharing the project with your
+dashboard account, unshare it in KoboToolbox.</p>
+<form method="post" action="/admin/d/{esc(d.slug)}/delete">
+  {_hidden(esc(_csrf(request)))}
+  <input type="hidden" name="confirm" value="{esc(settings.delete_token(d))}">
+  <button type="submit">Yes, delete it</button>
+</form>"""
+            return page(f"Delete {d.title}?", body)
+        if not settings.delete_token_ok(d, token):
+            raise settings.SettingProblem(
+                "That confirmation expired or the dashboard changed since. Start again."
+            )
+        title = d.title
+        await settings.delete_dashboard(s, d)
+        request.session[FLASH] = f"Deleted {title}."
+        return RedirectResponse("/admin", status_code=303, headers=PAGE_HEADERS)
 
     return await _dashboard_form(request, apply)
 
