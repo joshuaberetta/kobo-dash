@@ -197,3 +197,19 @@ class SpecRevision(Base):
     author: Mapped[str] = mapped_column(String(16))
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()
+
+
+class Boundary(Base):
+    """A map layer the owner uploaded (GeoJSON), keyed for specs to name. Only each
+    feature's join code, an optional name and its geometry are kept."""
+
+    __tablename__ = "boundaries"
+    __table_args__ = (UniqueConstraint("dashboard_id", "key"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    dashboard_id: Mapped[int] = mapped_column(ForeignKey("dashboards.id"), index=True)
+    key: Mapped[str] = mapped_column(String(40))
+    code_property: Mapped[str] = mapped_column(Text)
+    features: Mapped[int] = mapped_column(Integer)
+    geojson: Mapped[dict[str, Any]] = mapped_column(JSONB, deferred=True)
+    created_at: Mapped[datetime] = _now()

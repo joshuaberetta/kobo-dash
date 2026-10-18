@@ -222,6 +222,14 @@ def cell(form: forms.Form, xpath: str, value: Any) -> Any:
     return _clip(str(value), CELL_CHARS)
 
 
+def scale_order(form: forms.Form, xpath: str, order: list[str] | None) -> list[str] | None:
+    """An ordered scale's choices, low to high: as given, or in the form's order."""
+    if order:
+        return list(order)
+    labels = _choices(form, xpath)
+    return list(labels) or None
+
+
 # -- widgets -----------------------------------------------------------------------
 
 
@@ -254,7 +262,10 @@ def categories(
         counts.update(_key(form, xpath, raw(r, xpath)))
     total = len(answered_rows)
     order = list(labels) + [n for n in counts if n not in labels]
-    if options.sort == "count":
+    scale = scale_order(form, xpath, options.order) if options.ordinal else None
+    if scale is not None:
+        order = scale + [n for n in order if n not in scale]
+    elif options.sort == "count":
         rank = {n: i for i, n in enumerate(order)}
         order.sort(key=lambda n: (-counts[n], rank[n]))
     elif options.sort == "label":
@@ -288,6 +299,8 @@ def categories(
         "more": len(order) - len(shown),
         # Answers in the categories not shown; part-to-whole only for single answers.
         "other": total - sum(counts[n] for n in shown) if single else None,
+        # For an ordered scale: how many levels, so the viewer can shade by position.
+        **({"levels": len(scale)} if scale is not None else {}),
         "n": total,
         "missing": len(rows) - total,
         "denominator": {"kind": "respondents", "value": total},
@@ -361,6 +374,7 @@ def kpi(
     values = [raw(r, m.field) for r in rows if answered(raw(r, m.field))]
     n = len(values)
     value: Any = None
+    extra: dict[str, Any] = {}
     if m.op == "count":
         value = n
     elif m.op == "distinct":
@@ -368,6 +382,30 @@ def kpi(
     elif m.op == "pct_of_respondents":
         hits = sum(1 for v in values if str(m.value) in _key(form, m.field, v))
         value = _pct(hits, n)
+    elif m.op == "pct_of_answers":
+        answers = [k for v in values for k in _key(form, m.field, v)]
+        value = _pct(sum(1 for k in answers if k == str(m.value)), len(answers))
+        extra["answers"] = len(answers)
+    elif m.op == "mode":
+        tally = Counter(k for v in values for k in _key(form, m.field, v))
+        if tally:
+            top = max(tally.values())
+            labels = _choices(form, m.field)
+            order = list(labels) + sorted(k for k in tally if k not in labels)
+            name = next(k for k in order if tally.get(k) == top)
+            value = labels.get(name, name)
+            extra["mode_count"] = top
+    elif m.op == "ordinal_mean":
+        scale = scale_order(form, m.field, m.order) or []
+        rank = {name: i + 1 for i, name in enumerate(scale)}
+        levels = [rank[str(v)] for v in values if str(v) in rank]
+        n = len(levels)
+        if levels:
+            mean = statistics.fmean(levels)
+            value = round(mean, 2)
+            labels = _choices(form, m.field)
+            nearest = scale[min(len(scale), max(1, round(mean))) - 1]
+            extra.update(levels=len(scale), nearest=labels.get(nearest, nearest))
     else:
         q = form.get(m.field)
         if q is not None and q.kind == forms.DATE and m.op in ("min", "max"):
@@ -385,11 +423,13 @@ def kpi(
                     "min": lambda: min(nums),
                     "max": lambda: max(nums),
                 }[m.op]()
+    kind = "answers" if m.op == "pct_of_answers" else "respondents"
     out = {
         "measure": m.op,
         "value": value,
         "n": n,
-        "denominator": {"kind": "respondents", "value": n},
+        **extra,
+        "denominator": {"kind": kind, "value": extra.get("answers", n)},
     }
     if min_n and n < min_n:
         out.update(value=None, suppressed=True)
@@ -549,6 +589,8 @@ def compute(
     """One widget's payload. Raises BadFilter for filter values that don't fit."""
     if w.type == "text":
         return text(w, language)
+    if w.type == "custom":
+        return custom(w, language)
     chosen = select_rows(rows, spec, form, filters, w.where)
     min_n = w.min_n or spec.min_n
     if w.type in ("bar", "donut"):
@@ -559,4 +601,196 @@ def compute(
         return histogram(w, chosen, form, language, min_n)
     if w.type == "timeline":
         return timeline(w, chosen, form, language, min_n)
+    if w.type == "matrix":
+        return matrix(w, chosen, form, language, min_n)
+    if w.type == "ranking":
+        return ranking(w, chosen, form, language, min_n)
+    if w.type == "map":
+        return geo_map(w, chosen, form, language, min_n)
+    if w.type == "choropleth":
+        return choropleth(w, chosen, form, language, min_n)
     return table(w, chosen, form, language, min_n, **table_args)
+
+
+def matrix(
+    w: specs.Matrix, rows: list[Row], form: forms.Form, language: str | None, min_n: int | None
+) -> dict[str, Any]:
+    scale = scale_order(form, w.fields[0], w.options.order) or []
+    labels = _choices(form, w.fields[0])
+    out_rows = []
+    for xpath in w.fields:
+        q = form.get(xpath)
+        values = [str(raw(r, xpath)) for r in rows if answered(raw(r, xpath))]
+        tally = Counter(values)
+        total = len(values)
+        segments = [
+            _hide(
+                {
+                    "name": c,
+                    "label": labels.get(c, c),
+                    "count": tally[c],
+                    "pct": _pct(tally[c], total),
+                },
+                min_n,
+            )
+            for c in scale
+        ]
+        out_rows.append(
+            {
+                "field": xpath,
+                "label": (q.label if q else None) or xpath,
+                "n": total,
+                "segments": segments,
+                "not_on_scale": total - sum(tally[c] for c in scale),
+            }
+        )
+    return _envelope(
+        w,
+        language,
+        scale=[{"name": c, "label": labels.get(c, c)} for c in scale],
+        diverging=w.options.diverging,
+        rows=out_rows,
+        n=len(rows),
+        denominator={"kind": "respondents", "value": len(rows)},
+    )
+
+
+def ranking(
+    w: specs.Ranking, rows: list[Row], form: forms.Form, language: str | None, min_n: int | None
+) -> dict[str, Any]:
+    weights = w.weights or [float(len(w.fields) - i) for i in range(len(w.fields))]
+    labels: dict[str, str] = {}
+    for xpath in w.fields:
+        labels.update(_choices(form, xpath))
+    place = {k: i for i, k in enumerate(labels)}
+    score: Counter[str] = Counter()
+    first: Counter[str] = Counter()
+    ranked = 0
+    for r in rows:
+        picked = False
+        for i, xpath in enumerate(w.fields):
+            v = raw(r, xpath)
+            if answered(v):
+                score[str(v)] += weights[i]
+                picked = True
+                if i == 0:
+                    first[str(v)] += 1
+        ranked += picked
+    order = sorted(score, key=lambda k: (-score[k], place.get(k, len(place)), k))
+    shown = order[: w.top] if w.top else order
+    hidden = bool(min_n and ranked < min_n)
+    items = (
+        []
+        if hidden
+        else [
+            {"name": k, "label": labels.get(k, k), "score": round(score[k], 2), "first": first[k]}
+            for k in shown
+        ]
+    )
+    return _envelope(
+        w,
+        language,
+        items=items,
+        weights=weights,
+        more=len(order) - len(shown),
+        n=ranked,
+        suppressed=hidden,
+        denominator={"kind": "respondents", "value": ranked},
+    )
+
+
+def point(value: Any) -> tuple[float, float] | None:
+    """A geopoint answer ("lat lon alt acc") or `_geolocation` ([lat, lon]), if valid."""
+    if isinstance(value, list) and len(value) >= 2:
+        lat, lon = number(value[0]), number(value[1])
+    elif isinstance(value, str):
+        parts = value.split()
+        lat, lon = (number(parts[0]), number(parts[1])) if len(parts) >= 2 else (None, None)
+    else:
+        return None
+    if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    if lat == 0 and lon == 0:  # an unset GPS fix, not a place in the Gulf of Guinea
+        return None
+    return lat, lon
+
+
+def geo_map(
+    w: specs.Map, rows: list[Row], form: forms.Form, language: str | None, min_n: int | None
+) -> dict[str, Any]:
+    """Points grouped into cells of `precision` decimal places, with counts: a map of
+    where answers came from without placing any one respondent exactly."""
+    p = w.options.precision
+    cells: Counter[tuple[float, float]] = Counter()
+    invalid = 0
+    for r in rows:
+        v = raw(r, w.field)
+        if not answered(v):
+            continue
+        pt = point(v)
+        if pt is None:
+            invalid += 1
+            continue
+        cells[(round(pt[0], p), round(pt[1], p))] += 1
+    n = sum(cells.values())
+    small = {k for k, c in cells.items() if min_n and c < min_n}
+    points = [
+        {"lat": la, "lon": lo, "count": c} for (la, lo), c in cells.items() if (la, lo) not in small
+    ]
+    box = None
+    if points:
+        lats, lons = [x["lat"] for x in points], [x["lon"] for x in points]
+        box = {"south": min(lats), "west": min(lons), "north": max(lats), "east": max(lons)}
+    return _envelope(
+        w,
+        language,
+        points=points,
+        bounds=box,
+        precision=p,
+        n=n,
+        invalid=invalid,
+        hidden=sum(cells[k] for k in small),
+        boundary=w.options.boundary,
+        denominator={"kind": "submissions", "value": n},
+    )
+
+
+def choropleth(
+    w: specs.Choropleth,
+    rows: list[Row],
+    form: forms.Form,
+    language: str | None,
+    min_n: int | None,
+) -> dict[str, Any]:
+    labels = _choices(form, w.field)
+    values = [str(raw(r, w.field)) for r in rows if answered(raw(r, w.field))]
+    tally = Counter(values)
+    total = len(values)
+    areas = [
+        _hide(
+            {"code": code, "label": labels.get(code, code), "count": c, "pct": _pct(c, total)},
+            min_n,
+        )
+        for code, c in tally.items()
+    ]
+    return _envelope(
+        w,
+        language,
+        areas=areas,
+        boundary=w.boundary,
+        measure=w.measure,
+        n=total,
+        missing=len(rows) - total,
+        denominator={"kind": "respondents", "value": total},
+    )
+
+
+def custom(w: specs.Custom, language: str | None) -> dict[str, Any]:
+    """The frame's own payload; views.page adds the frame URL and the used payloads."""
+    return {
+        "id": w.id,
+        "type": "custom",
+        "title": text_for(w.title, language),
+        "height": w.height,
+        "uses": list(w.uses),
+    }

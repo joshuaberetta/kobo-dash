@@ -64,7 +64,7 @@ class FakeKobo:
     # -- serving -------------------------------------------------------------
 
     def asset(self) -> dict[str, Any]:
-        times = [r["_submission_time"] for r in self.rows.values()]
+        times = [r["_submission_time"] for r in self.rows.values() if r.get("_submission_time")]
         return {
             "uid": self.uid,
             "name": "Sports survey",

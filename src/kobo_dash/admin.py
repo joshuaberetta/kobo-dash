@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from kobo_dash import access, credentials, dashboards, db, owners, settings, views
+from kobo_dash import access, boundaries, credentials, dashboards, db, owners, settings, views
 from kobo_dash.login import owner_id
 from kobo_dash.models import (
     FAILING,
@@ -204,6 +204,19 @@ ACCESS_LABELS = {
 }
 
 
+def _layers(layers: list, a: str, h: str) -> str:
+    out = "".join(
+        f"<p><b>{esc(b.key)}</b> <span class='hint'>{b.features} areas, codes from "
+        f"{esc(b.code_property)}</span> "
+        f"<form class='inline' method='post' action='{a}/boundaries/remove'>{h}"
+        f"<input type='hidden' name='key' value='{esc(b.key)}'>"
+        "<button type='submit'>Remove</button></form></p>"
+        for b in layers
+    )
+    none = "<p class='hint'>None yet. Upload area boundaries to shade a map by an answer.</p>"
+    return out or none
+
+
 def _messages(error: str, notice: str) -> str:
     return (f'<p class="error">{esc(error)}</p>' if error else "") + (
         f'<p class="notice">{esc(notice)}</p>' if notice else ""
@@ -233,6 +246,7 @@ async def dashboard_page(
                 except views.NotReady:
                     f = None
             revs = await settings.revisions(s, d)
+            layers = await boundaries.layers(s, d)
     except _NotSignedIn:
         return _to_login()
     except dashboards.InvalidRequest:
@@ -397,6 +411,16 @@ async def dashboard_page(
   <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required>
   <button type="submit">Upload</button> <span class="hint">PNG, JPEG or WebP, under 200 KB.</span>
 </form>
+<h3>Map layers</h3>
+{_layers(layers, a, h)}
+<form method="post" action="{a}/boundaries" enctype="multipart/form-data">{h}
+  <label for="bkey">Layer key (used in the layout, e.g. districts)</label>
+  <input id="bkey" name="key" type="text" required pattern="[A-Za-z0-9_-]{{1,40}}">
+  <label for="bprop">Property with the codes your choices use (e.g. ADM2_PCODE)</label>
+  <input id="bprop" name="code_property" type="text" required>
+  <input type="file" name="file" accept=".geojson,.json,application/geo+json" required>
+  <button type="submit">Upload</button> <span class="hint">GeoJSON polygons, under 3 MB.</span>
+</form>
 <h2>History</h2>
 <ul class="history">{history}</ul>
 <h2>Delete</h2>
@@ -407,11 +431,11 @@ async def dashboard_page(
     return page(d.title, body, 400 if error else 200)
 
 
-async def _dashboard_form(request: Request, apply, *, multipart: bool = False) -> Response:
+async def _dashboard_form(request: Request, apply, *, max_upload: int = 0) -> Response:
+    """Run `apply` on the owner's dashboard; on success flash its message and redirect
+    back. `max_upload` > 0 accepts a multipart file part up to that size."""
     form = (
-        await request.form(max_part_size=settings.MAX_LOGO + 1)
-        if multipart
-        else (await request.form())
+        await request.form(max_part_size=max_upload + 1) if max_upload else (await request.form())
     )
     if not _csrf_ok(request, str(form.get("csrf", ""))):
         return await dashboard_page(request, error="This form expired. Try again.")
@@ -517,13 +541,40 @@ async def upload_logo(request: Request) -> Response:
         settings.set_logo(d, data, upload.content_type or "")
         return "Logo saved."
 
-    return await _dashboard_form(request, apply, multipart=True)
+    return await _dashboard_form(request, apply, max_upload=settings.MAX_LOGO)
 
 
 async def remove_logo(request: Request) -> Response:
     async def apply(s, d, p, form) -> str:
         settings.remove_logo(d)
         return "Logo removed."
+
+    return await _dashboard_form(request, apply)
+
+
+async def upload_boundary(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        upload = form.get("file")
+        if upload is None or isinstance(upload, str):
+            raise settings.SettingProblem("Choose a GeoJSON file.")
+        raw = await upload.read(boundaries.MAX_BYTES + 1)
+        try:
+            layer = await boundaries.save(
+                s, d, str(form.get("key", "")), raw, str(form.get("code_property", ""))
+            )
+        except boundaries.BoundaryProblem as exc:
+            raise settings.SettingProblem(str(exc)) from None
+        return f"Saved the {layer.key} layer: {layer.features} areas."
+
+    return await _dashboard_form(request, apply, max_upload=boundaries.MAX_BYTES)
+
+
+async def remove_boundary(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        key = str(form.get("key", ""))
+        if not await boundaries.remove(s, d, key):
+            raise settings.SettingProblem("No such map layer.")
+        return f"Removed the {key} layer."
 
     return await _dashboard_form(request, apply)
 

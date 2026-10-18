@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kobo_dash import engine
+from kobo_dash import boundaries, engine
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
 from kobo_dash.models import Dashboard, FormVersion, Owner, Project, SpecRevision, Submission
@@ -110,7 +110,9 @@ async def save_spec(
     if project is not None:
         content = await form_content(s, project)
         if content is not None:
-            problems = specs.check(spec, forms.build(content, spec.language))
+            problems = specs.check(
+                spec, forms.build(content, spec.language), await boundaries.keys(s, d)
+            )
     rev = SpecRevision(dashboard_id=d.id, spec=spec.dump(), author=author, note=note)
     s.add(rev)
     await s.flush()
@@ -149,16 +151,25 @@ async def page(
     chosen = next((p for p in spec.pages if p.id == page_id), None) if page_id else spec.pages[0]
     if chosen is None:
         raise NotReady(f"There is no page {page_id!r}.")
+
+    def one(w: Any) -> dict[str, Any]:
+        key = _key(project.data_version, rev.id, w.id, filters or {}, language)
+        return _payloads.get_or(key, lambda: engine.compute(w, data, spec, f, filters, language))
+
     widgets = []
     for row in chosen.rows:
         out_row = []
         for w in row.widgets:
-            key = _key(project.data_version, rev.id, w.id, filters or {}, language)
-            out_row.append(
-                _payloads.get_or(
-                    key, lambda w=w: engine.compute(w, data, spec, f, filters, language)
-                )
-            )
+            payload = one(w)
+            if w.type == "custom":
+                # The frame's URL changes with the spec revision, so a new HTML reloads it;
+                # its data is the payloads it uses (tables: their first page).
+                payload = {
+                    **payload,
+                    "frame": f"/frame/{d.slug}/{w.id}?r={rev.id}",
+                    "data": {u: one(spec.widget(u)) for u in w.uses},
+                }
+            out_row.append(payload)
         widgets.append(out_row)
     return {
         "title": engine.text_for(spec.title, language) or d.title,

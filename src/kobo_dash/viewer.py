@@ -28,7 +28,7 @@ from starlette.responses import (
     StreamingResponse,
 )
 
-from kobo_dash import access, db, engine, settings, views
+from kobo_dash import access, boundaries, db, engine, settings, views
 from kobo_dash.config import get_settings
 from kobo_dash.live import broker
 from kobo_dash.models import OFFLINE, PASSWORD, Dashboard, Project
@@ -38,7 +38,8 @@ SHELL = files("kobo_dash").joinpath("viewer/index.html")
 _JSON = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
 VIEWER_CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-    "font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; "
+    "font-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'self'; "
+    "frame-ancestors 'none'; "
     "base-uri 'none'"
 )
 
@@ -299,4 +300,76 @@ async def logo(request: Request) -> Response:
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'",
         },
+    )
+
+
+# The frame's page: its own origin is opaque (CSP sandbox, applied even if the URL is
+# opened directly), it can't fetch anything, and it may sit only in our own pages.
+FRAME_CSP = (
+    "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
+    "style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; "
+    "form-action 'none'; frame-ancestors 'self'; base-uri 'none'"
+)
+FRAME_BRIDGE = """<style>
+:root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #0b0b0b; }
+:root[data-theme="dark"] { color-scheme: dark; color: #f0efec; }
+body { margin: 0; }
+</style>
+<script>
+// kobo-dash: the parent page posts {type: "dash:data", widgets: {id: payload}, theme}
+// here, on load, after every live update and when the theme changes. window.dash.data
+// holds the latest; listen with addEventListener("dash:data", e => e.detail).
+// <html data-theme> is "light" or "dark", matching the dashboard.
+window.dash = {data: {}};
+addEventListener("message", function (e) {
+  if (e.source !== parent || !e.data || e.data.type !== "dash:data") return;
+  window.dash.data = e.data.widgets || {};
+  document.documentElement.dataset.theme = e.data.theme === "dark" ? "dark" : "light";
+  dispatchEvent(new CustomEvent("dash:data", {detail: window.dash.data}));
+});
+parent.postMessage({type: "dash:ready"}, "*");
+</script>
+"""
+
+
+async def frame(request: Request) -> Response:
+    """A custom widget's HTML, only as an iframe (Sec-Fetch-Dest), so nobody can send a
+    link that shows owner-written HTML as a page under this domain."""
+    if request.headers.get("sec-fetch-dest") != "iframe":
+        return Response(status_code=404)
+    d = await _dashboard(request.path_params["slug"])
+    if d is None or not access.can_view(request, d):
+        return Response(status_code=404)
+    async with db.session() as s:
+        try:
+            spec, _ = await views.current_spec(s, d)
+        except views.NotReady:
+            return Response(status_code=404)
+    w = spec.widget(request.path_params["widget"])
+    if w is None or w.type != "custom":
+        return Response(status_code=404)
+    html = FRAME_BRIDGE + w.html
+    return HTMLResponse(
+        html,
+        headers={
+            "Content-Security-Policy": FRAME_CSP,
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Cache-Control": "private, no-cache",
+            "X-Robots-Tag": "noindex",
+        },
+    )
+
+
+async def boundary(request: Request) -> JSONResponse:
+    d = await _viewable(request)
+    if isinstance(d, JSONResponse):
+        return d
+    async with db.session() as s:
+        geo = await boundaries.geometry(s, d, request.path_params["key"])
+    if geo is None:
+        return _error(404, "No such map layer.")
+    return JSONResponse(
+        geo, headers={"Cache-Control": "private, max-age=300", "X-Robots-Tag": "noindex"}
     )

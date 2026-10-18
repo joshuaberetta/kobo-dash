@@ -167,3 +167,54 @@ async def test_viewer(server, kobo):
         await expect(page.get_by_label("Password")).to_be_visible(timeout=10_000)
         await browser.close()
     assert not [e for e in errors if "401" not in e], errors
+
+
+async def test_more_widgets(server, kobo):
+    """Step 6: matrix, ranking, ordinal bar, point map, choropleth and a custom frame."""
+    from kobo_dash import boundaries
+    from tests.sample2 import CONTENT as CONTENT2
+    from tests.sample2 import GEOJSON
+    from tests.sample2 import SPEC as SPEC2
+    from tests.sample2 import rows as rows2
+
+    views.clear_caches()
+    kobo.load(CONTENT2, rows2())
+    o = await helpers.owner("bob")
+    await helpers.account(o)
+    d, pid = await helpers.dashboard(o)
+    await poller.poll(pid)
+    async with db.session() as s:
+        d = await s.get(Dashboard, d.id)
+        await boundaries.save(s, d, "areas", json.dumps(GEOJSON).encode(), "pcode")
+        _, problems = await views.save_spec(s, d, SPEC2, "mcp")
+        assert problems == []
+        await access.set_access(s, d, "public")
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        page = await browser.new_page(viewport={"width": 1280, "height": 900})
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        await page.goto(f"{server}/d/{d.slug}")
+        await expect(page.get_by_text("How people feel")).to_be_visible()
+        await expect(page.locator(".matrix-row")).to_have_count(2)
+        await expect(
+            page.locator(".figure", has_text="Average agreement").locator(".kpi-value")
+        ).to_have_text("3.8")
+        await expect(
+            page.locator(".figure", has_text="Where answers came from").locator("circle.bubble")
+        ).to_have_count(2)
+        await expect(
+            page.locator(".figure", has_text="Answers by area").locator("path.area-shape")
+        ).to_have_count(2)
+        frame = page.frame_locator("iframe.custom")
+        await expect(frame.locator("#out")).to_have_text("Top: Swim", timeout=10_000)
+        await page.locator(".figure", has_text="Made by hand").screenshot(
+            path=str(SHOTS / "custom-frame.png")
+        )
+        await page.wait_for_timeout(300)
+        await page.screenshot(path=str(SHOTS / "widgets-light.png"), full_page=True)
+        await page.emulate_media(color_scheme="dark")
+        await page.wait_for_timeout(300)
+        await page.screenshot(path=str(SHOTS / "widgets-dark.png"), full_page=True)
+        await browser.close()
+    assert not errors, errors

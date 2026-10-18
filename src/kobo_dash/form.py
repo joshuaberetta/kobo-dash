@@ -52,6 +52,7 @@ _KINDS = {
 }
 # Submission metadata widgets may use, with their kind.
 META = {
+    "_geolocation": GEO,
     "_submission_time": DATE,
     "_submitted_by": TEXT,
     "_validation_status": SELECT_ONE,

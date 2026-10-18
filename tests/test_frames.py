@@ -1,0 +1,93 @@
+"""Custom HTML frames, boundary uploads and their viewer routes."""
+
+import json
+
+import pytest
+from sqlalchemy import select
+
+from kobo_dash import access, boundaries, db, poller, views
+from kobo_dash.models import Dashboard
+from tests import helpers
+from tests.sample2 import CONTENT, GEOJSON, SPEC, rows
+
+IFRAME = {"Sec-Fetch-Dest": "iframe"}
+
+
+@pytest.fixture
+async def dash(kobo):
+    views.clear_caches()
+    kobo.load(CONTENT, rows())
+    o = await helpers.owner("bob")
+    await helpers.account(o)
+    d, pid = await helpers.dashboard(o)
+    await poller.poll(pid)
+    async with db.session() as s:
+        d = await s.get(Dashboard, d.id)
+        await boundaries.save(s, d, "areas", json.dumps(GEOJSON).encode(), "pcode")
+        _, problems = await views.save_spec(s, d, SPEC, "mcp")
+        assert problems == []
+        await access.set_access(s, d, "public")
+    return d.slug
+
+
+async def test_page_carries_frame_and_its_data(client, dash):
+    page = (await client.get(f"/api/d/{dash}/page")).json()
+    own = page["rows"][3][0]
+    assert own["frame"].startswith(f"/frame/{dash}/own?r=")
+    assert own["data"]["rank"]["items"][0]["name"] == "swim"
+    assert "html" not in own  # the HTML goes only to the frame
+
+
+async def test_frame_only_as_an_iframe_and_sandboxed(client, dash):
+    assert (await client.get(f"/frame/{dash}/own")).status_code == 404
+    resp = await client.get(f"/frame/{dash}/own", headers=IFRAME)
+    assert resp.status_code == 200
+    csp = resp.headers["content-security-policy"]
+    assert csp.startswith("sandbox allow-scripts;") and "connect-src 'none'" in csp
+    assert "frame-ancestors 'self'" in csp
+    assert "window.dash" in resp.text and "id='out'" in resp.text
+    assert (await client.get(f"/frame/{dash}/likert", headers=IFRAME)).status_code == 404
+    # The viewer page may frame it.
+    shell = await client.get(f"/d/{dash}")
+    assert "frame-src 'self'" in shell.headers["content-security-policy"]
+
+
+async def test_frame_respects_access(client, dash):
+    async with db.session() as s:
+        d = await s.scalar(select(Dashboard).where(Dashboard.slug == dash))
+        await access.set_access(s, d, "password")
+        await access.set_password(s, d, "long enough", "long enough")
+    assert (await client.get(f"/frame/{dash}/own", headers=IFRAME)).status_code == 404
+    assert (await client.get(f"/api/d/{dash}/boundaries/areas")).status_code == 401
+
+
+async def test_boundary_route(client, dash):
+    geo = (await client.get(f"/api/d/{dash}/boundaries/areas")).json()
+    assert [f["code"] for f in geo["features"]] == ["N1", "S1"]
+    assert (await client.get(f"/api/d/{dash}/boundaries/nope")).status_code == 404
+
+
+async def test_admin_boundary_upload(client, kobo, dash):
+    from tests.test_admin import signed_in
+
+    csrf = await signed_in(client, kobo)
+    files = {"file": ("a.geojson", json.dumps(GEOJSON).encode(), "application/geo+json")}
+    ok = await client.post(
+        f"/admin/d/{dash}/boundaries",
+        files=files,
+        data={"csrf": csrf, "key": "zones", "code_property": "pcode"},
+        follow_redirects=True,
+    )
+    assert "Saved the zones layer: 2 areas" in ok.text
+    bad = await client.post(
+        f"/admin/d/{dash}/boundaries",
+        files=files,
+        data={"csrf": csrf, "key": "zones", "code_property": "nope"},
+    )
+    assert bad.status_code == 400 and "No polygon has a" in bad.text
+    gone = await client.post(
+        f"/admin/d/{dash}/boundaries/remove",
+        data={"csrf": csrf, "key": "zones"},
+        follow_redirects=True,
+    )
+    assert "Removed the zones layer" in gone.text

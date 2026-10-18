@@ -24,6 +24,7 @@ from kobo_dash.config import get_settings
 from kobo_dash.models import (
     OFFLINE,
     PUBLIC,
+    Boundary,
     Dashboard,
     FormVersion,
     PollRun,
@@ -89,6 +90,11 @@ def exposure(spec: specs.Spec, form: forms.Form) -> list[Exposure]:
         q = form.get(f.field)
         if f.kind == "select" and q is not None and q.kind == forms.TEXT:
             add(f.field, f"filter {f.id}")
+    for w in spec.widgets():
+        if w.type == "map" and w.options.precision >= 4:
+            # Grouped to about 10 m or finer: close to where each person was.
+            add(w.field, f"map {w.title or w.id} (precision {w.options.precision})")
+            found[w.field].sensitive = True
     return list(found.values())
 
 
@@ -249,6 +255,7 @@ async def delete_dashboard(s: AsyncSession, d: Dashboard) -> bool:
     d.spec_revision_id = None
     await s.flush()
     await s.execute(delete(SpecRevision).where(SpecRevision.dashboard_id == d.id))
+    await s.execute(delete(Boundary).where(Boundary.dashboard_id == d.id))
     await s.delete(d)
     await s.flush()
     if project_id is None:

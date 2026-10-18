@@ -57,18 +57,30 @@ class FilterDef(Strict):
 
 class Measure(Strict):
     op: Literal[
-        "count", "pct_of_respondents", "mean", "median", "sum", "min", "max", "distinct"
+        "count",
+        "pct_of_respondents",
+        "pct_of_answers",
+        "mean",
+        "median",
+        "sum",
+        "min",
+        "max",
+        "distinct",
+        "mode",
+        "ordinal_mean",
     ] = "count"
     field: Xpath | None = None
-    # For pct_of_respondents: the choice (or value) to count.
+    # For pct_of_respondents / pct_of_answers: the choice (or value) to count.
     value: str | None = None
+    # For ordinal_mean: the choices low to high; default the form's order.
+    order: list[str] | None = None
 
     @model_validator(mode="after")
     def _needs(self) -> "Measure":
         if self.op != "count" and self.field is None:
             raise ValueError(f"`{self.op}` needs a field")
-        if self.op == "pct_of_respondents" and self.value is None:
-            raise ValueError("`pct_of_respondents` needs the value to count")
+        if self.op in ("pct_of_respondents", "pct_of_answers") and self.value is None:
+            raise ValueError(f"`{self.op}` needs the value to count")
         return self
 
 
@@ -93,6 +105,10 @@ class BarOptions(Strict):
     label: Literal["count", "pct", "pct_count"] = "pct_count"
     stack: bool = False
     horizontal: bool = True
+    # An ordered scale (e.g. never ... always): bars in scale order, shaded light to dark.
+    ordinal: bool = False
+    # The scale low to high, when it isn't the form's choice order.
+    order: list[str] | None = None
 
 
 class Bar(Base):
@@ -143,6 +159,72 @@ class Table(Base):
     options: TableOptions = TableOptions()
 
 
+class MatrixOptions(Strict):
+    order: list[str] | None = None
+    # Two arms around a neutral middle (disagree ... agree), not one light-to-dark scale.
+    diverging: bool = False
+
+
+class Matrix(Base):
+    """Several select_one questions on one scale (a Likert block): a 100% bar each."""
+
+    type: Literal["matrix"]
+    fields: Annotated[list[Xpath], Field(min_length=1, max_length=30)]
+    options: MatrixOptions = MatrixOptions()
+
+
+class Ranking(Base):
+    """Weighted (Borda) scores: fields are 1st, 2nd, 3rd ... choice questions on one
+    list, or the levels of a Kobo rank block. Default weights: n, n-1, ... 1."""
+
+    type: Literal["ranking"]
+    fields: Annotated[list[Xpath], Field(min_length=1, max_length=10)]
+    weights: list[float] | None = None
+    top: Annotated[int, Field(ge=1, le=50)] | None = 10
+
+    @model_validator(mode="after")
+    def _weights_fit(self) -> "Ranking":
+        if self.weights is not None and len(self.weights) != len(self.fields):
+            raise ValueError("give one weight per field")
+        return self
+
+
+class MapOptions(Strict):
+    # Decimal places points are grouped to: 2 is about 1 km, 3 about 100 m. 5 or more
+    # is close to exact, so the owner's exposure list flags it.
+    precision: Annotated[int, Field(ge=0, le=6)] = 2
+    # An uploaded boundary layer drawn as outlines under the points.
+    boundary: Id | None = None
+
+
+class Map(Base):
+    type: Literal["map"]
+    field: Xpath = "_geolocation"
+    options: MapOptions = MapOptions()
+
+
+class Choropleth(Base):
+    """Areas shaded by how many answers name them: the field's choice names are joined
+    to a property of an uploaded boundary layer (codes, never names)."""
+
+    type: Literal["choropleth"]
+    field: Xpath
+    boundary: Id
+    measure: Literal["count", "pct"] = "count"
+
+
+class Custom(Strict):
+    """Owner- or agent-written HTML in a sandboxed frame (plan, "Custom HTML"). It gets
+    the payloads of the widgets in `uses` by postMessage, and nothing else."""
+
+    id: Id
+    type: Literal["custom"]
+    title: Text | None = None
+    html: Annotated[str, Field(max_length=100_000)]
+    uses: Annotated[list[Id], Field(max_length=20)] = []
+    height: Annotated[int, Field(ge=100, le=3000)] = 400
+
+
 class TextBlock(Strict):
     id: Id
     type: Literal["text"]
@@ -150,7 +232,19 @@ class TextBlock(Strict):
 
 
 Widget = Annotated[
-    Kpi | Bar | Donut | Histogram | Timeline | Table | TextBlock, Field(discriminator="type")
+    Kpi
+    | Bar
+    | Donut
+    | Histogram
+    | Timeline
+    | Table
+    | Matrix
+    | Ranking
+    | Map
+    | Choropleth
+    | Custom
+    | TextBlock,
+    Field(discriminator="type"),
 ]
 
 
@@ -191,6 +285,11 @@ class Spec(Strict):
         filters = [f.id for f in self.filters]
         if len(set(filters)) != len(filters):
             raise ValueError("filter ids must be unique")
+        for w in self.widgets():
+            if w.type == "custom":
+                missing = [u for u in w.uses if u not in seen or u == w.id]
+                if missing:
+                    raise ValueError(f"widget {w.id!r} uses unknown widgets: {missing}")
         return self
 
     def widgets(self) -> list[Any]:
@@ -223,6 +322,8 @@ _MEASURE_KINDS = {
     "sum": {forms.NUMBER},
     "min": {forms.NUMBER, forms.DATE},
     "max": {forms.NUMBER, forms.DATE},
+    "ordinal_mean": {forms.SELECT_ONE},
+    "pct_of_answers": {forms.SELECT_ONE, forms.SELECT_MULTIPLE, forms.TEXT},
 }
 _FILTER_KINDS = {
     "select": {forms.SELECT_ONE, forms.SELECT_MULTIPLE, forms.TEXT},
@@ -231,9 +332,10 @@ _FILTER_KINDS = {
 }
 
 
-def check(spec: Spec, form: forms.Form) -> list[str]:
+def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None = None) -> list[str]:
     """Problems with fields: missing from the form, inside a repeat (not supported yet),
-    or the wrong type for where they are used. Empty means the spec fits the form."""
+    or the wrong type for where they are used; and boundary layers that don't exist
+    (`boundaries`: key -> its property names, when known). Empty means it fits."""
     problems: list[str] = []
 
     def field(where: str, xpath: str, kinds: set[str] | None = None) -> None:
@@ -262,4 +364,21 @@ def check(spec: Spec, form: forms.Form) -> list[str]:
         if w.type == "table":
             for col in w.columns:
                 field(where, col)
+        if w.type in ("matrix", "ranking"):
+            for x in w.fields:
+                field(where, x, {forms.SELECT_ONE})
+            lists = {(form.get(x).list_name if form.get(x) else None) for x in w.fields}
+            if len(lists - {None}) > 1:
+                problems.append(f"{where}: the questions use different choice lists.")
+        if w.type == "map":
+            field(where, w.field, {forms.GEO})
+        if w.type == "choropleth":
+            field(where, w.field, {forms.SELECT_ONE, forms.TEXT})
+        layer = (
+            w.boundary
+            if w.type == "choropleth"
+            else (w.options.boundary if w.type == "map" else None)
+        )
+        if layer and boundaries is not None and layer not in boundaries:
+            problems.append(f"{where}: there is no boundary layer {layer!r}; upload it first.")
     return problems
