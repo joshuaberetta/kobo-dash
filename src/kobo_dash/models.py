@@ -1,11 +1,11 @@
-"""Tables. Step 1 has owners, dashboards and the assertion replay set; the submission
-cache comes with the poller (plan, "Data model")."""
+"""Tables (plan, "Data model")."""
 
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -54,6 +55,7 @@ class Dashboard(Base):
     slug: Mapped[str] = mapped_column(String(32), unique=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
     asset_uid: Mapped[str] = mapped_column(String(64))
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), index=True)
     title: Mapped[str] = mapped_column(Text)
     # New dashboards are offline until the owner chooses (plan, "Viewer access").
     access: Mapped[str] = mapped_column(String(16), server_default=OFFLINE)
@@ -71,3 +73,98 @@ class UsedAssertion(Base):
 
     jti: Mapped[str] = mapped_column(String(64), primary_key=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class KoboCredential(Base):
+    """An owner's dashboard account on one server ("bob_dash"): its token, encrypted
+    (crypto.py). Entered only in the admin page."""
+
+    __tablename__ = "kobo_credentials"
+    __table_args__ = (UniqueConstraint("owner_id", "server"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"))
+    server: Mapped[str] = mapped_column(Text)
+    username: Mapped[str] = mapped_column(Text)
+    key_id: Mapped[str] = mapped_column(String(16))
+    token_ciphertext: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+# Project states, shown to the owner.
+OK, WAITING, NEEDS_ACCOUNT, TOKEN_REFUSED, NO_ACCESS, TOO_LARGE, FAILING = (
+    "ok",
+    "waiting",
+    "needs_account",
+    "token_refused",
+    "no_access",
+    "too_large",
+    "failing",
+)
+
+
+class Project(Base):
+    """One Kobo project, polled once for every dashboard on it. A project has one Kobo
+    owner, and only they can make dashboards of it, so it has one owner here too."""
+
+    __tablename__ = "projects"
+    __table_args__ = (UniqueConstraint("server", "asset_uid"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
+    server: Mapped[str] = mapped_column(Text)
+    asset_uid: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str | None] = mapped_column(Text)
+    deployed_version_id: Mapped[str | None] = mapped_column(Text)
+    last_submission_time: Mapped[str | None] = mapped_column(Text)
+    # The highest `_id` cached: the incremental pull asks for `_id > cursor`.
+    cursor: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    # Bumped whenever the cached data changes; open browsers listen for it (step 4).
+    data_version: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    row_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    runs_since_reconcile: Mapped[int] = mapped_column(Integer, server_default="0")
+    status: Mapped[str] = mapped_column(String(32), server_default=WAITING)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_poll_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When the worker should poll next; None means manual only. The worker also uses it
+    # as a lease while a poll runs.
+    next_poll_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    refresh_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _now()
+
+
+class FormVersion(Base):
+    __tablename__ = "form_versions"
+
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    version_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    content: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    fetched_at: Mapped[datetime] = _now()
+
+
+class Submission(Base):
+    __tablename__ = "submissions"
+
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    kobo_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    instance_id: Mapped[str | None] = mapped_column(Text)
+    submission_time: Mapped[str | None] = mapped_column(Text)
+    validation_status: Mapped[str | None] = mapped_column(Text)
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class PollRun(Base):
+    __tablename__ = "poll_runs"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    fetched: Mapped[int] = mapped_column(Integer, server_default="0")
+    updated: Mapped[int] = mapped_column(Integer, server_default="0")
+    deleted: Mapped[int] = mapped_column(Integer, server_default="0")
+    reconciled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    error: Mapped[str | None] = mapped_column(Text)

@@ -24,6 +24,19 @@ class Settings(BaseSettings):
     allowed_servers: str = DEFAULT_SERVERS
     host: str = "127.0.0.1"
     port: int = 8000
+    # SECRET. Encrypts dashboard-account tokens: `kid:base64key,...`, current key first
+    # (crypto.py: new_key_spec()). Needed by the web app (to store) and the worker (to use).
+    cred_keys: str = ""
+    # Poller (plan, "Polling").
+    kobo_timeout: float = 15.0
+    kobo_concurrency: int = 4
+    min_poll_seconds: int = 300
+    max_submissions: int = 100_000
+    reconcile_every: int = 6
+    reconcile_always_below: int = 5000
+    poll_tick: float = 5.0
+    poll_parallel: int = 4
+    refresh_now_seconds: int = 60
 
     @field_validator("database_url")
     @classmethod

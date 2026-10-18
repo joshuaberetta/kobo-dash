@@ -38,6 +38,7 @@ os.environ.update(
     MCP_URL=MCP,
     SECRET_KEY=secrets.token_urlsafe(32),
     DASH_PUBLIC_KEY=_b64(KEY.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)),
+    CRED_KEYS="t1:" + _b64(os.urandom(32)),
 )
 
 
@@ -89,7 +90,12 @@ async def clean(database):
 
     yield
     async with db.engine().begin() as c:
-        await c.execute(text("TRUNCATE dashboards, owners, used_assertions RESTART IDENTITY"))
+        await c.execute(
+            text(
+                "TRUNCATE poll_runs, submissions, form_versions, dashboards, projects, "
+                "kobo_credentials, owners, used_assertions RESTART IDENTITY"
+            )
+        )
 
 
 @pytest.fixture
@@ -99,3 +105,23 @@ async def client():
     transport = httpx.ASGITransport(app=build_app())
     async with httpx.AsyncClient(transport=transport, base_url=DASH) as c:
         yield c
+
+
+@pytest.fixture
+def kobo():
+    """A FakeKobo on kf.kobotoolbox.org; other hosts are not mocked."""
+    import respx
+
+    from tests.fake_kobo import FakeKobo
+
+    fake = FakeKobo()
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as router:
+        fake.mount(router)
+        yield fake
+
+
+@pytest.fixture(autouse=True)
+def no_retry_waits(monkeypatch):
+    from kobo_dash import kobo
+
+    monkeypatch.setattr(kobo, "RETRY_DELAYS", (0.0, 0.0, 0.0))
