@@ -13,6 +13,10 @@ Built so far:
   page each dashboard's data status, "Refresh now" and Kobo access.
 - **Step 3:** the dashboard spec (`spec.py`), the engine that turns cached rows into widget
   payloads (`engine.py`, `views.py`), and the owner API to save a spec and preview pages.
+- **Step 4:** the viewer (`frontend/`, React + Vite, built into `src/kobo_dash/viewer/`),
+  public and password access (`access.py`, `viewer.py`), and live updates over
+  Server-Sent Events (`live.py`). `examples/sports-survey.json` rebuilds the call's
+  dashboard on `tests/sample.py`'s form.
 
 ## Develop
 
@@ -38,6 +42,14 @@ PYTHONPATH=src uv run python -m kobo_dash
 Then open `http://127.0.0.1:8101/admin`, or run `scripts/smoke_signin.py` (see its
 docstring) to drive the sign-in with a test token. The poller is a third process:
 `PYTHONPATH=src uv run python -m kobo_dash.worker` (it needs `DATABASE_URL` and `CRED_KEYS`).
+
+The viewer: `cd frontend && npm ci && npm run build` (the Docker image does this itself).
+`npm run dev` serves it with hot reload against a kobo-dash on :8101. Browser test
+(Chromium, against a real server; `uv run playwright install chromium` once):
+
+```sh
+uv run pytest -m browser     # screenshots land in /tmp/kobo-dash-shots
+```
 
 Live test (kf, makes and deletes a throwaway project through kobo-mcp's
 `scripts/dash_fixture.py`):

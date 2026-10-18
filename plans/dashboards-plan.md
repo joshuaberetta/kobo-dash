@@ -1,6 +1,6 @@
 # Live dashboards from Kobo projects — Plan
 
-Status: **steps 0–3 done** (2026-10-18). Step 4 (the viewer) next. This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
+Status: **steps 0–4 done** (2026-10-19). Step 5 (the admin page) next. This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
 
 Progress:
 - **Step 0: done** (2026-10-18). See the step's entry under "Build order".
@@ -61,6 +61,34 @@ Progress:
     - **Stacked bars:** with `by`, each category carries `segments` per group, with `pct` as the share of that group's respondents, so grouped and stacked charts read the same payload. There are at most 12 groups.
     - **Fields inside repeats** are refused by `check()` for now, and so are timelines on non-date fields.
     - **A spec that doesn't fit the form is still saved,** with its `problems` listed: a form may change after the spec is written. Only a spec that is invalid in itself is refused (400).
+- **Step 4: done** (2026-10-19), on branch `step-4`.
+  - **Viewer** (`frontend/`): React + Vite with hand-drawn SVG and HTML charts (no chart library), built into `src/kobo_dash/viewer/` (git-ignored; the Dockerfile builds it in a Node stage).
+    - Widgets: KPI tiles, with the first row's lone KPI as the hero figure; bars (single, stacked or grouped by another question); donut; histogram; timeline; a server-paged table; markdown text.
+    - Every figure has Chart, Table and Details tabs and Copy-as-TSV. There is a filter row (date presets first), page tabs, a language switch, a light and dark theme, and an "Updated … ago" stamp with a status note when polling is failing.
+    - Colours are the dataviz skill's validated categorical palette, run through its validator in both modes. Light slots 3–5 are under 3:1, so the direct labels and the Table view are required, and both exist.
+    - Colour slots follow the answer's or group's place in the form, never its rank, so a filter never repaints them. There are at most 8 series, and donuts are for single answers only, with at most 6 segments plus "Other".
+  - **Access** (`access.py`, `viewer.py`):
+    - `offline`, `public` or `password`; `password` without a password set is served as offline.
+    - argon2id hashes, and a signed viewer cookie `{dashboard, password_version}` lasting 7 days. A new password bumps the version and signs everyone out.
+    - 10 attempts per IP per dashboard in 10 minutes. `noindex` unless the owner allows indexing (setting `allow_indexing`, public only).
+    - A strict CSP (`script-src 'self'`, `connect-src 'self'`, `frame-ancestors 'none'`). An unknown or offline slug is a 404 everywhere.
+  - **Live** (`live.py`): one LISTEN connection per web process, with reconnects and a health check every 60 s. It hears `dash_updates` ("project:data_version:status"; the poller now also announces status changes), `dash_layout` and `dash_access`.
+    - `GET /api/d/{slug}/events` sends `hello` (the current versions), `data`, `layout`, `status` and `auth`, with a ping every 25 s, under the per-IP and per-instance stream caps.
+    - The page refetches only what is on screen and keeps filters, the page, and each table's page, search and sort, showing an "N new rows" pill.
+    - A hidden tab only notes changes and refetches once when shown. After 3 failed connects it polls `/version` every 60 s.
+  - **Owner controls brought forward from step 5:** in the admin page, `/admin/d/{slug}` sets access and sets or changes the password. For MCP, `PATCH /api/dashboards/{slug}/settings` takes `access` and `refresh_seconds` (0, 5 min, 15 min, 1 h, 6 h or 24 h) and refuses a password.
+  - Migration `0004`: `dashboards.password_hash` and `password_version`.
+  - **Tests:** 125 unit tests, and `tests/browser/test_viewer_browser.py` (`-m browser`, Chromium via Playwright against a real server subprocess). Screenshots of both themes were checked by eye.
+  - **Acceptance: passed, 2026-10-19,** in that browser test:
+    - `examples/sports-survey.json` rebuilds the call's dashboard and renders public.
+    - With the North filter on and the table on page 2, a new submission arrives and is polled. The hero KPI goes 5 → 6 with no reload, the filter and table page are kept, and the "1 new row" pill shows.
+    - A hidden tab stays at 6 through another poll and shows 7 when made visible.
+    - Switching to password access sends the open page to the password form by itself; the right password shows the dashboard. A password change signs the viewer out again.
+  - **Changed from the design while building:**
+    - **Viewer API names:** `GET /api/d/{slug}/page` (a whole page), `…/widgets/{id}/rows`, `…/version` and `…/events`.
+    - **No "live updates off" setting yet.** Live updates are always on; the setting can come with step 5's other settings if it's wanted.
+    - **"Due now" uses the database's clock** (`func.now()`) everywhere the app schedules a poll, so the app and the worker never disagree about whether something is due.
+    - **`CLIENT_IP_HEADER`** (`do-connecting-ip` on DO) is new in the web service's spec.
 
 Asked for (2026-10-18): during a team call, Claude Desktop used this MCP to read a Kobo project, designed an HTML dashboard and published it as a public artifact; "refresh the data" re-pulled the submissions and republished at the same link (9 → 14 responses). Do the same **outside Claude's artifact hosting**:
 
@@ -364,7 +392,7 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
    - *Done when* unit tests match hand-computed numbers and `get_submission_stats` on the same data. **Done 2026-10-18,** against `summarize_submissions` (see Progress).
 4. **Viewer frontend:** React + Vite, widgets ported from ven-eq-rna, Chart/Table/Details, Copy-as-TSV, language switch, filters, public and password access with sessions, and live updates over SSE with the polling fallback.
    - *Done when* the sports-survey dashboard from the call can be rebuilt as a spec, renders public, and works behind a password, and a password change signs viewers out.
-   - *And when* a submission added in Kobo appears in an already-open tab within one poll interval, with no reload, and keeps the viewer's filters and table page. A hidden tab catches up when it is shown again.
+   - *And when* a submission added in Kobo appears in an already-open tab within one poll interval, with no reload, and keeps the viewer's filters and table page. A hidden tab catches up when it is shown again. **Done 2026-10-19** (see Progress).
 5. **Admin page:** the v1 settings above, with revisions and delete. (Kobo access and "Refresh now" came early, in step 2.)
 6. **More widgets:** ordinal and Likert matrix, Borda ranking, point map, choropleth with uploaded boundaries, top text values, custom HTML sandbox.
 7. **MCP tools** in kobo-mcp, including the generator and the confirm-gated delete.
