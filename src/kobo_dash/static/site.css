@@ -13,3 +13,4 @@ input[type=password], input[type=text] { font: inherit; width: 100%; max-width: 
   padding: 0.4rem 0.5rem; border: 1px solid #c8ced6; border-radius: 6px; box-sizing: border-box; }
 form { margin: 0.5rem 0; }
 li { margin-bottom: 1rem; }
+label.check { font-weight: normal; margin-top: 0.4rem; }

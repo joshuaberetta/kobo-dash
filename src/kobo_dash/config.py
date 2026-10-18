@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     poll_tick: float = 5.0
     poll_parallel: int = 4
     refresh_now_seconds: int = 60
+    # Viewer side (plan, "Viewer access", "Live updates in open browsers").
+    # Header with the caller's IP behind a proxy (DO: do-connecting-ip); empty = socket peer.
+    client_ip_header: str = ""
+    max_streams: int = 5000
+    max_streams_per_ip: int = 20
+    stream_ping_seconds: float = 25.0
 
     @field_validator("database_url")
     @classmethod

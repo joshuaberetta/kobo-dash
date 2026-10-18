@@ -12,10 +12,11 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from kobo_dash import admin, api, db, login
+from kobo_dash import admin, api, db, login, viewer
 from kobo_dash.assertions import check_public_key
 from kobo_dash.config import get_settings
 from kobo_dash.crypto import keyring
+from kobo_dash.live import broker
 
 SESSION_COOKIE = "kd_session"
 
@@ -33,8 +34,12 @@ def build_app() -> Starlette:
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
-        yield
-        await db.dispose()
+        broker.start()
+        try:
+            yield
+        finally:
+            await broker.stop()
+            await db.dispose()
 
     routes = [
         Route("/healthz", healthz),
@@ -53,7 +58,23 @@ def build_app() -> Starlette:
         Route("/api/dashboards/{slug}/widgets/{widget}/rows", api.get_table_rows, methods=["GET"]),
         Route("/admin/kobo-access", admin.kobo_access, methods=["POST"]),
         Route("/admin/d/{slug}/refresh", admin.refresh, methods=["POST"]),
+        Route("/admin/d/{slug}", admin.dashboard_page, methods=["GET"]),
+        Route("/admin/d/{slug}/access", admin.set_access, methods=["POST"]),
+        Route("/admin/d/{slug}/password", admin.set_password, methods=["POST"]),
+        Route("/api/dashboards/{slug}/settings", api.patch_settings, methods=["PATCH"]),
+        Route("/d/{slug}", viewer.show, methods=["GET"]),
+        Route("/d/{slug}/password", viewer.password, methods=["POST"]),
+        Route("/api/d/{slug}/page", viewer.page, methods=["GET"]),
+        Route("/api/d/{slug}/widgets/{widget}/rows", viewer.table_rows, methods=["GET"]),
+        Route("/api/d/{slug}/version", viewer.version, methods=["GET"]),
+        Route("/api/d/{slug}/events", viewer.events, methods=["GET"]),
         Mount("/static", StaticFiles(directory=str(files("kobo_dash").joinpath("static")))),
+        # The built viewer app (frontend/, `npm run build`); check_dir=False so the API
+        # still runs where it hasn't been built.
+        Mount(
+            "/viewer",
+            StaticFiles(directory=str(files("kobo_dash").joinpath("viewer")), check_dir=False),
+        ),
     ]
     middleware = [
         Middleware(

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from kobo_dash import assertions, dashboards, db, engine, owners, views
+from kobo_dash import access, assertions, dashboards, db, engine, owners, views
 from kobo_dash.models import Owner
 
 MAX_BODY = 64_000
@@ -225,3 +225,45 @@ async def get_table_rows(request: Request) -> JSONResponse:
         return _error(404, str(exc))
     except (views.NotReady, engine.BadFilter) as exc:
         return _error(409 if isinstance(exc, views.NotReady) else 400, str(exc))
+
+
+REFRESH_CHOICES = (0, 300, 900, 3600, 6 * 3600, 24 * 3600)
+
+
+async def patch_settings(request: Request) -> JSONResponse:
+    """Access and refresh, from MCP. Never the password: it is set only in the admin
+    page, so switching to "password" before one is set leaves the dashboard offline
+    and says where to set it."""
+    try:
+        body = await _json(request)
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, project = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            if "password" in body:
+                return _error(400, "Set the password in the admin page, not here.")
+            notes: list[str] = []
+            if "refresh_seconds" in body:
+                value = body["refresh_seconds"]
+                if value not in REFRESH_CHOICES:
+                    return _error(400, f"refresh_seconds is one of {list(REFRESH_CHOICES)}.")
+                d.refresh_seconds = value
+                if project is not None and value:
+                    await dashboards.request_refresh(s, project, force=True)
+            if "access" in body:
+                await access.set_access(s, d, str(body["access"]))
+                if d.access == "password" and not d.password_hash:
+                    notes.append(
+                        "The dashboard stays offline until a password is set in the admin "
+                        f"page: {dashboards.admin_url(d)}"
+                    )
+            out = dashboards.summary(d, project)
+            out["effective_access"] = access.effective(d)
+            if notes:
+                out["note"] = " ".join(notes)
+            return _ok(out)
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+    except access.PasswordProblem as exc:
+        return _error(400, str(exc))

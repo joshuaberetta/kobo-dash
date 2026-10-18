@@ -5,7 +5,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +47,7 @@ def summary(d: Dashboard, project: Project | None = None) -> dict[str, Any]:
         "title": d.title,
         "asset_uid": d.asset_uid,
         "access": d.access,
+        "password_set": bool(d.password_hash),
         "refresh_seconds": d.refresh_seconds,
         "view_url": view_url(d),
         "admin_url": admin_url(d),
@@ -68,8 +69,9 @@ def summary(d: Dashboard, project: Project | None = None) -> dict[str, Any]:
 async def _project(db: AsyncSession, owner: Owner, asset_uid: str) -> Project:
     """The project row, created on first use. A project has one Kobo owner; if
     ownership moved in Kobo, kobo-mcp has checked the new owner, so it moves here too."""
+    # "Now" by the database's clock, which the worker compares with.
     stmt = insert(Project).values(
-        owner_id=owner.id, server=owner.server, asset_uid=asset_uid, next_poll_at=datetime.now(UTC)
+        owner_id=owner.id, server=owner.server, asset_uid=asset_uid, next_poll_at=func.now()
     )
     stmt = stmt.on_conflict_do_update(
         # A new dashboard polls its project now, even if the project was already cached.
@@ -123,11 +125,15 @@ async def owned(db: AsyncSession, owner_id: int, slug: str) -> tuple[Dashboard, 
     return d, project
 
 
-async def request_refresh(db: AsyncSession, project: Project) -> None:
-    """Poll now (the worker picks it up within a tick), at most once a minute."""
+async def request_refresh(db: AsyncSession, project: Project, *, force: bool = False) -> None:
+    """Poll now (the worker picks it up within a tick), at most once a minute unless
+    `force` (a settings change, which re-schedules)."""
     now = datetime.now(UTC)
     wait = timedelta(seconds=get_settings().refresh_now_seconds)
-    if project.refresh_requested_at and now - project.refresh_requested_at < wait:
+    recent = project.refresh_requested_at and now - project.refresh_requested_at < wait
+    if recent and not force:
         raise TooSoon("A refresh was asked for less than a minute ago.")
     project.refresh_requested_at = now
-    project.next_poll_at = now
+    project.next_poll_at = func.now()
+    await db.flush()
+    await db.refresh(project, ["next_poll_at"])

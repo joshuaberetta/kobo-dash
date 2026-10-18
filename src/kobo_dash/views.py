@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from kobo_dash import engine
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
-from kobo_dash.models import Dashboard, FormVersion, Project, SpecRevision, Submission
+from kobo_dash.models import Dashboard, FormVersion, Owner, Project, SpecRevision, Submission
 
 LAYOUT_CHANNEL = "dash_layout"
 ROW_SETS = 8
@@ -144,6 +144,8 @@ async def page(
     # The form's own name for the language ("es" -> "Español (es)"), for spec texts.
     language = f.language
     data = await rows(s, project)
+    owner = await s.get(Owner, d.owner_id)
+    owner_name = owner.username if owner else None
     chosen = next((p for p in spec.pages if p.id == page_id), None) if page_id else spec.pages[0]
     if chosen is None:
         raise NotReady(f"There is no page {page_id!r}.")
@@ -166,6 +168,8 @@ async def page(
         "page": chosen.id,
         "filters": [_filter(fd, f, data, language) for fd in spec.filters],
         "rows": widgets,
+        "theme": spec.theme.model_dump(exclude_none=True),
+        "owner": owner_name,
         "data_version": project.data_version,
         "spec_revision": rev.id,
         "as_of": project.last_ok_at.isoformat() if project.last_ok_at else None,

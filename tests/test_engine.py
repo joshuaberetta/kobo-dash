@@ -43,7 +43,7 @@ def test_select_one_bar():
 
 def test_select_multiple_shares_of_respondents():
     # played: 8 answered; swim 5, golf 5, tennis 3 -> shares add up to more than 100.
-    p = run({"id": "d", "type": "donut", "field": "g/played"})
+    p = run({"id": "d", "type": "bar", "field": "g/played"})
     assert cats(p) == [("swim", 5, 62.5), ("golf", 5, 62.5), ("tennis", 3, 37.5)]
     assert p["n"] == 8
 

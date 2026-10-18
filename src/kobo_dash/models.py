@@ -64,6 +64,10 @@ class Dashboard(Base):
     title: Mapped[str] = mapped_column(Text)
     # New dashboards are offline until the owner chooses (plan, "Viewer access").
     access: Mapped[str] = mapped_column(String(16), server_default=OFFLINE)
+    # argon2id (access.py), set only in the admin page. Bumping the version signs every
+    # viewer out; a "password" dashboard with no hash yet is served as offline.
+    password_hash: Mapped[str | None] = mapped_column(Text)
+    password_version: Mapped[int] = mapped_column(Integer, server_default="0")
     refresh_seconds: Mapped[int] = mapped_column(Integer, server_default=str(DEFAULT_REFRESH))
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
     created_at: Mapped[datetime] = _now()

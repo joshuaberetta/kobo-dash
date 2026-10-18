@@ -105,7 +105,8 @@ class Bar(Base):
 class Donut(Base):
     type: Literal["donut"]
     field: Xpath
-    options: BarOptions = BarOptions(top=8)
+    # At most 6 segments read as part-to-whole; the rest fold into "Other".
+    options: BarOptions = BarOptions(top=6)
 
 
 class HistogramOptions(Strict):
@@ -210,7 +211,8 @@ def parse(value: Any) -> Spec:
 
 _FIELD_KINDS = {
     "bar": {forms.SELECT_ONE, forms.SELECT_MULTIPLE, forms.TEXT},
-    "donut": {forms.SELECT_ONE, forms.SELECT_MULTIPLE, forms.TEXT},
+    # Part-to-whole only: select_multiple shares add up to more than 100.
+    "donut": {forms.SELECT_ONE, forms.TEXT},
     "histogram": {forms.NUMBER},
     "timeline": {forms.DATE},
 }

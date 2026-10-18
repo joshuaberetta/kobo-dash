@@ -7,9 +7,8 @@ the poller. It is never logged, returned or shown.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kobo_dash import crypto, kobo
@@ -86,7 +85,7 @@ async def save(db: AsyncSession, owner: Owner, raw_token: str) -> KoboCredential
             Project.server == owner.server,
             Project.status.in_((NEEDS_ACCOUNT, TOKEN_REFUSED)),
         )
-        .values(next_poll_at=datetime.now(UTC))
+        .values(next_poll_at=func.now())
     )
     await db.flush()
     return cred

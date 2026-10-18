@@ -261,6 +261,7 @@ async def _finish(
     async with db.session() as s:
         p = await s.get(Project, project.id, with_for_update=True)
         assert p is not None
+        status_changed = p.status != result.status
         p.status, p.last_error, p.last_poll_at = result.status, result.error, now
         p.next_poll_at = next_at
         if result.status == OK:
@@ -282,8 +283,11 @@ async def _finish(
             )
         if result.changed:
             p.data_version += 1
+        if result.changed or status_changed:
+            # "project:data_version:status"; open browsers refetch or show the state.
             await s.execute(
-                text("SELECT pg_notify(:c, :m)"), {"c": CHANNEL, "m": f"{p.id}:{p.data_version}"}
+                text("SELECT pg_notify(:c, :m)"),
+                {"c": CHANNEL, "m": f"{p.id}:{p.data_version}:{p.status}"},
             )
         if usable is not None:
             cred = await credentials.for_owner(s, p.owner_id, p.server)

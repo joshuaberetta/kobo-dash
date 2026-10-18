@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from kobo_dash import credentials, dashboards, db, owners
+from kobo_dash import access, credentials, dashboards, db, owners
 from kobo_dash.login import owner_id
 from kobo_dash.models import (
     FAILING,
@@ -131,8 +131,9 @@ async def home(request: Request, *, error: str = "", notice: str = "") -> Respon
         return _to_login()
     csrf = esc(_csrf(request))
     rows = "".join(
-        f"<li><b>{esc(d.title)}</b> <span class='hint'>project {esc(d.asset_uid)} · "
-        f"{esc(d.access)}</span>{_status(p)}"
+        f"<li><b><a href='/admin/d/{esc(d.slug)}'>{esc(d.title)}</a></b> "
+        f"<span class='hint'>project {esc(d.asset_uid)} · {esc(access.effective(d))}</span>"
+        f"{_status(p)}"
         f"<form method='post' action='/admin/d/{esc(d.slug)}/refresh'>"
         f"<input type='hidden' name='csrf' value='{csrf}'>"
         "<button type='submit'>Refresh now</button></form></li>"
@@ -192,6 +193,100 @@ async def refresh(request: Request) -> Response:
     except (dashboards.InvalidRequest, dashboards.TooSoon) as exc:
         return await home(request, error=str(exc))
     return await home(request, notice="Refreshing; reload the page in a moment.")
+
+
+ACCESS_LABELS = {
+    "offline": "Offline — nobody can open it",
+    "public": "Public — anyone with the link",
+    "password": "Password — anyone with the link and the password",
+}
+
+
+async def dashboard_page(request: Request, *, error: str = "", notice: str = "") -> Response:
+    try:
+        async with db.session() as s:
+            owner = await _owner(request, s)
+            d, p = await dashboards.owned(s, owner.id, request.path_params["slug"])
+    except _NotSignedIn:
+        return _to_login()
+    except dashboards.InvalidRequest:
+        return page("Not found", "<p>No such dashboard of yours.</p>", 404)
+    csrf = esc(_csrf(request))
+    options = "".join(
+        f"<label class='check'><input type='radio' name='access' value='{m}'"
+        f"{' checked' if d.access == m else ''}> {esc(label)}</label>"
+        for m, label in ACCESS_LABELS.items()
+    )
+    warn = ""
+    if d.access == "password" and not d.password_hash:
+        warn = "<p class='error'>Set a password below: until then the dashboard is offline.</p>"
+    messages = (f'<p class="error">{esc(error)}</p>' if error else "") + (
+        f'<p class="notice">{esc(notice)}</p>' if notice else ""
+    )
+    view = dashboards.view_url(d)
+    body = f"""
+<p><a href="/admin">← All dashboards</a></p>
+{messages}
+<p>Link: <a href="{esc(view)}">{esc(view)}</a> · now <b>{esc(access.effective(d))}</b></p>
+{_status(p)}
+<h2>Who can see it</h2>
+<form method="post" action="/admin/d/{esc(d.slug)}/access">
+  <input type="hidden" name="csrf" value="{csrf}">
+  {options}
+  {warn}
+  <button type="submit">Save access</button>
+</form>
+<h2>Password</h2>
+<p class="hint">{
+        "A password is set. Setting a new one signs every viewer out."
+        if d.password_hash
+        else "No password yet."
+    }</p>
+<form method="post" action="/admin/d/{esc(d.slug)}/password">
+  <input type="hidden" name="csrf" value="{csrf}">
+  <label for="pw">New password</label>
+  <input id="pw" name="password" type="password" autocomplete="new-password" required
+         minlength="{access.MIN_PASSWORD}" maxlength="{access.MAX_PASSWORD}">
+  <label for="pw2">Repeat it</label>
+  <input id="pw2" name="confirm" type="password" autocomplete="new-password" required
+         minlength="{access.MIN_PASSWORD}" maxlength="{access.MAX_PASSWORD}">
+  <button type="submit">{"Change" if d.password_hash else "Set"} password</button>
+</form>"""
+    return page(d.title, body, 400 if error else 200)
+
+
+async def _dashboard_form(request: Request, apply) -> Response:
+    form = await request.form()
+    if not _csrf_ok(request, str(form.get("csrf", ""))):
+        return await dashboard_page(request, error="This form expired. Try again.")
+    try:
+        async with db.session() as s:
+            owner = await _owner(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            notice = await apply(s, d, form)
+    except _NotSignedIn:
+        return _to_login()
+    except dashboards.InvalidRequest:
+        return page("Not found", "<p>No such dashboard of yours.</p>", 404)
+    except access.PasswordProblem as exc:
+        return await dashboard_page(request, error=str(exc))
+    return await dashboard_page(request, notice=notice)
+
+
+async def set_access(request: Request) -> Response:
+    async def apply(s, d, form) -> str:
+        await access.set_access(s, d, str(form.get("access", "")))
+        return f"Access is now {access.effective(d)}."
+
+    return await _dashboard_form(request, apply)
+
+
+async def set_password(request: Request) -> Response:
+    async def apply(s, d, form) -> str:
+        await access.set_password(s, d, str(form.get("password", "")), str(form.get("confirm", "")))
+        return "Password saved. Anyone viewing with the old one is signed out."
+
+    return await _dashboard_form(request, apply)
 
 
 async def landing(request: Request) -> Response:

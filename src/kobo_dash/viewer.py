@@ -1,0 +1,267 @@
+"""What viewers reach (plan, "Viewer access", "Live updates in open browsers").
+
+- GET  /d/{slug}            the app shell, the password page, or a 404 when offline
+- POST /d/{slug}/password   checks the password, sets the viewer cookie
+- GET  /api/d/{slug}/page   a page's widget payloads (views.page)
+- GET  /api/d/{slug}/widgets/{id}/rows   a table page
+- GET  /api/d/{slug}/version            data_version and spec revision (the fallback)
+- GET  /api/d/{slug}/events             Server-Sent Events: data, layout, status, auth
+
+Every API call checks access again. An offline or unknown dashboard is a 404 either
+way, so a slug's existence isn't revealed.
+"""
+
+import asyncio
+import json
+from importlib.resources import files
+from typing import Any
+
+from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import (
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
+
+from kobo_dash import access, db, engine, views
+from kobo_dash.config import get_settings
+from kobo_dash.live import broker
+from kobo_dash.models import OFFLINE, PASSWORD, Dashboard, Project
+from kobo_dash.pages import esc
+
+SHELL = files("kobo_dash").joinpath("viewer/index.html")
+_JSON = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
+VIEWER_CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; "
+    "base-uri 'none'"
+)
+
+
+def _headers(d: Dashboard | None = None) -> dict[str, str]:
+    index = (
+        d is not None
+        and access.effective(d) == "public"
+        and (d.settings or {}).get("allow_indexing")
+    )
+    return {
+        "Content-Security-Policy": VIEWER_CSP,
+        "X-Frame-Options": "DENY",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store",
+        **({} if index else {"X-Robots-Tag": "noindex"}),
+    }
+
+
+async def _dashboard(slug: str) -> Dashboard | None:
+    async with db.session() as s:
+        return await s.scalar(
+            select(Dashboard).where(Dashboard.slug == slug, Dashboard.deleted_at.is_(None))
+        )
+
+
+def _plain(title: str, body: str, status: int) -> HTMLResponse:
+    html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>{esc(title)}</title>
+<link rel="stylesheet" href="/static/site.css"></head>
+<body><main><h1>{esc(title)}</h1>{body}</main></body></html>"""
+    return HTMLResponse(html, status_code=status, headers=_headers())
+
+
+def not_found() -> HTMLResponse:
+    return _plain("Dashboard not found", "<p>This dashboard doesn't exist or is offline.</p>", 404)
+
+
+def _password_page(d: Dashboard, error: str = "", status: int = 200) -> HTMLResponse:
+    problem = f'<p class="error">{esc(error)}</p>' if error else ""
+    body = f"""<p>This dashboard is protected by a password.</p>{problem}
+<form method="post" action="/d/{esc(d.slug)}/password">
+  <label for="pw">Password</label>
+  <input id="pw" name="password" type="password" autocomplete="current-password" required
+         maxlength="{access.MAX_PASSWORD}" autofocus>
+  <button type="submit">View the dashboard</button>
+</form>"""
+    return _plain(d.title, body, status)
+
+
+async def show(request: Request) -> Response:
+    d = await _dashboard(request.path_params["slug"])
+    if d is None or access.effective(d) == OFFLINE:
+        return not_found()
+    if not access.can_view(request, d):
+        return _password_page(d)
+    if not SHELL.is_file():
+        return _plain(d.title, "<p>The viewer hasn't been built (npm run build).</p>", 503)
+    return HTMLResponse(SHELL.read_text(), headers=_headers(d))
+
+
+async def password(request: Request) -> Response:
+    d = await _dashboard(request.path_params["slug"])
+    if d is None or access.effective(d) != PASSWORD:
+        return not_found()
+    if not access.password_attempts.allow(f"{access.client_ip(request)}|{d.id}"):
+        return _password_page(d, "Too many attempts. Wait a few minutes and try again.", 429)
+    form = await request.form()
+    given = str(form.get("password", ""))
+    if not await run_in_threadpool(access.check_password, d, given):
+        return _password_page(d, "That password isn't right.", 403)
+    response = RedirectResponse(f"/d/{d.slug}", status_code=303, headers=_headers())
+    response.set_cookie(
+        access.cookie_name(d),
+        access.view_token(d),
+        max_age=access.VIEW_TTL,
+        path="/",
+        secure=get_settings().secure_cookies,
+        httponly=True,
+        samesite="lax",
+    )
+    return response
+
+
+# -- API --------------------------------------------------------------------------
+
+
+def _error(status: int, text: str) -> JSONResponse:
+    return JSONResponse({"error": text}, status_code=status, headers=_JSON)
+
+
+async def _viewable(request: Request) -> Dashboard | JSONResponse:
+    d = await _dashboard(request.path_params["slug"])
+    if d is None or access.effective(d) == OFFLINE:
+        return _error(404, "Not found.")
+    if not access.can_view(request, d):
+        return _error(401, "Enter the dashboard's password.")
+    return d
+
+
+def _filters(request: Request) -> dict[str, Any] | None:
+    raw = request.query_params.get("filters")
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        raise engine.BadFilter("filters must be a JSON object.") from None
+    if not isinstance(value, dict):
+        raise engine.BadFilter("filters must be a JSON object.")
+    return value
+
+
+async def page(request: Request) -> JSONResponse:
+    d = await _viewable(request)
+    if isinstance(d, JSONResponse):
+        return d
+    q = request.query_params
+    try:
+        filters = _filters(request)
+        async with db.session() as s:
+            body = await views.page(s, d, q.get("page"), filters, q.get("language"))
+    except views.NotReady as exc:
+        return _error(409, str(exc))
+    except engine.BadFilter as exc:
+        return _error(400, str(exc))
+    return JSONResponse(body, headers=_JSON)
+
+
+async def table_rows(request: Request) -> JSONResponse:
+    d = await _viewable(request)
+    if isinstance(d, JSONResponse):
+        return d
+    q = request.query_params
+    try:
+        filters = _filters(request)
+        page_no = int(q.get("page", "1"))
+        async with db.session() as s:
+            body = await views.table_page(
+                s,
+                d,
+                request.path_params["widget"],
+                filters=filters,
+                language=q.get("language"),
+                page_no=page_no,
+                search=q.get("q", ""),
+                sort=q.get("sort"),
+                descending=None if "desc" not in q else q["desc"] == "1",
+            )
+    except ValueError:
+        return _error(400, "page must be a number.")
+    except views.NotReady as exc:
+        return _error(409, str(exc))
+    except engine.BadFilter as exc:
+        return _error(400, str(exc))
+    return JSONResponse(body, headers=_JSON)
+
+
+async def _state(d: Dashboard) -> dict[str, Any]:
+    async with db.session() as s:
+        p = await s.get(Project, d.project_id) if d.project_id else None
+    return {
+        "data_version": p.data_version if p else 0,
+        "status": p.status if p else None,
+        "spec_revision": d.spec_revision_id,
+    }
+
+
+async def version(request: Request) -> JSONResponse:
+    d = await _viewable(request)
+    if isinstance(d, JSONResponse):
+        return d
+    return JSONResponse(await _state(d), headers=_JSON)
+
+
+def _sse(event: str, data: dict[str, Any]) -> bytes:
+    return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n".encode()
+
+
+async def events(request: Request) -> Response:
+    d = await _viewable(request)
+    if isinstance(d, JSONResponse):
+        return d
+    ip = access.client_ip(request)
+    if broker.full(ip):
+        return _error(503, "Too many open streams; poll /version instead.")
+    stream = broker.open(d.id, d.project_id, ip)
+    first = await _state(d)
+    view_version = d.password_version
+
+    async def body():
+        try:
+            # The state now, so a reconnecting tab catches up at once.
+            yield _sse("hello", first)
+            ping = get_settings().stream_ping_seconds
+            while True:
+                try:
+                    event = await asyncio.wait_for(stream.queue.get(), timeout=ping)
+                except TimeoutError:
+                    yield b": ping\n\n"
+                    continue
+                kind = event.pop("event")
+                if kind == "access":
+                    if event["mode"] == OFFLINE:
+                        yield _sse("status", {"status": "offline"})
+                        return
+                    if event["mode"] == PASSWORD and event["password_version"] != view_version:
+                        yield _sse("auth", {})
+                        return
+                    if event["mode"] == PASSWORD and access.effective(d) != PASSWORD:
+                        # public -> password: everyone must now sign in.
+                        yield _sse("auth", {})
+                        return
+                    continue
+                yield _sse(kind, event)
+        finally:
+            broker.close(stream)
+
+    headers = {
+        "Cache-Control": "no-cache, no-transform",
+        "X-Accel-Buffering": "no",
+        "Connection": "keep-alive",
+        "X-Robots-Tag": "noindex",
+    }
+    return StreamingResponse(body(), media_type="text/event-stream", headers=headers)

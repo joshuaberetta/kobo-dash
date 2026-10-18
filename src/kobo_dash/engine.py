@@ -21,7 +21,8 @@ from kobo_dash import spec as specs
 
 VALUE_CHARS = 100
 CELL_CHARS = 500
-MAX_SERIES = 12
+# The validated categorical palette has 8 slots; a 9th hue can't be told apart.
+MAX_SERIES = 8
 MAX_PERIODS = 1000
 Row = dict[str, Any]
 
@@ -259,11 +260,19 @@ def categories(
     elif options.sort == "label":
         order.sort(key=lambda n: labels.get(n, n).casefold())
     shown = order[: options.top] if options.top else order
+    # A colour slot that follows the answer, not its rank: its place in the form.
+    slots = {
+        n: i
+        for i, n in enumerate(
+            order if not labels else list(labels) + [x for x in counts if x not in labels]
+        )
+    }
     cats = [
         _hide(
             {
                 "name": n,
                 "label": labels.get(n, n),
+                "slot": slots[n],
                 "count": counts[n],
                 "pct": _pct(counts[n], total),
                 **({} if n in labels or not labels else {"not_in_form": True}),
@@ -272,9 +281,13 @@ def categories(
         )
         for n in shown
     ]
+    q = form.get(xpath)
+    single = q is None or q.kind != forms.SELECT_MULTIPLE
     return {
         "categories": cats,
         "more": len(order) - len(shown),
+        # Answers in the categories not shown; part-to-whole only for single answers.
+        "other": total - sum(counts[n] for n in shown) if single else None,
         "n": total,
         "missing": len(rows) - total,
         "denominator": {"kind": "respondents", "value": total},
@@ -316,7 +329,10 @@ def bar(
         for g in series:
             got = categories(groups[g], w.field, form, specs.BarOptions(top=None), min_n)
             per[g] = {c["name"]: c for c in got["categories"]}
-            body["series"].append({"name": g, "label": by_labels.get(g, g), "n": got["n"]})
+            slot = list(by_labels).index(g) if g in by_labels else len(by_labels) + order.index(g)
+            body["series"].append(
+                {"name": g, "label": by_labels.get(g, g), "n": got["n"], "slot": slot}
+            )
         for cat in body["categories"]:
             cat["segments"] = [
                 {k: per[g].get(cat["name"], {}).get(k) for k in ("count", "pct", "suppressed")}
@@ -324,6 +340,7 @@ def bar(
                 for g in series
             ]
         body["more_series"] = len(order) - len(series)
+    body["options"] = {"label": w.options.label, "stack": w.options.stack}
     return _envelope(w, language, **body)
 
 

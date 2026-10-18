@@ -119,6 +119,7 @@ def kobo():
     fake = FakeKobo()
     with respx.mock(assert_all_mocked=True, assert_all_called=False) as router:
         fake.mount(router)
+        router.route(host="127.0.0.1").pass_through()  # a local server under test
         yield fake
 
 

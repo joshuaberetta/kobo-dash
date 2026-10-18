@@ -27,7 +27,7 @@ GOOD = {
                     "widgets": [
                         {"id": "h", "type": "histogram", "field": "hours"},
                         {"id": "t", "type": "timeline"},
-                        {"id": "d", "type": "donut", "field": "g/played"},
+                        {"id": "d", "type": "donut", "field": "g/sport"},
                     ]
                 },
                 {

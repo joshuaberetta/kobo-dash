@@ -206,4 +206,5 @@ async def test_a_change_is_announced(setup):
         await asyncio.sleep(0.2)
     finally:
         await conn.close()
-    assert heard == [f"{pid}:1"]
+    # The first poll changes the data and the status (waiting -> ok); the second neither.
+    assert heard == [f"{pid}:1:ok"]
