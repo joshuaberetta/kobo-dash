@@ -1,0 +1,341 @@
+# Live dashboards from Kobo projects — Plan
+
+Status: **steps 0 and 1 done** (2026-10-18). Step 2 (the poller) next. This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
+
+Progress:
+- **Step 0: done** (2026-10-18). See the step's entry under "Build order".
+- **Step 1: done** (2026-10-18), on branch `step-1` here and `dashboards-step-1` in kobo-mcp.
+  - kobo-mcp `auth/sso.py`: `/sso/authorize` and `/sso/token` reuse the `/login` page with PKCE and return a 60-second Ed25519-signed assertion `{iss, aud, sub, srv, usr, pur, iat, exp, jti}`. The provider refuses these codes at `/token`, and `/sso/token` refuses MCP codes. `assertion(creds, "api", asset=…)` is ready for the step 7 tools. 12 unit tests.
+  - kobo-dash:
+    - Starlette, async SQLAlchemy on Postgres 17, Alembic (`0001`: owners, dashboards, used assertions);
+    - `assertions.py`: signature, issuer, audience, purpose, lifetime, kf/eu only, and single use through `used_assertions`;
+    - `login.py`: sign-in via kobo-mcp, a 12 h session cookie;
+    - `api.py`: `POST /api/dashboards`, which needs an `asset` claim for that project, and `GET /api/dashboards`;
+    - `admin.py`: a minimal `/admin` listing;
+    - Dockerfile, `.do/staging.yaml` with a pre-deploy migrate job. 31 tests.
+  - **Acceptance, run locally rather than on staging** (staging needs the DO app, its secrets and DNS: see the README):
+    - `scripts/smoke_signin.py` signed in end to end against real kf, through a local kobo-mcp;
+    - an assertion from kobo-mcp's `assertion()` created an offline dashboard for a project the account owns;
+    - a replayed assertion got 401.
+  - **Changed from the design while building:**
+    - **Custom routes, not the SDK provider.** The SDK's token endpoint couldn't return the assertion, so the sign-in is two custom routes on kobo-mcp, as the fallback in "Owner identity" allowed.
+    - **Owners are identified by server and username, not user uid:** `/me/` gives the username directly, and Kobo usernames don't change.
+    - **No client secret.** kobo-dash proves the exchange with PKCE alone, and the assertion is signed, so kobo-mcp and kobo-dash share no secret. kobo-dash has only the public key.
+
+Asked for (2026-10-18): during a team call, Claude Desktop used this MCP to read a Kobo project, designed an HTML dashboard and published it as a public artifact; "refresh the data" re-pulled the submissions and republished at the same link (9 → 14 responses). Do the same **outside Claude's artifact hosting**:
+
+- dashboards hosted by us, designed and managed through MCP from any client;
+- they **poll the Kobo project** and update by themselves, on a schedule the owner sets;
+- **only the dashboard owner signs in**, with the same OAuth flow as this MCP. Viewers never touch Kobo;
+- each dashboard is **public or protected by a password**, which the owner can set, change and reset;
+- owner admin settings: refresh frequency, access, and more to be added as we go;
+- **not aggregates-only:** fine-grained customisation (tables of rows, maps of points, filters), so it can replace a simple Power BI dashboard and be quick to spin up;
+- reuse the widgets built for `../ven-eq-rna`, chosen by question type.
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Where | New service `kobo-dash` at `dash.kobolabs.dev`, plus MCP tools in kobo-mcp | It needs a database, a poller, public traffic and a frontend. kobo-mcp is deliberately stateless (brief, "OAuth mode"), and that property is worth keeping. One connector and one sign-in for users. |
+| Who signs in | Only owners. kobo-mcp is the **identity provider**: kobo-dash's admin pages use "sign in with kobo-mcp" (OAuth code + PKCE) | One login page, one OAuth flow. kobo-dash never sees the owner's Kobo token. |
+| Viewer access | `public` or `password`. Viewers never sign in to Kobo | User's decision, 2026-10-18. |
+| How the poller reads Kobo | **Each owner brings their own dashboard account** (user's decision, 2026-10-18): bob owns the project, creates a second Kobo account `bob_dash`, shares the project with it as view-only, and gives kobo-dash `bob_dash`'s token. kobo-dash stores that token encrypted | Kobo tokens have no scopes, so storing bob's own token would store full access to his account. `bob_dash` can only read what bob shared with it, bob can see and revoke that in Kobo's sharing UI, and a leak is limited to one owner's shared projects instead of everyone's. |
+| Data exposure | **Not enforced to aggregates** (user's decision). The data API serves only what the spec references, and the admin page and tool results say which raw fields a dashboard exposes | Tables and point maps are legitimate needs. The exposure is visible rather than forbidden. |
+| Dashboard format | A **declarative JSON spec** that our frontend renders, with sandboxed custom HTML as an escape hatch | The spec is quick to generate from a form, safe to host, cheap to edit through MCP, and re-renders with new data. Freeform HTML (like the Halloween one from the call) still fits in the sandbox. |
+| Open browsers | Update by themselves: Server-Sent Events carry version bumps, and the page refetches what is on screen | User's request, 2026-10-18. See "Live updates in open browsers". |
+| Servers | kf and eu only (user's decision, 2026-10-18) | Private instances are out of scope for now. The per-owner dashboard account would work on them unchanged, so adding one later is an allow-list change. |
+| Polling load on Kobo | Assumed acceptable (user's decision, 2026-10-18) | The limits under "Polling" stay as a safety margin. |
+| Domain | `dash.kobolabs.dev` for everything, including the custom-HTML sandbox (user's choice, 2026-10-18) | A separate sandbox domain isn't required if custom HTML is served only into iframes, with a CSP `sandbox` header; see "Custom HTML". |
+
+## Architecture
+
+```
+ Owner's MCP client ──OAuth──► kobo-mcp (mcp.kobolabs.dev)
+                                 │  dashboard tools; signed owner assertion
+                                 ▼
+ Owner's browser ──login via kobo-mcp──► kobo-dash API + admin (dash.kobolabs.dev) ◄── viewers
+                                 │                                   │
+                                 ▼                                   ▼
+                       Postgres (specs, settings,          viewer pages: /d/{slug}
+                       submission cache, encrypted         custom HTML: /frame/…, iframe only,
+                       dashboard-account tokens)           opaque origin (see Custom HTML)
+                                 ▲
+                                 │
+                       poller worker ──bob_dash's token──► Kobo (kf / eu)
+```
+
+### Owner identity
+
+- **In MCP:** kobo-mcp already knows the user (`current_creds()`). Its dashboard tools call the kobo-dash API with a short-lived **signed assertion** `{srv, usr, pur: "api", aud: kobo-dash's URL, exp: 60 s}` (Ed25519; kobo-mcp holds the private key, kobo-dash the public key). The Kobo token is never sent. That keeps the §6.2 rule: tokens go only to the Kobo server.
+- **In the browser:** kobo-dash is a confidential OAuth client of kobo-mcp with one registered redirect URI. kobo-mcp's login page is the existing token-paste page (and "Log in with KoboToolbox" once that spike lands). kobo-mcp's token response for this client carries the same signed identity. kobo-dash sets its own session cookie (HttpOnly, Secure, SameSite=Lax, 12 h).
+  - ⚠ The SDK's auth provider must allow a confidential client registered from config, with a custom token response. Check the installed SDK before building; if it can't, put a small `/sso/authorize` + `/sso/token` pair on kobo-mcp as custom routes that reuse `auth/login.py`.
+- **Who owns a dashboard:** the Kobo project's owner. A Kobo project always has exactly one owner (user's note, 2026-10-18), and only that owner can create dashboards of it: kobo-mcp checks the asset's `owner__username` against the caller with the caller's own token when it runs `create_dashboard`. Someone with `manage_asset` who isn't the owner is refused, with a message naming the owner. kobo-dash records `(server, username)` as the owner.
+
+### The owner's dashboard account
+
+Example: bob owns the project on kf.
+
+1. **Bob creates a second Kobo account,** e.g. `bob_dash`, used only for dashboards. The admin page and `create_dashboard` explain why, and link to Kobo's sign-up page.
+2. **Bob shares the project with `bob_dash`, view-only** (`view_submissions`). `create_dashboard` can do this for him: it runs with bob's own credentials in kobo-mcp and reuses `tools/sharing.py`, previewing the share first.
+   - Bob can share **row-level** instead (`partial_submissions`), and the dashboard then sees only those rows. That gives "a public dashboard of approved submissions only" with no new code.
+3. **Bob gives kobo-dash `bob_dash`'s token, in the admin page only** (Kobo access → "Add dashboard account"). It never goes through the agent, so it never lands in a chat transcript or a tool argument, the same rule as dashboard passwords.
+4. **kobo-dash checks the token** before saving it:
+   - `GET /me/` must succeed (§2), on the server bob chose.
+   - **Refused if it is bob's own account** (same username or uid as the owner). That is the one mistake that would store full account access.
+   - For each of bob's dashboards that would use it, `bob_dash` must be able to read `data/?limit=1`.
+   - kobo-mcp, with bob's credentials, reads the project's permissions: if `bob_dash` holds more than view (change, delete, validate or manage), the tool and the admin page warn and suggest view-only. Warn, don't block: bob may want that.
+5. **One dashboard account per owner per server.** All of bob's dashboards on kf use `bob_dash`. Bob can replace the token (e.g. after regenerating it in Kobo) or remove the account, which takes those dashboards offline.
+
+Storage and use:
+- The token is encrypted with AES-GCM under `CRED_KEYS` (`kid:base64key,...`, current key first, rotated like `OAUTH_KEYS`), with the credential id, owner and server as associated data, so a ciphertext can't be moved to another row.
+- Only the poller decrypts it, in memory, per run. It is sent only to the server it was entered for (§6.2), never logged, never returned by any API or tool. The admin page shows only the account's username and when it was last used.
+- **Failures the owner sees:**
+  - 401/403 on any call: "bob_dash's token no longer works: replace it in Kobo access". Polling for those dashboards stops until it is replaced.
+  - 404 on `data/` (the share was removed, §10): the dashboard keeps its last data, shows "data access was removed on …" and stops polling until access returns.
+- **Verified (step 0, kf):** with only `view_submissions`, the second account reads the asset detail (`deployed_version_id`, `deployment__last_submission_time`, `content`, `owner__username`) and `data/`. Unshared, both are 404 (KB §10).
+- ⚠ Still open: whether kf and eu accept a plus-address (`bob+dash@…`) for the second account's email, so owners don't need a second mailbox. That needs a manual sign-up; the API can't test it.
+
+## Polling
+
+One job per **(server, asset)**, shared by every dashboard on that project. Its interval is the shortest one among those dashboards. A Kobo project always has exactly one owner, and only the owner can make dashboards of it, so every dashboard on a project uses the same dashboard account.
+
+- **Intervals the owner can choose:** 5 min, 15 min, 1 h (default), 6 h, daily, or manual only. Plus "refresh now" (rate-limited to once a minute). The floor is configurable (`MIN_POLL_SECONDS`, default 300). Jobs get ±10% jitter.
+- **Each run:**
+  1. `GET /assets/{uid}/`. If `deployed_version_id` changed, store the new `content` as a form version and re-check the spec against it (fields that are gone are flagged, not silently dropped; this is the v49 lesson from ven-eq-rna).
+  2. If `deployment__last_submission_time` is unchanged and no reconcile is due, stop.
+  3. **Incremental pull:** `query={"_id": {"$gt": cursor}}`, `sort={"_id": 1}`, `limit=1000`, following `next` verbatim (§5.1, §12.1, §12.19). Upsert by `_id`. Not `_submission_time`: it has one-second resolution, so a time cursor misses or repeats rows (step 0).
+  4. **Reconcile** every 6th run, or on every run if there are fewer than 5,000 submissions (a 1469-row scan took 2.8 s on kf, so about 95 s at 50k): a projection scan `fields=["_id","meta/instanceID","_validation_status"]` (§5.1, which says this is cheap). `_id`s that are gone are deleted from the cache. A changed `instanceID` means an edit (`_uuid` changes on edit, §12.5), and those `_id`s are refetched. A changed validation status is updated in place.
+- **Limits:** a global concurrency cap (4 Kobo requests at a time per server), backoff on 429/5xx with `Retry-After` (implementation-plan defaults), and 100,000 submissions per project in v1. Above that the dashboard refuses to create, with a clear message.
+- **Status, shown to the owner:** last run, last success, rows, duration, and the last error as a mapped message, never a traceback.
+- **Verified (step 0, kf, KB §5.1):** an edit keeps `_id` and `_submission_time` and changes `meta/instanceID`, so only the reconcile sees edits. The projection also shows validation changes and drops deleted `_id`s.
+- **Later:** a REST service hook as an accelerator, so a new submission triggers a poll at once (the relay pattern from `email-notifications-plan.md`). Polling stays the source of truth, because hooks don't fire on edits or deletes.
+- **Attachments** (photos for a gallery widget) are not cached in v1.
+
+## Dashboard spec
+
+Versioned JSON (`"schema": 1`), validated with pydantic on every write. Each write stores a **revision**, so an agent's edit can be undone.
+
+```jsonc
+{
+  "schema": 1,
+  "title": {"en": "Sports survey", "es": "Encuesta deportiva"},
+  "language": "default",                 // or a form translation; viewers can switch
+  "theme": {"preset": "kobo", "accent": "#2f6fdf", "logo": null},
+  "filters": [                           // global, apply to every widget
+    {"id": "f1", "field": "region", "kind": "select"},
+    {"id": "f2", "field": "_submission_time", "kind": "date_range"}
+  ],
+  "base_query": {"_validation_status.uid": "validation_status_approved"},  // optional
+  "pages": [{
+    "id": "p1", "title": "Overview",
+    "rows": [
+      {"widgets": [
+        {"id": "w1", "type": "kpi", "measure": {"op": "count"}, "title": "Responses"},
+        {"id": "w2", "type": "bar", "field": "sport_now", "options": {"top": 10, "sort": "desc", "label": "pct_count"}},
+        {"id": "w3", "type": "bar", "field": "sport_now", "by": "gender", "options": {"stack": true}}
+      ]},
+      {"widgets": [
+        {"id": "w4", "type": "table", "columns": ["_submission_time", "region", "sport_other"], "options": {"page_size": 25, "search": true}}
+      ]}
+    ]
+  }]
+}
+```
+
+- **Fields** are referenced by full xpath (`group/question`). Labels and choice labels come from the stored form version in the chosen language (every `label::lang` column, not just es/en).
+- **Measures** are a typed enum, never free text (ven-eq-rna parsed rules out of strings, which broke easily): `count`, `pct_of_respondents`, `pct_of_answers`, `mean`, `median`, `sum`, `min`, `max`, `mode`, `ordinal_mean`, `borda`, `distinct`.
+- **Every widget payload carries its `n` and denominator**, so the Chart, Table and Details tabs can show where each number comes from (ven-eq-rna's `chart-data-tables` and `chart-calculation-details`).
+- **An optional `min_n` per widget or dashboard** hides small groups. Off by default and not enforced, as decided; the admin page suggests it for public dashboards.
+
+### Widgets by question type
+
+The widget library is adapted from ven-eq-rna (`frontend/src/components/charts/`, `map/`). The default is what `generate_dashboard` picks; the others are what an owner or agent can switch to.
+
+| Question type | Default widget | Also available | ven-eq-rna source |
+|---|---|---|---|
+| `select_one` | bar (counts + %) | donut, stacked/grouped bar by another field, KPI (% choosing X) | `TopNeedsBar`, `CategoryDonut`, `ChartTypeMenu` |
+| `select_one`, marked ordinal | ordered bar on a sequential scale | severity bar, mean KPI, matrix across a group of questions (Likert) | `SeverityBar`, `SeverityMatrix` |
+| `select_multiple` | bar, % of respondents (top 10, "show more") | donut, co-occurrence grid | `QuestionChart`, `CooccurrenceGrid` |
+| `rank` / 1st-2nd-3rd select_ones | ranked bar by Borda score (weights configurable, default 3/2/1) | — | `TopNeedsBar` on `PriorityNeedsPage` |
+| `integer`, `decimal`, `range` | KPI (mean, median, n) | histogram (new), box summary | `NumericReadout`, `StatTiles` |
+| `date`, `datetime`, `_submission_time` | line, count per day/week/month | — | new (kobo-mcp `get_submission_stats` already buckets dates) |
+| `geopoint` | point map (clustered) | heat map | new, MapLibre as in `map/Choropleth.tsx` |
+| select_one holding area codes | choropleth, from a boundary file the owner uploads (GeoJSON/TopoJSON, joined on **code, never name**) | small multiples with linked pan and zoom | `Choropleth`, `LayerGrid` |
+| `text` | top values / word list | table of answers | — |
+| `calculate` | treated by its result: numeric if it parses, else text | — | — |
+| fields inside a repeat | v1: counted per repeat row in a table only | later: full support | not handled in ven-eq-rna either |
+| any | table of rows (chosen columns, sort, search, paging) | — | `ChartTable` |
+| — | text / markdown block, header, stat row | custom HTML (sandboxed) | — |
+
+Shared across all widgets (from ven-eq-rna): `Figure` with Chart / Table / Details tabs, Copy-as-TSV (`tableToTSV`), the `n` shown on every figure (`NKis`), a "data as of" stamp (`SnapshotStamp`), and design tokens shared with any server-side SVG.
+
+Not carried over: the key-informant → community grouping, the review queue and the fixed 0–4 severity ramp. Those are specific to that assessment. A generic "group by" field covers the simple case; an ordinal scale gets its own colour ramp sized to its choices.
+
+### Custom HTML
+
+- A `custom` widget, or a whole page, holds owner- or agent-written HTML/CSS/JS.
+- It is rendered in an `<iframe sandbox="allow-scripts">` from `dash.kobolabs.dev/frame/{dashboard}/{widget}`. No second domain is needed, given these rules:
+  - **The response itself carries `Content-Security-Policy: sandbox allow-scripts; connect-src 'none'; frame-ancestors 'self'`.** The header sandbox applies even if the URL is opened directly, so the page always has an opaque origin. It can't read our cookies, and its requests go out as cross-site, without our SameSite=Lax cookies.
+  - **`/frame/` answers only when `Sec-Fetch-Dest: iframe`** and returns 404 otherwise. Nobody can send a link that shows owner-written HTML as a full page under our domain (phishing).
+  - **No `allow-same-origin`, `allow-forms`, `allow-popups` or `allow-top-navigation`.** Without `allow-forms`, a fake login form can't submit.
+  - **Cookies are host-only** (no `Domain=`), so other `kobolabs.dev` subdomains never receive them.
+  - A thin "custom content" border marks the frame in the viewer page.
+  - ⚠ Check in step 6 that Safari, Firefox and Chrome all send `Sec-Fetch-Dest` and apply the CSP `sandbox` directive to a top-level load.
+  - A separate registrable domain would add defence in depth against browser bugs. If one is ever needed, it changes only the `/frame/` origin.
+- It gets data only through `postMessage`: the parent sends the payloads of the datasets the widget declares (`"uses": ["w2", {"rows": ["region","sport_now"]}]`), the same way the form preview gets its data (`form-preview-plan.md`).
+- That way the call's freeform style still works, and its data always comes from the poller.
+
+## Computation
+
+- kobo-dash computes every widget on the server from the submission cache. The browser gets payloads, never the cache.
+- **v1 engine:** load a project's cached submissions into a Polars frame, keyed by `(asset, data_version)`, then apply the base query, the filters, and then the measure. Results are cached by `(data_version, spec_revision, widget_id, filters)`. Every poll that changes data bumps `data_version`.
+- Revisit DuckDB or SQL over JSONB if the 100k cap is raised.
+- `GET /api/d/{slug}/widgets?filters=…` returns every widget on a page in one response. `GET /api/d/{slug}/widgets/{id}/rows?page=…` pages a table.
+- **Exposure:** the API serves only the fields a widget references. The owner's admin page lists, per dashboard, the fields that leave the server as **raw values** (table columns, points, custom-widget rows). Tool results repeat that list whenever a public dashboard exposes raw text, geopoints or `_submitted_by`, so the agent can tell the user.
+
+## Live updates in open browsers
+
+Asked for (2026-10-18): a dashboard that is open in a browser updates by itself when the poller brings in new data, with no refresh button and no page reload.
+
+- **Push channel:** Server-Sent Events, `GET /api/d/{slug}/events`. SSE is one-way server → browser, which is all this needs. It is plain HTTP, so it passes proxies and DO's load balancer, and `EventSource` reconnects by itself. WebSockets would add nothing here.
+- **Events:**
+  - `data {data_version, at}`: new, edited or deleted submissions;
+  - `layout {spec_revision}`: the spec changed, e.g. an agent edited it through MCP, so the owner can watch it change while they chat;
+  - `status {state}`: offline, data access removed, form drift;
+  - `auth`: the password was changed, so the stream closes and the page shows the password prompt;
+  - `: ping` every 25 s, so idle timeouts don't drop the connection.
+- **Event contents:** no data, only versions. On `data` the page refetches the widgets on screen with the filters the viewer has set. The fetch goes through the normal access checks and the widget cache, so 500 open tabs cost one computation per widget and filter set, not 500.
+- **Fan-out:**
+  1. The poller commits, bumps `projects.data_version` and runs `NOTIFY dash_updates, '<project_id>:<data_version>'`.
+  2. Each web instance holds one `LISTEN` connection and forwards the event to the streams of every dashboard on that project.
+  3. No Redis is needed, and it works with more than one web instance.
+- **Viewer experience:**
+  - Numbers and bars animate to their new values, and the "data as of" stamp updates ("Updated 2 min ago").
+  - Changed figures get a brief highlight.
+  - Open tables keep their page and sort, and show a "12 new rows" pill instead of jumping.
+  - A filter the viewer has chosen is kept.
+  - A `layout` change re-renders the page but keeps filters and scroll position where the widgets still exist.
+- **Background tabs:** while a tab is hidden (Page Visibility API) the page stops refetching and only notes the newest version. When the viewer comes back it does one refetch. A tab left open for a week doesn't pull data all week.
+- **Fallback:** if `EventSource` keeps failing (e.g. a strict corporate proxy), the page polls `GET /api/d/{slug}/version` every 60 s. That is one cheap row read.
+- **Access:**
+  - The stream checks access when it opens, and the password cookie is checked again at every reconnect.
+  - `offline` closes all of a dashboard's streams.
+- **Limits:**
+  - Streams are capped per IP (20) and per instance (`MAX_STREAMS`, default 5,000). Over the cap the page uses the fallback.
+  - Streams are held by async workers, so they cost a socket, not a thread.
+- **Custom HTML widgets** get the refreshed payloads by `postMessage` too, as a `dash:data` message, so freeform designs also update live.
+- **Owner setting:** "live updates" (on by default). Off means viewers see the data as of page load, plus a "new data available" notice they can click.
+- ⚠ To verify in step 4: that DO App Platform's ingress doesn't buffer `text/event-stream` responses (send `Cache-Control: no-cache` and `X-Accel-Buffering: no`), and its idle timeout for streaming responses.
+
+## Viewer access
+
+- **`public`:** anyone with the link. `noindex` by default; the owner can allow indexing.
+- **`password`:**
+  - The owner sets it **in the admin page only**. Passwords never pass through the agent, so they never land in a chat transcript.
+  - It is stored as an argon2id hash with a `password_version`.
+  - A correct entry sets a signed cookie `{dashboard_id, password_version, exp: 7 days}`. Changing or resetting the password bumps the version, which signs every viewer out.
+  - "Reset" means the owner sets a new one. Since the owner is signed in, there is no email flow.
+  - Attempts are rate-limited per IP and dashboard (10 per 10 min). `noindex` always.
+- A dashboard switched to `password` with no password set is **offline** until one is set; the tool says so and returns the admin link.
+- **`offline`:** the owner can take a dashboard down without deleting it.
+- **Embedding** in an iframe elsewhere is off by default (`frame-ancestors 'none'`); the owner can allow listed origins.
+
+## Owner admin (`dash.kobolabs.dev/admin`)
+
+v1 settings:
+- **Access:** public / password / offline; set, change or reset the password; allow indexing; embed origins.
+- **Refresh:** interval; refresh now; poll status and the last error.
+- **Data:** base query (e.g. approved only); `min_n`; the list of raw fields exposed.
+- **Presentation:** title, slug, default language, theme preset, accent colour, logo upload.
+- **History:** spec revisions with restore.
+- **Kobo access:** add, replace or remove the dashboard account per server (username, last used, last error). The token field is write-only.
+- **Danger zone:** delete the dashboard. Two-step confirmation. It deletes our cache only, never Kobo data, and reminds the owner they can unshare the project from `bob_dash`, or delete that account, in Kobo.
+
+The admin page edits settings only; the layout is edited through MCP. A visual editor is "later".
+
+## Data model (Postgres)
+
+- `owners(id, server, username, created_at, last_login_at)`, unique `(server, username)`. Built in step 1.
+- `used_assertions(jti, expires_at)`: each owner assertion works once. Built in step 1.
+- `kobo_credentials(id, owner_id, server, username, token_ciphertext, key_id, created_at, last_used_at, last_error)`, unique `(owner_id, server)`
+- `projects(id, server, asset_uid, name, deployed_version_id, cursor, data_version, last_poll_at, last_ok_at, last_error, status)`. One row per Kobo project, shared by dashboards.
+- `form_versions(project_id, version_id, content jsonb, fetched_at)`
+- `submissions(project_id, kobo_id, instance_id, submission_time, validation_status, data jsonb)`, unique `(project_id, kobo_id)`
+- `dashboards(id, slug, owner_id, project_id, spec_revision_id, access, password_hash, password_version, refresh_seconds, settings jsonb, created_at, deleted_at)`
+- `spec_revisions(id, dashboard_id, spec jsonb, author: "mcp"|"admin", note, created_at)`
+- `poll_runs(project_id, started_at, duration_ms, fetched, updated, deleted, error)`, kept for 30 days
+
+## MCP tools (in kobo-mcp)
+
+All tools are registered only when `DASH_URL` and `DASH_SIGNING_KEY` are set, as email notifications are gated (`email-notifications-plan.md`).
+
+| Tool | What it does |
+|---|---|
+| `create_dashboard(project, title?, dashboard_account?, layout="auto", dry_run=True)` | Checks that the caller owns the project. Previews sharing the project view-only with the owner's dashboard account (e.g. `bob_dash`; asked for if kobo-dash has none on record), then shares, creates the dashboard and returns its admin and view URLs. If no token is stored for that account yet, the result says so and links to Kobo access in the admin page. `layout="auto"` runs the generator; `"blank"` starts empty. The default is offline until the owner chooses access. |
+| `generate_dashboard_layout(dashboard, questions?)` | One widget per question, by the table above. Skips meta and notes, groups by form group, and marks select_ones whose choices look ordered as ordinal candidates for the user to confirm. |
+| `get_dashboard(dashboard)` | Spec, settings (never the password hash), status, exposed raw fields, and form drift (spec fields missing from the deployed form). |
+| `list_dashboards(project?)` | The caller's dashboards. |
+| `update_dashboard(dashboard, ops, note?)` | A list of ops: `add_widget`, `update_widget`, `remove_widget`, `move_widget`, `add_page`, `set_filters`, `set_theme`, `set_title`, `set_base_query`. Validated against the form; returns the diff, warnings and the new revision. |
+| `set_dashboard_settings(dashboard, access?, refresh?, min_n?, …)` | Every setting except the password. Switching to `password` returns the admin link to set one. |
+| `refresh_dashboard(dashboard)` | Polls now and returns the run's result. |
+| `revert_dashboard(dashboard, revision)` | Restores a spec revision. |
+| `preview_dashboard(dashboard)` (later) | An MCP App that shows the dashboard in the chat, reusing the form preview's host plumbing (§11.5). |
+| `delete_dashboard(dashboard, confirm?)` | Behind `tools/confirm.py`, like the other deletes. The preview reports what goes (dashboard, revisions, cache) and that Kobo data is untouched. |
+
+The server instructions and homepage get a "Dashboards" section, and `test_homepage_lists_every_tool` keeps them in step.
+
+## Security
+
+- **Tokens:**
+  - The owner's own Kobo token never leaves kobo-mcp.
+  - Dashboard-account tokens are entered only in the admin page, stored encrypted, and decrypted only by the poller.
+  - No token is logged, returned or shown in an error (CLAUDE.md rules carry over to kobo-dash).
+- **Breach blast radius:** a stolen database without `CRED_KEYS` reveals no tokens. With the keys, an attacker gets each owner's dashboard account. That is read access to the projects each owner chose to share with it, not the owners' own accounts. Rotating `CRED_KEYS` re-encrypts in place; it doesn't log owners out.
+- **Owner assertions** are signed by kobo-mcp, expire in 60 s, and are bound to `aud: "kobo-dash"`. Their ids are kept in a replay set, as for OAuth codes.
+- **Custom HTML** is isolated as described above, so it can't read cookies or call our API. The viewer pages have a strict CSP and load no third-party scripts.
+- **Passwords:** argon2id, rate-limited, never in tool arguments or results, never logged.
+- **Personal data:** every public dashboard shows a footer "Built from KoboToolbox data by {owner}". The exposed-fields list and the tool warnings make raw exposure explicit. Deleting a dashboard purges its cache once no other dashboard uses the project.
+
+## Build order
+
+Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`; 7 is here.
+
+0. **Spike** (`scripts/verify_dash.py` here, on kf, throwaway projects). **Done 2026-10-18**; the results are in KB §5.1 and §10. The plus-address sign-up is left for a manual check.
+   - Share with a second account and read as it (asset detail, `data/`, projection scan). Try a plus-address email when creating that account.
+   - `$gt` on `_submission_time` with full timestamps.
+   - Whether an edit changes `_submission_time` and `meta/instanceID`.
+   - Projection-scan timing at 10k and 50k rows.
+   - Results go into the KB (§5.1, §10).
+   - *Done when* every ⚠ above has an answer.
+1. **Skeleton:** repo, `uv`, Starlette, Postgres + migrations, `/healthz`, the owner assertion check, sign-in via kobo-mcp, Dockerfile, DO app with web + worker components.
+   - *Done when* an owner can sign in on staging and a signed assertion from kobo-mcp creates an empty dashboard. **Done locally, 2026-10-18** (see Progress); not yet on staging.
+2. **Poller:** project jobs, incremental pull, reconcile, form versions, status, limits.
+   - *Done when* a live test sees an added, an edited and a deleted submission reflected within one interval, and the access-removed path shows its message.
+3. **Spec + engine:** the pydantic spec, measures, filters, base query, payloads with `n`, and the first widgets (KPI, bar, stacked bar, donut, histogram, time line, table, text).
+   - *Done when* unit tests match hand-computed numbers and `get_submission_stats` on the same data.
+4. **Viewer frontend:** React + Vite, widgets ported from ven-eq-rna, Chart/Table/Details, Copy-as-TSV, language switch, filters, public and password access with sessions, and live updates over SSE with the polling fallback.
+   - *Done when* the sports-survey dashboard from the call can be rebuilt as a spec, renders public, and works behind a password, and a password change signs viewers out.
+   - *And when* a submission added in Kobo appears in an already-open tab within one poll interval, with no reload, and keeps the viewer's filters and table page. A hidden tab catches up when it is shown again.
+5. **Admin page:** the v1 settings above, with revisions and delete.
+6. **More widgets:** ordinal and Likert matrix, Borda ranking, point map, choropleth with uploaded boundaries, top text values, custom HTML sandbox.
+7. **MCP tools** in kobo-mcp, including the generator and the confirm-gated delete.
+   - *Done when* a fresh project goes from "make me a dashboard of this project" to a live, auto-refreshing public dashboard in one chat, with no manual step except setting access.
+
+## Later
+
+- `preview_dashboard` as an MCP App.
+- A webhook accelerator for near-instant updates.
+- A visual layout editor in the admin page.
+- PDF and PNG export (ven-eq-rna's Typst report and server-side SVG charts).
+- LLM figure captions grounded on the payload numbers, shown only after the owner reviews them (ven-eq-rna `FigureCaption`).
+- Scheduled email digests through the relay.
+- Private Kobo instances (out of scope for now, per the decision table).
+- Weights, and calculated fields in the spec.
+- Full repeat support.
+- A photo gallery from attachments.
+
+## Open questions
+
+Resolved 2026-10-18: private instances (kf and eu only), polling load (assumed fine), whose account polls (each owner's own dashboard account), domain (`dash.kobolabs.dev`), owners (one per project, always), limits per owner (none for now; revisit only if usage calls for it).
+
+1. **Kobo's terms on second accounts:** confirm that a dedicated second account per owner is acceptable on kf and eu.
