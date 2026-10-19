@@ -52,7 +52,7 @@ Progress:
     - Deleting a dashboard deletes its publications.
     - `get_narrative_context` gives each narrative's state.
   - kobo-mcp: `publish_narrative` (two calls through `tools/confirm.py`: the first returns each text as viewers will read it and where they will see it, and a token bound to the dashboard, the revision and the narratives) and `withdraw_narrative`. The gate's messages now name the action ("nothing was published").
-  - **Tests:** kobo-dash 556 pass, with the browser tests: `tests/test_publishing.py` (11) and a second browser test (a draft unseen, a publish reaching an open tab with its citation and the references block, the filter note, an edited draft not reaching viewers). kobo-mcp 912 pass.
+  - **Tests:** kobo-dash 555 pass, with the browser tests (1 skipped): `tests/test_publishing.py` (11) and a second browser test (a draft unseen, a publish reaching an open tab with its citation and the references block, the filter note, an edited draft not reaching viewers). kobo-mcp 912 pass.
   - **Acceptance: passed, 2026-10-19,** in those tests: a draft isn't visible; a publish shows it with numbered citations and a reference list; an edited draft leaves the published text unchanged; a publish with a failing check is refused.
   - **Changed from the design while building:**
     - **Publications point at a revision, not a copy of the body.** Revisions never change, so the revision holds the text, its values and the widgets it names.
