@@ -1,9 +1,12 @@
 """Small server-rendered pages and the security headers every response gets."""
 
 import html
+from importlib.resources import files
 from string import Template
 
 from starlette.responses import HTMLResponse
+
+from kobo_dash.config import get_settings
 
 PAGE_HEADERS = {
     "Content-Security-Policy": (
@@ -69,3 +72,27 @@ def message(title: str, text: str, status: int) -> HTMLResponse:
         '<p><a class="btn" href="/admin">Back to your dashboards</a></p></div>',
         status,
     )
+
+
+HOME = files("kobo_dash").joinpath("templates/home.html")
+HOME_HEADERS = {
+    **PAGE_HEADERS,
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; "
+        "form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
+    ),
+    "Cache-Control": "max-age=300",
+}
+
+
+def home_html() -> str:
+    """The homepage (user docs, after kobo-mcp's), with this site's and the connector's
+    addresses filled in."""
+    settings = get_settings()
+    return Template(HOME.read_text()).safe_substitute(
+        url=esc(settings.public_url), mcp_url=esc(settings.mcp_url.rstrip("/"))
+    )
+
+
+async def home(request) -> HTMLResponse:
+    return HTMLResponse(home_html(), headers=HOME_HEADERS)

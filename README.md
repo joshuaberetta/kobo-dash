@@ -23,7 +23,8 @@ Built so far:
   boundary layers (`boundaries.py`), and sandboxed custom HTML frames.
 - **Step 7:** the API kobo-mcp's dashboard tools call (`/api/me`, revisions, delete); the
   tools themselves are in kobo-mcp (`tools/dashboards.py`).
-- **After the steps:** OpenStreetMap basemaps under maps; a restyled admin; and the
+- **After the steps:** the homepage at `/` (user docs, styled as kobo-mcp's);
+  OpenStreetMap basemaps under maps; a restyled admin; and the
   owner's layout editor at `/admin/d/{slug}/layout` (`editor.py`, `frontend/src/editor/`),
   a second Vite entry that previews an unsaved draft with the viewer's own widgets.
 

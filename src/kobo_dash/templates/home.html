@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KoboToolbox Dashboards: live dashboards from your KoboToolbox projects</title>
+<meta name="description" content="Live dashboards from your KoboToolbox projects: designed with your AI assistant, fine-tuned by dragging and clicking, shared publicly or behind a password, and refreshed from KoboToolbox by themselves.">
+<link rel="icon" href="/static/icon.png" type="image/png" sizes="316x316">
+<link rel="apple-touch-icon" href="/static/icon.png">
+<link rel="stylesheet" href="/static/home.css">
+</head>
+<body>
+<header class="header">
+  <div class="wrap">
+    <a class="header__brand" href="/"><img src="/static/logo.svg" alt="KoboToolbox"><span class="header__product">Dashboards</span></a>
+    <ul class="header__nav">
+      <li><a href="#start">Get started</a></li>
+      <li><a href="#widgets">Features</a></li>
+      <li><a href="#editor">Editor</a></li>
+      <li><a href="#sharing">Sharing</a></li>
+      <li><a href="#security">Security</a></li>
+      <li><a href="#help">Help</a></li>
+    </ul>
+    <a class="button button--filled button--m" href="/admin">Sign in</a>
+  </div>
+</header>
+
+<main>
+<section class="banner">
+  <div class="wrap">
+    <h1>Live dashboards from your KoboToolbox projects</h1>
+    <p class="banner__lead">Ask your AI assistant for a dashboard of a project, fine-tune it here by dragging and clicking, and share it with a link. It checks KoboToolbox for new submissions by itself, and open dashboards update without reloading.</p>
+    <div class="banner__buttons">
+      <a class="button button--filled" href="/admin">Sign in as a project owner</a>
+      <a class="button button--light" href="#start">How to get started</a>
+    </div>
+    <div class="shot"><img src="/static/home/dashboard.jpg" width="1280" height="760" alt="A dashboard of a sports survey: a count of responses, averages, bar charts of the sports people play and by region, a donut and a histogram."></div>
+  </div>
+</section>
+
+<section class="steps" aria-label="How it works">
+  <div class="wrap">
+    <ol>
+      <li><h3>Add a dashboard account</h3><p>Make a second KoboToolbox account that dashboards read your projects through, view-only, and paste its token in here once. Your own token never comes here.</p></li>
+      <li><h3>Ask your assistant</h3><p>With the <a href="$mcp_url">KoboToolbox connector</a>: <q>Make a dashboard of my household survey.</q> It shares the project with that account and lays out a first dashboard from the form.</p></li>
+      <li><h3>Fine-tune and share</h3><p>Drag widgets around in the layout editor, add charts and filters, then make it public or set a password. It keeps itself up to date.</p></li>
+    </ol>
+  </div>
+</section>
+
+<div class="wrap docs">
+<nav class="docs__nav" aria-label="On this page">
+  <ul>
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#start">Get started</a></li>
+    <li><a href="#make">Make a dashboard</a></li>
+    <li><a href="#examples">What you can ask</a></li>
+    <li><a href="#widgets">Widgets</a></li>
+    <li><a href="#calculated">Calculated fields</a></li>
+    <li><a href="#areas">Areas from locations</a></li>
+    <li><a href="#filtering">Filters and cross-filtering</a></li>
+    <li><a href="#editor">Layout editor</a></li>
+    <li><a href="#sharing">Sharing</a></li>
+    <li><a href="#live">Live updates</a></li>
+    <li><a href="#exposure">What viewers see</a></li>
+    <li><a href="#tools">Assistant tools</a></li>
+    <li><a href="#limits">Limits</a></li>
+    <li><a href="#security">Security</a></li>
+    <li><a href="#help">Help</a></li>
+  </ul>
+</nav>
+
+<article class="prose">
+
+<section id="overview">
+<h2>Overview</h2>
+<p>KoboToolbox Dashboards hosts live dashboards of <a href="https://www.kobotoolbox.org">KoboToolbox</a> projects at <code>$url</code>. You design a dashboard with your AI assistant, through the <a href="$mcp_url">KoboToolbox MCP server</a>, or in this site's layout editor, or both. This site keeps a copy of the project's submissions, refreshed on the schedule you choose, and works out every chart and number from it.</p>
+<p>Dashboards work with projects on the Global server (<code>kf.kobotoolbox.org</code>) and the EU server (<code>eu.kobotoolbox.org</code>), and only for projects you own.</p>
+</section>
+
+<section id="start">
+<h2>Get started</h2>
+<h3 id="connector">1. Connect your assistant to KoboToolbox</h3>
+<p>Set up the KoboToolbox connector in Claude or another MCP client: see <a href="$mcp_url/#connect">Connect</a> on <code>$mcp_url</code>. That is also how you sign in here: <strong>Sign in</strong> takes you to the connector's sign-in page, which checks your KoboToolbox API token and tells this site who you are. The token stays with the connector.</p>
+<h3 id="account">2. Make a dashboard account</h3>
+<p>This site reads your projects through a separate KoboToolbox account that you share them with, view-only. So it never holds a token that can change your data or reach projects you didn't share.</p>
+<ol>
+  <li>Create a second KoboToolbox account on the same server, for example <code>you_dash</code>, used only for dashboards.</li>
+  <li>Sign in to KoboToolbox as that account, and copy its API token from <strong>Account Settings → Security</strong>.</li>
+  <li><a href="/admin">Sign in here</a> with your own account, and paste the token under <strong>Kobo access</strong>. It's stored encrypted, and shown again only as the account's name.</li>
+</ol>
+<p class="note">You don't share projects with the dashboard account yourself: the assistant does it, view-only, when it makes a dashboard, and tells you first. If the account can do more than view a project, the assistant says so.</p>
+</section>
+
+<section id="make">
+<h2>Make a dashboard</h2>
+<p>Ask your assistant: <q>Make a dashboard of my sports survey.</q> It checks that you own the project and shows what it is about to do. Then it shares the project with your dashboard account, view-only, and makes a first layout from the form:</p>
+<ul>
+  <li>a count of responses and a timeline of submissions;</li>
+  <li>a bar chart for each choice question, and averages for number questions;</li>
+  <li>a timeline for dates, and a map for locations.</li>
+</ul>
+<p>A new dashboard starts <strong>offline</strong>: nobody can open it until you choose who may. Change it in conversation (<q>put the region chart first and add a table of comments</q>) or in the <a href="#editor">layout editor</a>. Every change is kept, so <q>undo that</q> or <strong>Restore</strong> in the settings' History brings an earlier layout back.</p>
+</section>
+
+<section id="examples">
+<h2>What you can ask</h2>
+<p>Write as you would to a colleague; the assistant picks the tools. Each prompt below lists the tools it should use.</p>
+<ul class="prompts">
+  <li><q>Make a dashboard of my sports survey, with a filter on region and on the submission date.</q><small><code>create_dashboard</code>, <code>update_dashboard</code></small></li>
+  <li><q>Show submissions by validation status as tiles, with “Not validated” for the ones nobody has checked.</q><small><code>update_dashboard</code></small></li>
+  <li><q>Group ages into under 18, 18–34, 35–59 and 60 or more, and chart them by sex.</q><small><code>update_dashboard</code></small></li>
+  <li><q>Which county is each submission's location in? Chart them, and shade a map of Kenya's counties.</q><small><code>fetch_dashboard_boundaries</code>, <code>update_dashboard</code></small></li>
+  <li><q>Add a number for interviews done, with a target of 500, and the average interview length in minutes.</q><small><code>update_dashboard</code></small></li>
+  <li><q>Only count approved submissions, and hide groups smaller than 5.</q><small><code>update_dashboard</code></small></li>
+  <li><q>Make it public, but first tell me what it shows as written.</q><small><code>get_dashboard</code>, <code>set_dashboard_settings</code></small></li>
+  <li><q>What does the dashboard show right now? Summarise it for my report.</q><small><code>get_dashboard_data</code></small></li>
+  <li><q>Undo the last change to the layout.</q><small><code>list_dashboard_revisions</code>, <code>revert_dashboard</code></small></li>
+</ul>
+</section>
+
+<section id="widgets">
+<h2>Widgets</h2>
+<p>Every chart has <strong>Chart</strong>, <strong>Table</strong> and <strong>Details</strong> tabs and a <strong>Copy</strong> button for its numbers. It also says how many submissions or respondents its numbers are based on.</p>
+<div class="table-scroll"><table>
+  <thead><tr><th>Widget</th><th>Shows</th></tr></thead>
+  <tbody>
+    <tr><td>Number</td><td>A count, a percentage choosing an answer, an average, median, total, lowest or highest, the most common answer, an average on an ordered scale, or one total over another. Optionally with progress towards a target.</td></tr>
+    <tr><td>Bar chart</td><td>How often each answer was given: the top answers, in count, form or alphabetical order. <strong>Split by</strong> a second question gives grouped or stacked bars, for example age groups by sex. Ordered scales (never … always) are shaded light to dark.</td></tr>
+    <tr><td>Donut</td><td>Shares of a single-choice question, up to 6 slices plus “Other”.</td></tr>
+    <tr><td>Tiles</td><td>A number tile for each answer, with its share: for a few categories that matter on their own, such as validation status.</td></tr>
+    <tr><td>Histogram</td><td>How a number question's answers are spread.</td></tr>
+    <tr><td>Timeline</td><td>Submissions, or any date, per day, week or month, or as a running total.</td></tr>
+    <tr><td>Table</td><td>Chosen answers row by row, with search, sorting and paging.</td></tr>
+    <tr><td>Likert matrix</td><td>Several questions on one scale (disagree … agree), a 100% bar each.</td></tr>
+    <tr><td>Ranking</td><td>1st, 2nd and 3rd choices scored together (Borda), for “rank your top three” questions.</td></tr>
+    <tr><td>Point map</td><td>Where submissions came from, grouped to about 1 km by default, on an OpenStreetMap street map.</td></tr>
+    <tr><td>Area map</td><td>Areas shaded by how many answers name them, from a map layer of your areas.</td></tr>
+    <tr><td>Text</td><td>Headings and notes, in Markdown.</td></tr>
+    <tr><td>Custom HTML</td><td>Your own design, in a sandbox, fed with the numbers of the widgets it names.</td></tr>
+  </tbody>
+</table></div>
+<p>Any widget can have its own conditions (only adults, only the north) and a minimum group size. A dashboard can have several pages, shown as tabs, and its own title, logo, accent colour, light or dark theme and default language. Viewers can switch between the form's languages.</p>
+</section>
+
+<section id="calculated">
+<h2>Calculated fields</h2>
+<p>A calculated field works something out from each submission's answers. Use it anywhere a question goes: in charts, numbers, tiles, filters, splits and conditions. Ask for one in plain words, or add it in the layout editor from a starting point.</p>
+<div class="table-scroll"><table>
+  <thead><tr><th>Kind</th><th>Gives</th><th>For example</th></tr></thead>
+  <tbody>
+    <tr><td>Categories from conditions</td><td>The first category whose conditions hold, else a fallback</td><td>Approved / On hold / Not validated; districts grouped into regions</td></tr>
+    <tr><td>Number bands</td><td>A category per range of a number</td><td>Age groups; household size 1–2, 3–5, 6 or more</td></tr>
+    <tr><td>Sum, difference, ratio</td><td>A number from other numbers</td><td>Household members = adults + children; girls as a percentage of pupils</td></tr>
+    <tr><td>Number of choices</td><td>How many options a multiple-choice answer picked</td><td>How many sports each person plays</td></tr>
+    <tr><td>Time between</td><td>Minutes, hours or days between two date-times</td><td>Interview length from start to end; days from visit to submission</td></tr>
+    <tr><td>Area from location</td><td>The area a geopoint lies in</td><td>County, district or region of each submission (see <a href="#areas">below</a>)</td></tr>
+  </tbody>
+</table></div>
+<p>A bar chart, donut or tiles can also count unanswered submissions as a category of their own, such as “Not validated”.</p>
+</section>
+
+<section id="areas">
+<h2>Areas from locations</h2>
+<p>To group submissions by place, a dashboard needs a map layer of areas. Then an <strong>Area from location</strong> field finds the area each submission's geopoint lies in. You can chart it, tile it, filter by it, or shade an area map with it.</p>
+<ul>
+  <li><strong>Get a country's administrative areas</strong> in the dashboard's settings, under Map layers: give the country codes (<code>KEN</code>, or <code>KEN, UGA</code>) and a level, from the country itself down to sub-districts. Or ask your assistant. The boundaries come from <a href="https://www.geoboundaries.org">geoBoundaries</a>, which publishes open boundary data for every country.</li>
+  <li><strong>Or upload your own</strong> GeoJSON, naming the property that holds each area's code: for example P-codes that your form's choices also use.</li>
+  <li><strong>No location leaves this site.</strong> The matching is done here, on the server; geoBoundaries only receives the country codes you asked for.</li>
+</ul>
+</section>
+
+<section id="filtering">
+<h2>Filters and cross-filtering</h2>
+<ul>
+  <li><strong>Filters</strong> sit above the charts and apply to every widget: choices of a question, a date range or a number range. Viewers set them; you choose which there are.</li>
+  <li><strong>Cross-filtering:</strong> viewers click a bar, a donut slice, a tile or an area, and everything else on the dashboard shows only those submissions. Clicking “Male” on a sex chart, for example, filters every other chart to men. The clicked chart stays whole and marks the pick. Picks on several charts combine, and the chips above the charts clear them. You can turn it off for a dashboard.</li>
+  <li><strong>Breakdowns:</strong> split a bar chart by a second question for a breakdown with percentages within each group, such as age groups by sex or main sport by region.</li>
+  <li><strong>For the whole dashboard:</strong> count only approved submissions, and hide groups smaller than a size you choose (5 is common for public dashboards), so small groups can't identify people.</li>
+</ul>
+</section>
+
+<section id="editor">
+<h2>Layout editor</h2>
+<p>Open <strong>Edit layout</strong> on a dashboard. You see the dashboard as viewers will, with its real numbers worked out from your unsaved changes, even while it's offline.</p>
+<figure><img src="/static/home/editor.jpg" width="1440" height="900" alt="The layout editor: the dashboard on the left, with a strip above each widget to drag or delete it, and the selected widget's settings on the right."><figcaption>The editor: click a widget to change it in the panel; drag it by its handle to move it.</figcaption></figure>
+<ul>
+  <li><strong>Move</strong> a widget by dragging its handle beside another, or between rows for a row of its own. Up to 6 widgets share a row; rows move up and down.</li>
+  <li><strong>Add, duplicate, delete</strong> widgets, or change one's type, keeping what still fits. The panel offers the questions that fit each widget.</li>
+  <li><strong>Pages, filters and calculated fields</strong> are in the panel when no widget is selected. Calculated fields start from templates: validation status, number bands, choices counted, interview length, the area of a location.</li>
+  <li><strong>Undo and redo</strong> while you work. Nothing changes for viewers until you <strong>Save</strong>, and each save can be undone from History.</li>
+  <li>If your assistant changed the layout while you were editing, Save says so instead of overwriting its change.</li>
+</ul>
+</section>
+
+<section id="sharing">
+<h2>Sharing</h2>
+<ul>
+  <li><strong>Who can see it:</strong> offline (nobody), public (anyone with the link) or password (anyone with the link and the password).</li>
+  <li><strong>Passwords</strong> are set in the settings page only, never through the assistant, so they never appear in a chat. Setting a new one signs every viewer out.</li>
+  <li><strong>A new link</strong> stops the current one working at once, for everyone.</li>
+  <li><strong>Search engines</strong> don't list dashboards unless you allow it for a public one.</li>
+  <li><strong>Embedding:</strong> a public dashboard can be shown in an iframe on sites you list (https only).</li>
+</ul>
+</section>
+
+<section id="live">
+<h2>Live updates</h2>
+<ul>
+  <li>Each dashboard checks KoboToolbox for new, edited and deleted submissions every 5 or 15 minutes, every hour, every 6 hours, once a day, or only when you click <strong>Refresh now</strong>.</li>
+  <li>Open dashboards update by themselves when new data arrives: numbers and bars move to their new values, filters and picks stay, and tables keep their page and say how many new rows came in.</li>
+  <li>A layout change, from the editor or the assistant, also reaches open dashboards straight away.</li>
+  <li>A tab in the background waits, and catches up when it's shown again.</li>
+</ul>
+</section>
+
+<section id="exposure">
+<h2>What viewers see</h2>
+<p>Charts, numbers, tiles and area maps show counts and summaries, worked out on this site. Viewers' browsers never get the submissions themselves, only the numbers each widget needs.</p>
+<p>Some widgets do show answers as written: table columns, charts and filters of free-text questions, point maps grouped to about 10 m or finer, and usernames. The settings page lists them under <strong>Answers shown as written</strong>, and the assistant mentions them before making a dashboard public. Check that list, and the minimum group size, before you share.</p>
+</section>
+
+<section id="tools">
+<h2>Assistant tools</h2>
+<p>These come with the <a href="$mcp_url">KoboToolbox connector</a>. <span class="tag tag--read">Reads</span> tools only look; <span class="tag tag--write">Changes</span> tools change a dashboard; <span class="tag tag--delete">Deletes</span> asks you to confirm first.</p>
+<div class="table-scroll"><table>
+  <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>create_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Make a dashboard of a project you own: shows what it will share first, then shares it view-only with your dashboard account and lays it out.</td></tr>
+    <tr><td><code>generate_dashboard_layout</code> <span class="tag tag--write">Changes</span></td><td>Replace a layout with one made from the form, for all questions or some.</td></tr>
+    <tr><td><code>get_dashboard</code></td><td>A dashboard's settings, data status, layout, problems against the form and what it shows as written.</td></tr>
+    <tr><td><code>list_dashboards</code></td><td>Your dashboards, with their links and access.</td></tr>
+    <tr><td><code>update_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Add, change, move or remove widgets, pages, filters and calculated fields.</td></tr>
+    <tr><td><code>set_dashboard_settings</code> <span class="tag tag--write">Changes</span></td><td>Make it public, password-protected or offline; how often it checks for new data.</td></tr>
+    <tr><td><code>fetch_dashboard_boundaries</code> <span class="tag tag--write">Changes</span></td><td>Get a country's regions or districts as a map layer.</td></tr>
+    <tr><td><code>refresh_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Check KoboToolbox for new data now.</td></tr>
+    <tr><td><code>get_dashboard_data</code></td><td>The numbers a dashboard page shows right now.</td></tr>
+    <tr><td><code>list_dashboard_revisions</code></td><td>A dashboard's layout history.</td></tr>
+    <tr><td><code>revert_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Bring back an earlier layout.</td></tr>
+    <tr><td><code>delete_dashboard</code> <span class="tag tag--delete">Deletes</span></td><td>Delete a dashboard and its copy of the data, after you confirm. KoboToolbox data is never touched.</td></tr>
+  </tbody>
+</table></div>
+</section>
+
+<section id="limits">
+<h2>Limits</h2>
+<div class="table-scroll"><table>
+  <thead><tr><th>What</th><th>Limit</th></tr></thead>
+  <tbody>
+    <tr><td>KoboToolbox servers</td><td>Global (<code>kf.kobotoolbox.org</code>) and EU (<code>eu.kobotoolbox.org</code>)</td></tr>
+    <tr><td>Submissions per project</td><td>100 000</td></tr>
+    <tr><td>Checking for new data</td><td>At most every 5 minutes; <strong>Refresh now</strong> once a minute</td></tr>
+    <tr><td>Layout</td><td>20 pages, 200 widgets, 6 widgets per row, 50 calculated fields</td></tr>
+    <tr><td>Questions in repeat groups</td><td>Not supported yet</td></tr>
+    <tr><td>Map layers</td><td>5000 areas each; uploads under 3 MB; up to 10 countries per fetched layer</td></tr>
+    <tr><td>Logo</td><td>PNG, JPEG or WebP, under 200 KB</td></tr>
+    <tr><td>Cross-filtering</td><td>One pick per question, 5 at a time</td></tr>
+    <tr><td>Password attempts</td><td>10 per 10 minutes from one place; a correct one lasts 7 days on that browser</td></tr>
+    <tr><td>Signing in here</td><td>12 hours, then sign in again</td></tr>
+  </tbody>
+</table></div>
+</section>
+
+<section id="security">
+<h2>Security and privacy</h2>
+<ul>
+  <li><strong>Your own KoboToolbox token never comes here.</strong> You sign in through the KoboToolbox connector, which tells this site who you are with a signed message that works once.</li>
+  <li><strong>The dashboard account's token</strong> is entered only in the settings page, stored encrypted, and decrypted only to read your shared projects. It is sent only to the KoboToolbox server it belongs to, and never shown again.</li>
+  <li><strong>Passwords</strong> are set only in the settings page, never through the assistant, and stored as one-way hashes.</li>
+  <li><strong>Locations stay here.</strong> Areas are worked out on this site, and geoBoundaries only gets the country codes you ask for.</li>
+  <li><strong>Street maps</strong> are OpenStreetMap tiles fetched by viewers' browsers: the tile server sees a viewer's address and the part of the map shown, not the answers or the dashboard's link.</li>
+  <li><strong>Custom HTML</strong> runs in a sandboxed frame that can't reach the network or this site's cookies, and gets only the numbers of the widgets it names.</li>
+  <li>The pages load nothing from other sites, and the settings pages are protected against cross-site request forgery and framing.</li>
+</ul>
+<h3 id="revoke">Stop access</h3>
+<ul>
+  <li><strong>One dashboard:</strong> take it offline, make a new link, or delete it. Deleting removes this site's copy of the data, never anything in KoboToolbox.</li>
+  <li><strong>One project:</strong> unshare it from your dashboard account in KoboToolbox. Its dashboards stop updating and show the last data they had.</li>
+  <li><strong>Everything:</strong> remove the dashboard account under Kobo access, or regenerate its token in KoboToolbox.</li>
+</ul>
+</section>
+
+<section id="help">
+<h2>Help and troubleshooting</h2>
+<details>
+  <summary>“Needs a dashboard account”</summary>
+  <div><p>This site has no dashboard account for you yet. <a href="#account">Make one</a> and paste its token under <strong>Kobo access</strong> on your dashboards page.</p></div>
+</details>
+<details>
+  <summary>“Dashboard account's token refused”</summary>
+  <div><p>The token was regenerated or the account was removed. Sign in to KoboToolbox as the dashboard account, copy its current token, and paste it under <strong>Kobo access</strong>.</p></div>
+</details>
+<details>
+  <summary>“No access to the project”</summary>
+  <div><p>The project isn't shared with your dashboard account any more. Share it again in KoboToolbox with <strong>View submissions</strong>, or ask your assistant to.</p></div>
+</details>
+<details>
+  <summary>“Project too large”</summary>
+  <div><p>Dashboards read up to 100 000 submissions per project. The dashboard keeps the last data it had.</p></div>
+</details>
+<details>
+  <summary>A widget says “Needs fixing”</summary>
+  <div><p>The form changed since the widget was made: a question it uses was renamed, removed or changed type. Open the widget in the layout editor to pick another question, or ask your assistant to fix the dashboard.</p></div>
+</details>
+<details>
+  <summary>Viewers see “This dashboard doesn't exist or is offline”</summary>
+  <div><p>Check <strong>Who can see it</strong> in the settings. A dashboard set to password stays offline until a password is set, and an old link stops working once you make a new one.</p></div>
+</details>
+<details>
+  <summary>The numbers differ from KoboToolbox</summary>
+  <div><p>Look for the dashboard's settings: only approved submissions, the minimum group size, and filters or picks a viewer has set. New submissions arrive on the dashboard's schedule; <strong>Refresh now</strong> checks straight away.</p></div>
+</details>
+<details>
+  <summary>Submissions show no area, or the wrong one</summary>
+  <div><p>Locations outside every area of the layer, or with no GPS fix, have no area. Count them with “Count no answer as” on the chart. If your project spans several countries, fetch them into one layer. If the areas are too coarse, fetch a finer level.</p></div>
+</details>
+<details>
+  <summary>My account is on another KoboToolbox server</summary>
+  <div><p>Dashboards work with the Global and EU servers for now.</p></div>
+</details>
+<details>
+  <summary>Where do I get help with KoboToolbox itself?</summary>
+  <div><p>The <a href="https://support.kobotoolbox.org">KoboToolbox Help Center</a> covers forms, projects and data, and the <a href="https://community.kobotoolbox.org">community forum</a> is the place for questions.</p></div>
+</details>
+</section>
+
+</article>
+</div>
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <div>
+      <img src="/static/logo-white.svg" alt="KoboToolbox">
+      <p>KoboToolbox Dashboards: live dashboards from your KoboToolbox projects, at <code>$url</code>. Designed with the <a href="$mcp_url">KoboToolbox MCP server</a>.</p>
+    </div>
+    <div>
+      <span class="footer__label">KoboToolbox</span>
+      <ul>
+        <li><a href="https://www.kobotoolbox.org">kobotoolbox.org</a></li>
+        <li><a href="https://support.kobotoolbox.org">Help Center</a></li>
+        <li><a href="https://community.kobotoolbox.org">Community forum</a></li>
+      </ul>
+    </div>
+    <div>
+      <span class="footer__label">This site</span>
+      <ul>
+        <li><a href="/admin">Your dashboards</a></li>
+        <li><a href="#start">Get started</a></li>
+        <li><a href="#security">Security</a></li>
+        <li><a href="#help">Help</a></li>
+      </ul>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

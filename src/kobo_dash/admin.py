@@ -838,13 +838,3 @@ dashboard account, unshare it in KoboToolbox.</p>
         return RedirectResponse("/admin", status_code=303, headers=PAGE_HEADERS)
 
     return await _dashboard_form(request, apply)
-
-
-async def landing(request: Request) -> Response:
-    body = """<div class="card hero">
-<p class="lead">Live dashboards from your KoboToolbox projects: designed with your AI
-assistant through the KoboToolbox connector, fine-tuned here, and refreshed from Kobo by
-themselves.</p>
-<p><a class="btn primary" href="/admin">Sign in as a project owner</a></p>
-</div>"""
-    return page("KoboToolbox Dashboards", body)

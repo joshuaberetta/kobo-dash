@@ -502,6 +502,13 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
   - Found on the way: the table's "N new rows" pill read its total ref inside a state updater; once React deferred the updater it counted 0. Fixed.
   - **Tests:** `tests/test_geo.py` (index, holes, multipolygons, area fields and a choropleth join, problems, geoBoundaries mocked, host allowlist, the owner API), `tests/test_cross.py` (filtering and refusals, off switch), bands-by-region in `tests/test_calc.py`, and `tests/browser/test_cross_browser.py` (two picks in Chromium, the table under them, clearing); kobo-mcp `test_fetch_boundaries_sends_the_codes`.
 
+- **Homepage** (2026-10-19, user's request: "in the same fashion as mcp.kobolabs.dev"). Branch `home-page`.
+  - `/` serves `templates/home.html`: user docs for owners (getting started with the connector and a dashboard account, making a dashboard, prompts with their tools, widgets, calculated fields, areas from locations, filters and cross-filtering, the editor, sharing, live updates, what viewers see, the MCP tools, limits, security, help). It replaces the one-card landing page.
+  - **Same look as kobo-mcp's homepage:** its fonts (Inter, Lora; OFL), logos, icon and homepage CSS are copied into `static/` (`home.css`, without the sign-in page styles; our additions at the end). Changes to either site's homepage style should be copied across. The admin keeps `site.css`.
+  - `$url` and `$mcp_url` are filled in from settings. Its CSP adds `font-src 'self'`; nothing loads from elsewhere; no scripts; cached 5 minutes.
+  - Screenshots (`static/home/*.jpg`) come from the sample survey: `HOME_SHOTS=1 uv run pytest -m browser tests/browser/test_home_browser.py` retakes them. Retake them when the dashboards' look changes.
+  - **Tests:** `test_homepage` (placeholders filled, every local asset and font served, every in-page link has a target) and a browser test (no requests elsewhere, fonts loaded, no failed requests).
+
 ## Later
 
 - `preview_dashboard` as an MCP App.

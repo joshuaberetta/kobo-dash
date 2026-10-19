@@ -12,7 +12,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from kobo_dash import admin, api, db, editor, login, viewer
+from kobo_dash import admin, api, db, editor, login, pages, viewer
 from kobo_dash.assertions import check_public_key
 from kobo_dash.config import get_settings
 from kobo_dash.crypto import keyring
@@ -43,7 +43,7 @@ def build_app() -> Starlette:
 
     routes = [
         Route("/healthz", healthz),
-        Route("/", admin.landing),
+        Route("/", pages.home),
         Route("/admin", admin.home),
         Route("/auth/login", login.login),
         Route(login.CALLBACK_PATH, login.callback),
