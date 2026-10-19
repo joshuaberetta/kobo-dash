@@ -1,6 +1,6 @@
 # Several sources in one dashboard: joins, rounds and uploaded tables — Plan
 
-Status: **step 1 of 6 done** (2026-10-19), on branch `sources` here and `dash-sources` in kobo-mcp. `dashboards-plan.md` points here from "Later".
+Status: **steps 1 and 2 of 6 done** (2026-10-19): step 1 on branch `sources` here and `dash-sources` in kobo-mcp, step 2 on `datasets` and `dash-datasets` (branched from those). `dashboards-plan.md` points here from "Later".
 
 Progress:
 - **Step 1, sources: done** (2026-10-19).
@@ -34,6 +34,32 @@ Progress:
     - **Entering or leaving `not_manager` bumps `data_version`,** so open pages refetch and show the note, or the figures again.
     - **The dashboard's state is its worst project's,** and "Updated … ago" uses the oldest last success. When the main project is `not_manager`, the page answers 409 with the reason; any other project in that state gets a status note.
     - **`table_id` comes with step 4,** and the spec's `dataset` key with step 2. With only `main`, neither would do anything yet.
+- **Step 2, datasets (rounds and cleaning): done** (2026-10-19).
+  - Built:
+    - `spec.py`: `datasets` (`DatasetDef`, `Input` and the ten steps), `dataset`, `dataset` on widgets, and filters' `dataset` and `also`. Still schema 1.
+    - `datasets.py`: `run`, one code path for rows and forms, or forms alone; `check`.
+    - `views.data`, which builds and caches every dataset the spec uses (rows per definition and input versions, forms per language); `views.check`; `views.preview_dataset`.
+    - The engine maps filters to the widget's dataset, applies `base` to the default dataset only, and adds `not_filtered` to a payload whose dataset a filter doesn't reach. The viewer's Details tab shows it as "Not filtered by …".
+    - Exposure per dataset. `POST /api/dashboards/{slug}/datasets/preview`, and `get_dashboard` lists each dataset's report.
+    - kobo-mcp: `preview_dataset`, `set` on `datasets` and `dataset`, `DATASETS_HELP`, and a live rounds step in `verify_dash_tools.py`.
+  - **Tests:** kobo-dash has 488 unit tests and 10 browser tests (`tests/sample_rounds.py` by hand, `test_datasets.py`, `tests/browser/test_datasets_browser.py`, whose screenshot was checked). kobo-mcp has 909.
+  - **Acceptance: passed, 2026-10-19.**
+    - `tests/sample_rounds.py`'s two rounds give the hand-computed rows, ids, bar by `_round`, mean and filter count. The report names the uncovered code (`well`), the field missing from round 1 (`test`), the dropped test submission and the merged visit.
+    - **Old specs give identical payloads:** the owner API's page payloads for `GOOD` (`tests/sample.py`) and `sample2.SPEC`, in two languages and filtered, were dumped at the step 1 commit and at this one. They are byte-identical apart from the random slug in a custom frame's URL. A permanent test also checks every widget of both specs through an explicit single-input dataset.
+    - **Live on kf** (`verify_dash_tools.py`): `preview_dataset` appended the two throwaway projects (3 + 1 rows, no problems), `update_dashboard` saved the dataset and a bar `by: _round`, and the bar read swim 2 / 0, golf 1 / 1.
+  - **Changed from the design, or settled, while building:**
+    - **`main` always exists** next to explicit datasets, unless one is named `main`; then the top-level `calculated` must be empty. Existing widgets keep working when datasets are added.
+    - **`main` is the project's rows as they are, never copied.** `_source` and `_row` come only in explicit datasets, and `_round` only when appending. That keeps old payloads and memory as they were.
+    - **`_round`'s value is the input's alias,** labelled by its `round` text, so a condition reads `{field: _round, value: r2}`. A dataset can't read the same source twice.
+    - **`keep` always keeps metadata** (names starting with `_`). **Metadata can't be renamed:** use `coalesce`.
+    - **A step with a spec problem is skipped,** and the problem names the dataset, the input and the step.
+    - **A recode's "uncovered" values** are the ones neither in its map nor already a choice of the field.
+    - **The report's `inputs` counts rows after each input's own steps.**
+    - **`normalize` takes out `remove` before stripping leading zeros**, so `A-001-02` becomes `A102`.
+    - **Cross-filter picks apply to the datasets that chart the picked field,** worked out on the server, so the viewer needed no change.
+    - **An input whose owner is `not_manager` contributes no rows** (the report lists it under `withdrawn`). The implicit `main` still answers 409, as in step 1.
+    - **Fix found on the way:** in a grouped bar, an answer outside the form's choices (often a code only one round used) read as "hidden" in the groups without it, as if `min_n` had hidden it. It is now 0.
+    - **Not yet:** the editor lists the default dataset's fields only, and the admin page doesn't show the report. Both come in step 6.
 
 Asked for (2026-10-19):
 - a dashboard can draw on **more than one Kobo project**;

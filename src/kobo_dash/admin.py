@@ -302,7 +302,8 @@ def _sources(d, a: str, h: str) -> str:
 <ul class="rows">{out}</ul>
 <p class="hint">To add another project you own or manage in KoboToolbox, ask your
 assistant: it shares the project with your dashboard account first. Widgets read the
-first project for now. Removing one never changes anything in KoboToolbox.</p>
+first project unless the layout combines projects into a dataset (rounds appended,
+questions matched up). Removing one never changes anything in KoboToolbox.</p>
 </section>"""
 
 
