@@ -346,6 +346,7 @@ async def dashboard_page(
                     f = await views.form(s, p, spec.language)
                 except views.NotReady:
                     f = None
+            checked = (await views.check(s, d, spec))[1] if spec is not None else {}
             revs = await settings.revisions(s, d)
             layers = await boundaries.layers(s, d)
     except _NotSignedIn:
@@ -465,7 +466,7 @@ async def dashboard_page(
     {" checked" if settings.approved_only(spec) else ""}> Only approved submissions</label>
   <div class="form-actions"><button class="btn primary" type="submit">Save</button></div>
 </form>"""
-        items = settings.exposure(spec, f) if f else []
+        items = settings.exposure(spec, checked)
         if items:
             flag = " <span class='badge badge-bad'>free text or identifying</span>"
             rows_ = "".join(

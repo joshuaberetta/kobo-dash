@@ -270,6 +270,7 @@ table.data td.num { font-variant-numeric: tabular-nums; text-align: right; }
 .pill { border-color: var(--accent); color: var(--accent); border-radius: 999px; }
 .details dt { color: var(--text-muted); font-size: 0.8rem; }
 .details dd { margin: 0 0 0.5rem; }
+.details-note { color: var(--text-muted); font-size: 0.85rem; margin: 0.5rem 0 0; }
 .markdown h1, .markdown h2, .markdown h3 { margin: 0.2rem 0 0.4rem; }
 .markdown p { margin: 0 0 0.6rem; }
 .banner { padding: 0.6rem 1.5rem; background: var(--wash); color: var(--text-secondary);

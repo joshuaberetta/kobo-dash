@@ -3,6 +3,7 @@ import { ApiError, fetchPage } from "./api";
 import { Filters } from "./components/Filters";
 import { CrossContext, type Pick } from "./cross";
 import { TooltipProvider } from "./components/Tooltip";
+import { FilterLabels } from "./components/Figure";
 import { ago } from "./format";
 import { houseAttrs, useDark, useHouseVars } from "./house";
 import { useLive } from "./live";
@@ -122,6 +123,7 @@ export function App() {
           </div>
         )}
         {error && <div className="banner">{error}</div>}
+        <FilterLabels.Provider value={Object.fromEntries(page.filters.map((f) => [f.id, f.label]))}>
         <main className={`dash${loading ? " loading" : ""}`} aria-busy={loading}>
           {page.rows.map((row, i) => (
             <div className="dash-row" key={i}>
@@ -132,6 +134,7 @@ export function App() {
             </div>
           ))}
         </main>
+        </FilterLabels.Provider>
         <div className="footer">Built from KoboToolbox data{page.owner ? ` by ${page.owner}` : ""}.</div>
       </TooltipProvider>
       </div>

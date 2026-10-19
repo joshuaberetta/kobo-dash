@@ -94,6 +94,7 @@ def build_app() -> Starlette:
         Route("/api/dashboards/{slug}/boundaries", api.fetch_boundaries, methods=["POST"]),
         Route("/api/dashboards/{slug}/settings", api.patch_settings, methods=["PATCH"]),
         Route("/api/dashboards/{slug}/sources", api.add_source, methods=["POST"]),
+        Route("/api/dashboards/{slug}/datasets/preview", api.preview_dataset, methods=["POST"]),
         Route("/api/dashboards/{slug}/sources/{alias}", api.remove_source, methods=["DELETE"]),
         Route("/d/{slug}", viewer.show, methods=["GET"]),
         Route("/d/{slug}/password", viewer.password, methods=["POST"]),

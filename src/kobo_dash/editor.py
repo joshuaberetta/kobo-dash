@@ -186,7 +186,10 @@ async def load(request: Request) -> Response:
             try:
                 f = await views.form(s, p, spec.language if spec else None)
                 if spec is not None:
-                    f = calc.form(spec, f, (await views.areas(s, d, spec))[0])
+                    # The fields of the spec's default dataset (main, until the editor
+                    # picks datasets: plans/datasets-plan.md, step 6).
+                    got = await views.data(s, d, spec, spec.language, only=[spec.dataset])
+                    f = got.forms[spec.dataset]
             except views.NotReady:
                 f = None
         layers = await boundaries.layers(s, d)
@@ -238,12 +241,7 @@ async def preview(request: Request) -> Response:
             draft=draft,
             cross=body.get("cross"),
         )
-        problems: list[str] = []
-        if p is not None:
-            content = await views.form_content(s, p)
-            if content is not None:
-                f = forms.build(content, draft.language)
-                problems = specs.check(draft, f, await boundaries.keys(s, d))
+        problems = (await views.check(s, d, draft))[0] if p is not None else []
     return JSONResponse({**out, "problems": problems}, headers=_JSON)
 
 

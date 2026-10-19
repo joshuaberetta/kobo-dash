@@ -14,6 +14,8 @@ from kobo_dash import form as forms
 from kobo_dash import house
 
 Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
+# A dashboard source's alias (dashboards.ALIAS), or a dataset's id.
+Alias = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
 Xpath = Annotated[str, Field(min_length=1, max_length=300)]
 Text = str | dict[str, str]  # plain, or by language name
 MAX_WIDGETS = 200
@@ -72,12 +74,15 @@ class Condition(Strict):
 
 
 class FilterDef(Strict):
-    """A filter viewers set; it applies to every widget."""
+    """A filter viewers set. It applies to every widget on its dataset (default the
+    spec's), and on the datasets in `also`, by the field named there."""
 
     id: Id
     field: Xpath
     kind: Literal["select", "date_range", "number_range"]
     label: Text | None = None
+    dataset: Alias | None = None
+    also: Annotated[dict[Alias, Xpath], Field(max_length=10)] = {}
 
 
 class Measure(Strict):
@@ -118,6 +123,8 @@ class Measure(Strict):
 
 class Base(Strict):
     id: Id
+    # The dataset it is computed from (plans/datasets-plan.md); default the spec's.
+    dataset: Alias | None = None
     title: Text | None = None
     note: Text | None = None
     # Hide groups smaller than this (plan: optional, off by default).
@@ -472,6 +479,158 @@ Calculated = Annotated[
 ]
 
 
+# -- datasets -----------------------------------------------------------------------
+# Typed pipelines that build what widgets read from the dashboard's sources
+# (plans/datasets-plan.md, datasets.py). Without any, there is one: `main`, the first
+# source's rows as they are, with the top-level calculated fields.
+
+MAIN = "main"
+Value = Annotated[str, Field(min_length=1, max_length=300)]
+
+
+class Rename(Strict):
+    op: Literal["rename"]
+    fields: Annotated[dict[Xpath, Xpath], Field(min_length=1, max_length=100)]
+
+
+class KeepDrop(Strict):
+    """keep: only these fields (and the metadata, names starting with _); drop: not these."""
+
+    op: Literal["keep", "drop"]
+    fields: Annotated[list[Xpath], Field(min_length=1, max_length=300)]
+
+
+class Recode(Strict):
+    """Rewrites answers (each choice of a select_multiple). `other`: what unmapped
+    answers become: kept as they are, no answer ("missing"), or this value."""
+
+    op: Literal["recode"]
+    field: Xpath
+    map: Annotated[dict[Value, Value], Field(min_length=1, max_length=500)]
+    labels: dict[Value, Text] = {}
+    other: Value = "keep"
+
+
+class SetChoices(Strict):
+    """The choice list's order (these first, then the rest) and labels."""
+
+    op: Literal["choices"]
+    field: Xpath
+    order: Annotated[list[Value], Field(max_length=500)] = []
+    labels: dict[Value, Text] = {}
+
+
+DATE_FORMATS = ("yyyy-mm-dd", "dd/mm/yyyy", "mm/dd/yyyy", "dd-mm-yyyy", "dd.mm.yyyy")
+
+
+class Cast(Strict):
+    """A new kind. Answers that don't fit become no answer, and are counted in the
+    report. select_one takes its choices from the values that occur."""
+
+    op: Literal["cast"]
+    field: Xpath
+    to: Literal["number", "date", "text", "select_one"]
+    # For dates written another way than ISO (which is always accepted too).
+    format: _one_of(DATE_FORMATS) | None = None  # type: ignore[valid-type]
+
+
+class SetValue(Strict):
+    """The same value on every row, e.g. a site name for a whole project."""
+
+    op: Literal["set"]
+    field: Xpath
+    value: str | float | int
+    label: Text | None = None
+
+
+class Coalesce(Strict):
+    """The first answered of `from`, e.g. an id question renamed between rounds."""
+
+    op: Literal["coalesce"]
+    field: Xpath
+    from_: Annotated[list[Xpath], Field(alias="from", min_length=1, max_length=20)]
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class Normalize(Strict):
+    """Cleans text answers, ids above all, so `hh-0012 ` matches `HH0012`."""
+
+    op: Literal["normalize"]
+    fields: Annotated[list[Xpath], Field(min_length=1, max_length=50)]
+    trim: bool = True
+    case: Literal["upper", "lower"] | None = None
+    collapse_spaces: bool = False
+    # Characters to take out, e.g. " -".
+    remove: Annotated[str, Field(max_length=20)] = ""
+    strip_leading_zeros: bool = False
+
+
+class KeepWhere(Strict):
+    """Keeps the rows where every condition holds, e.g. leaving out test submissions."""
+
+    op: Literal["where"]
+    conditions: Annotated[list[Condition], Field(min_length=1, max_length=20)]
+
+
+class Dedupe(Strict):
+    """One row per key. latest and earliest go by `order`; first and last by the
+    rows' order (each input's, by _id)."""
+
+    op: Literal["dedupe"]
+    by: Annotated[list[Xpath], Field(min_length=1, max_length=5)]
+    keep: Literal["first", "last", "latest", "earliest"] = "latest"
+    order: Xpath = "_submission_time"
+
+
+Step = Annotated[
+    Rename
+    | KeepDrop
+    | Recode
+    | SetChoices
+    | Cast
+    | SetValue
+    | Coalesce
+    | Normalize
+    | KeepWhere
+    | Dedupe,
+    Field(discriminator="op"),
+]
+Steps = Annotated[list[Step], Field(max_length=50)]
+
+
+class Input(Strict):
+    """A source, with steps of its own before inputs are appended. `round` labels its
+    rows in `_round` (whose value is the alias) when there are several inputs."""
+
+    source: Alias
+    round: Text | None = None
+    steps: Steps = []
+
+
+class DatasetDef(Strict):
+    id: Alias
+    label: Text | None = None
+    from_: Annotated[list[Input], Field(alias="from", min_length=1, max_length=10)]
+    steps: Steps = []
+    calculated: Annotated[list[Calculated], Field(max_length=50)] = []
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    def dump(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+    @model_validator(mode="after")
+    def _unique(self) -> "DatasetDef":
+        sources = [i.source for i in self.from_]
+        if len(set(sources)) != len(sources):
+            raise ValueError(f"dataset {self.id!r} reads a source twice")
+        calculated = [c.id for c in self.calculated]
+        if len(set(calculated)) != len(calculated):
+            raise ValueError(f"dataset {self.id!r}: calculated field ids must be unique")
+        return self
+
+
 class Row(Strict):
     widgets: Annotated[list[Widget], Field(min_length=1, max_length=6)]
 
@@ -491,6 +650,9 @@ class Spec(Strict):
     # Viewers click a bar, slice, tile or area to filter every other widget by it.
     cross_filter: bool = True
     calculated: Annotated[list[Calculated], Field(max_length=50)] = []
+    # Widgets without a `dataset` use this one.
+    dataset: Alias = MAIN
+    datasets: Annotated[list[DatasetDef], Field(max_length=10)] = []
     filters: list[FilterDef] = []
     base: list[Condition] = []
     pages: Annotated[list[Page], Field(min_length=1, max_length=20)]
@@ -515,6 +677,23 @@ class Spec(Strict):
         calculated = [c.id for c in self.calculated]
         if len(set(calculated)) != len(calculated):
             raise ValueError("calculated field ids must be unique")
+        ids = [x.id for x in self.datasets]
+        if len(set(ids)) != len(ids):
+            raise ValueError("dataset ids must be unique")
+        if MAIN in ids and self.calculated:
+            raise ValueError(
+                "with a dataset named main, put its calculated fields in it, not at the top"
+            )
+        known = {MAIN, *ids}
+        named = [("dataset", self.dataset)]
+        named += [
+            (f"widget {w.id}", w.dataset) for w in self.widgets() if getattr(w, "dataset", None)
+        ]
+        for f in self.filters:
+            named += [(f"filter {f.id}", x) for x in (f.dataset, *f.also) if x]
+        for where, x in named:
+            if x not in known:
+                raise ValueError(f"{where}: there is no dataset {x!r}")
         for w in self.widgets():
             if w.type == "custom":
                 missing = [u for u in w.uses if u not in seen or u == w.id]
@@ -527,6 +706,28 @@ class Spec(Strict):
 
     def widget(self, widget_id: str) -> Any:
         return next((w for w in self.widgets() if w.id == widget_id), None)
+
+    def dataset_of(self, w: Any) -> str:
+        return getattr(w, "dataset", None) or self.dataset
+
+    def definition(self, dataset: str) -> "DatasetDef | None":
+        """An explicit dataset; None for the implicit main."""
+        return next((x for x in self.datasets if x.id == dataset), None)
+
+    def filter_field(self, f: FilterDef, dataset: str) -> str | None:
+        """The field a filter tests on a dataset's rows; None if it doesn't reach it."""
+        return f.field if dataset == (f.dataset or self.dataset) else f.also.get(dataset)
+
+    def cross_datasets(self, field: str) -> set[str]:
+        """The datasets a cross-filter pick on `field` applies to: those charting it."""
+        return {
+            self.dataset_of(w)
+            for w in self.widgets()
+            if w.type in ("bar", "donut", "tiles", "choropleth") and w.field == field
+        }
+
+    def every_calculated(self) -> list[Any]:
+        return [*self.calculated, *(c for x in self.datasets for c in x.calculated)]
 
     def dump(self) -> dict[str, Any]:
         return self.model_dump(mode="json", by_alias=True, exclude_none=True)
@@ -564,22 +765,44 @@ _FILTER_KINDS = {
 }
 
 
-def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None = None) -> list[str]:
+def check(
+    spec: Spec,
+    form: forms.Form | None,
+    boundaries: dict[str, set[str]] | None = None,
+    datasets: dict[str, forms.Form] | None = None,
+) -> list[str]:
     """Problems with fields: missing from the form, inside a repeat (not supported yet),
     or the wrong type for where they are used; and boundary layers that don't exist
-    (`boundaries`: key -> its property names, when known). Empty means it fits."""
-    # Calculated fields first: they become questions of the form for the rest. (A
-    # late import: calc.py computes with the engine, which uses this module.)
-    from kobo_dash import calc
+    (`boundaries`: key -> its property names, when known). Empty means it fits.
 
-    problems, form = calc.check(spec, form, boundaries)
+    `datasets`: each dataset's form, calculated fields included (datasets.check, which
+    also reports the datasets' own problems); a dataset missing from it isn't known
+    yet, and what reads it isn't checked. Without it, `form` is the deployed form and
+    the only dataset is main, with the spec's top-level calculated fields."""
+    problems: list[str] = []
+    if datasets is None:
+        # Calculated fields first: they become questions of the form for the rest. (A
+        # late import: calc.py computes with the engine, which uses this module.)
+        from kobo_dash import calc
+
+        assert form is not None
+        problems, main = calc.check(spec, form, boundaries)
+        datasets = {MAIN: main}
+    current: dict[str, Any] = {}
+
+    def on(dataset: str) -> forms.Form | None:
+        current["name"], current["form"] = dataset, datasets.get(dataset)
+        return current["form"]
 
     def field(where: str, xpath: str, kinds: set[str] | None = None) -> None:
-        q = form.get(xpath)
+        f = current["form"]
+        q = f.get(xpath)
         if q is None and xpath.startswith(CALC_PREFIX):
             problems.append(f"{where}: there is no calculated field {xpath!r}.")
-        elif q is None:
+        elif q is None and current["name"] == MAIN and spec.definition(MAIN) is None:
             problems.append(f"{where}: {xpath!r} isn't in the deployed form.")
+        elif q is None:
+            problems.append(f"{where}: {xpath!r} isn't in dataset {current['name']!r}.")
         elif q.repeat:
             problems.append(f"{where}: {xpath!r} is inside a repeat, which isn't supported yet.")
         elif kinds is not None and q.kind not in kinds:
@@ -591,12 +814,18 @@ def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None =
         if m.denominator:
             field(f"{where} (denominator)", m.denominator, {forms.NUMBER})
 
-    for c in spec.base:
-        field("base", c.field)
+    if on(spec.dataset):
+        for c in spec.base:
+            field("base", c.field)
     for f in spec.filters:
-        field(f"filter {f.id}", f.field, _FILTER_KINDS[f.kind])
+        for dataset, xpath in ((f.dataset or spec.dataset, f.field), *f.also.items()):
+            if on(dataset):
+                field(f"filter {f.id}", xpath, _FILTER_KINDS[f.kind])
     for w in spec.widgets():
         where = f"widget {w.id}"
+        form = on(spec.dataset_of(w))
+        if form is None:
+            continue
         for c in getattr(w, "where", []):
             field(where, c.field)
         if w.type in _FIELD_KINDS:
