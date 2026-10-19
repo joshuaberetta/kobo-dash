@@ -9,7 +9,7 @@ import asyncio
 import pytest
 from playwright.async_api import async_playwright, expect
 
-from kobo_dash import db, poller, views
+from kobo_dash import access, db, poller, views
 from kobo_dash.models import Dashboard
 from tests import helpers
 from tests.browser.test_viewer_browser import SHOTS, server  # noqa: F401
@@ -76,8 +76,6 @@ async def test_tooltips(server, kobo):  # noqa: F811
         d = await s.get(Dashboard, d.id)
         _, problems = await views.save_spec(s, d, SPEC, "mcp")
         assert problems == []
-        from kobo_dash import access
-
         await access.set_access(s, d, "public")
 
     async with async_playwright() as pw:
