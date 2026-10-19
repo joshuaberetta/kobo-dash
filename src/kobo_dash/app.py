@@ -67,6 +67,7 @@ def build_app() -> Starlette:
         Route("/api/dashboards/{slug}/spec", api.get_spec, methods=["GET"]),
         Route("/api/dashboards/{slug}/spec", api.put_spec, methods=["PUT"]),
         Route("/api/dashboards/{slug}/widgets", api.get_widgets, methods=["GET"]),
+        Route("/api/dashboards/{slug}/narrative-context", api.narrative_context, methods=["GET"]),
         Route("/api/dashboards/{slug}/widgets/{widget}/rows", api.get_table_rows, methods=["GET"]),
         Route("/admin/kobo-access", admin.kobo_access, methods=["POST"]),
         Route("/admin/evidence", admin.evidence_page, methods=["GET"]),

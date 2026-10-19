@@ -1,0 +1,410 @@
+"""Narratives (secondary-evidence-plan.md, "Narrative widgets"): prose the owner's agent
+writes, whose numbers are placeholders filled from the live data and whose secondary
+claims cite findings in the owner's evidence library.
+
+    {{w4.pct:none}} of households report no safe water ({{w4.n}} responses). OCHA counts
+    4.1 million people in need of WASH assistance [[hno_wash_pin]].
+
+Placeholders are typed paths into a widget's payload, computed over the dashboard's
+`base` only, never a viewer's filters: the text describes all the data.
+
+    <widget>.n                         any widget whose payload counts its data
+    <widget>.value                     kpi
+    <widget>.pct:<choice>, .count:<choice>          bar, donut, tiles
+    <widget>.top1.label|pct|count  (to top3)        bar, donut, tiles: most common first
+    <widget>.group:<g>.n|pct:<choice>|count:<choice>  bar with `by`
+    <widget>.area:<code>.count|pct                  choropleth
+    v.<id>, v.<id>.n                   the narrative's own typed `values`
+
+The checks:
+- `check` (with the form): placeholder paths, and the same placeholders and citations in
+  every language of a body;
+- `check_evidence` (with the owner's library): every citation is a citable finding, and
+  every number written in the text is a figure of a finding cited in that sentence. Our
+  own numbers must come from placeholders; years are allowed.
+"""
+
+import re
+from collections import Counter
+from typing import Any
+
+from kobo_dash import engine, evidence
+from kobo_dash import form as forms
+from kobo_dash import spec as specs
+
+TOKEN = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
+CITE = re.compile(r"\[\[\s*([^\[\]]*?)\s*\]\]")
+CITE_KEY = re.compile(r"^[a-z0-9][a-z0-9_]{0,59}$")
+VALUES = "v"
+BAR_LIKE = ("bar", "donut", "tiles")
+TOP = 3
+_W = r"[A-Za-z0-9_-]{1,40}"
+_NAME = r"[^\s{}.]+"
+_PATH = re.compile(
+    rf"^(?P<w>{_W})\.(?:"
+    r"(?P<n>n)|(?P<value>value)"
+    rf"|(?P<cat_op>pct|count):(?P<cat>[^\s{{}}]+)"
+    r"|top(?P<top>[1-9])\.(?P<top_part>label|pct|count)"
+    rf"|group:(?P<group>{_NAME})\.(?:(?P<group_n>n)|(?P<group_op>pct|count):(?P<group_cat>[^\s{{}}]+))"
+    rf"|area:(?P<area>{_NAME})\.(?P<area_op>count|pct)"
+    r")$"
+)
+_VALUE_PATH = re.compile(rf"^{VALUES}\.(?P<id>{_W})(?:\.(?P<n>n))?$")
+
+
+def bodies(body: specs.Text) -> list[tuple[str | None, str]]:
+    """(language, text) for each language of a body; None for a plain string."""
+    return list(body.items()) if isinstance(body, dict) else [(None, body)]
+
+
+def tokens(text: str) -> list[str]:
+    return [m.strip() for m in TOKEN.findall(text)]
+
+
+def citations(text: str) -> list[str]:
+    return [m.strip() for m in CITE.findall(text)]
+
+
+def narratives(spec: specs.Spec) -> list[specs.Narrative]:
+    return [w for w in spec.widgets() if w.type == "narrative"]
+
+
+# -- what a widget offers -------------------------------------------------------------
+
+
+def _entry(value: Any, kind: str, n: Any, widget: str, **more: Any) -> dict[str, Any]:
+    out = {"value": value, "kind": kind, "n": n, "widget": widget, **more}
+    if value is None:
+        out["missing"] = True
+    return out
+
+
+def _kpi_kind(m: specs.Measure, form: forms.Form) -> str:
+    if m.op in ("pct_of_respondents", "pct_of_answers") or (m.op == "ratio" and m.percent):
+        return "pct"
+    if m.op == "mode":
+        return "label"
+    if m.op in ("count", "distinct"):
+        return "count"
+    q = form.get(m.field) if m.field else None
+    if q is not None and q.kind == forms.DATE and m.op in ("min", "max"):
+        return "date"
+    return "number"
+
+
+def available(w: Any, payload: dict[str, Any], form: forms.Form) -> dict[str, dict[str, Any]]:
+    """Every placeholder path `w` offers, with its value now. `payload` is the widget's
+    whole payload (bars computed with no `top`)."""
+    out: dict[str, dict[str, Any]] = {}
+    wid = w.id
+    n = payload.get("n")
+    if isinstance(n, int):
+        out[f"{wid}.n"] = _entry(n, "count", n, wid)
+    if w.type == "kpi":
+        value = None if payload.get("suppressed") else payload.get("value")
+        out[f"{wid}.value"] = _entry(value, _kpi_kind(w.measure, form), n, wid)
+    if w.type in BAR_LIKE:
+        cats = [c for c in payload.get("categories", []) if not c.get("missing")]
+        for c in cats:
+            for op in ("pct", "count"):
+                out[f"{wid}.{op}:{c['name']}"] = _entry(
+                    c.get(op), "pct" if op == "pct" else "count", n, wid, label=c["label"]
+                )
+        ranked = sorted(
+            (c for c in cats if c.get("count")), key=lambda c: -(c.get("count") or 0)
+        )  # sorted() is stable: ties keep the payload's (form) order
+        for i, c in enumerate(ranked[:TOP], start=1):
+            out[f"{wid}.top{i}.label"] = _entry(c["label"], "label", n, wid)
+            out[f"{wid}.top{i}.pct"] = _entry(c.get("pct"), "pct", n, wid, label=c["label"])
+            out[f"{wid}.top{i}.count"] = _entry(c.get("count"), "count", n, wid, label=c["label"])
+        for gi, s in enumerate(payload.get("series") or []):
+            g = s["name"]
+            out[f"{wid}.group:{g}.n"] = _entry(
+                s.get("n"), "count", s.get("n"), wid, label=s["label"]
+            )
+            for c in payload.get("categories", []):
+                seg = (c.get("segments") or [{}] * (gi + 1))[gi]
+                for op in ("pct", "count"):
+                    out[f"{wid}.group:{g}.{op}:{c['name']}"] = _entry(
+                        seg.get(op),
+                        "pct" if op == "pct" else "count",
+                        s.get("n"),
+                        wid,
+                        label=f"{c['label']} ({s['label']})",
+                    )
+    if w.type == "choropleth":
+        for a in payload.get("areas", []):
+            for op in ("count", "pct"):
+                out[f"{wid}.area:{a['code']}.{op}"] = _entry(
+                    a.get(op), "pct" if op == "pct" else "count", n, wid, label=a["label"]
+                )
+    return out
+
+
+def _whole(w: Any) -> Any:
+    """A bar-like widget with every category, so a placeholder can name any answer."""
+    if w.type in BAR_LIKE and w.options.top is not None:
+        return w.model_copy(update={"options": w.options.model_copy(update={"top": None})})
+    return w
+
+
+def widget_values(
+    w: Any, rows: list[engine.Row], spec: specs.Spec, form: forms.Form, language: str | None
+) -> dict[str, dict[str, Any]]:
+    """`available` for a widget, computed over `base` alone."""
+    payload = engine.compute(_whole(w), rows, spec, form, None, language, None)
+    return available(w, payload, form)
+
+
+def own_values(
+    n: specs.Narrative, rows: list[engine.Row], spec: specs.Spec, form: forms.Form
+) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    min_n = n.min_n or spec.min_n
+    for v in n.values:
+        chosen = engine.select_rows(rows, spec, form, None, v.where)
+        got = engine.measure(v.measure, chosen, form)
+        value = got["value"]
+        hidden = v.measure.field is not None and bool(min_n) and got["n"] < (min_n or 0)
+        kind = _kpi_kind(v.measure, form)
+        out[f"{VALUES}.{v.id}"] = _entry(
+            None if hidden else value,
+            kind,
+            got["n"],
+            n.id,
+            **({"suppressed": True} if hidden else {}),
+        )
+        out[f"{VALUES}.{v.id}.n"] = _entry(got["n"], "count", got["n"], n.id)
+    return out
+
+
+def resolve(
+    n: specs.Narrative,
+    rows: list[engine.Row],
+    spec: specs.Spec,
+    form: forms.Form,
+    language: str | None,
+) -> dict[str, dict[str, Any]]:
+    """The value of every placeholder in a narrative's body (any language), keyed by
+    path. An unknown path, or one whose answer isn't in the data, has value None."""
+    wanted = {t for _, text in bodies(n.body) for t in tokens(text)}
+    out: dict[str, dict[str, Any]] = {}
+    if any(t.startswith(f"{VALUES}.") for t in wanted):
+        out.update(own_values(n, rows, spec, form))
+    for wid in sorted({t.split(".", 1)[0] for t in wanted} - {VALUES}):
+        w = spec.widget(wid)
+        if w is not None and w.type not in ("narrative", "text", "custom"):
+            out.update(widget_values(w, rows, spec, form, language))
+    return {t: out.get(t) or {"value": None, "kind": "number", "missing": True} for t in wanted}
+
+
+def payload(
+    n: specs.Narrative,
+    rows: list[engine.Row],
+    spec: specs.Spec,
+    form: forms.Form,
+    language: str | None,
+) -> dict[str, Any]:
+    """A narrative's payload: its body in `language`, the value of each placeholder, and
+    the keys it cites in order of first use (views.page adds what they are)."""
+    body = engine.text_for(n.body, language) or ""
+    return {
+        "id": n.id,
+        "type": "narrative",
+        "title": engine.text_for(n.title, language),
+        "kind": n.kind,
+        "body": body,
+        "values": resolve(n, rows, spec, form, language),
+        "cites": list(dict.fromkeys(citations(body))),
+        "describes": "all",
+    }
+
+
+# -- checks against the spec and form -----------------------------------------------------
+
+
+def _choices(form: forms.Form, xpath: str | None) -> dict[str, str] | None:
+    q = form.get(xpath) if xpath else None
+    return dict(q.choices) if q is not None and q.choices else None
+
+
+def path_problem(path: str, n: specs.Narrative, spec: specs.Spec, form: forms.Form) -> str | None:
+    """Why a placeholder path can't work, or None."""
+    tok = "{{" + path + "}}"
+    if path.startswith(f"{VALUES}."):
+        m = _VALUE_PATH.match(path)
+        if m is None:
+            return f"{tok} isn't a value placeholder; write " + "{{v.<id>}} or {{v.<id>.n}}."
+        if m["id"] not in {v.id for v in n.values}:
+            return f"{tok}: this narrative has no value {m['id']!r} in `values`."
+        return None
+    m = _PATH.match(path)
+    if m is None:
+        return (
+            f"{tok} isn't a placeholder. Use <widget>.n, .value, .pct:<choice>, "
+            ".count:<choice>, .top1.label|pct|count, .group:<g>.pct:<choice> or "
+            ".area:<code>.count|pct (see get_narrative_context)."
+        )
+    w = spec.widget(m["w"])
+    if w is None:
+        return f"{tok}: there is no widget {m['w']!r}."
+    if w.type in ("narrative", "text", "custom"):
+        return f"{tok}: a {w.type} widget has no numbers."
+    if m["value"] and w.type != "kpi":
+        return f"{tok}: only a kpi has a .value."
+    if (m["cat_op"] or m["top"]) and w.type not in BAR_LIKE:
+        return f"{tok}: only a bar, donut or tiles has answers to name."
+    if m["top"] and not 1 <= int(m["top"]) <= TOP:
+        return f"{tok}: top1 to top{TOP} only."
+    if m["cat_op"]:
+        known = _choices(form, w.field)
+        if known is not None and m["cat"] not in known:
+            return f"{tok}: {m['cat']!r} isn't a choice of {w.field!r}."
+    if m["group"]:
+        if w.type != "bar" or not w.by:
+            return f"{tok}: only a bar with `by` has groups."
+        groups = _choices(form, w.by)
+        if groups is not None and m["group"] not in groups:
+            return f"{tok}: {m['group']!r} isn't a choice of {w.by!r}."
+        known = _choices(form, w.field)
+        if m["group_cat"] and known is not None and m["group_cat"] not in known:
+            return f"{tok}: {m['group_cat']!r} isn't a choice of {w.field!r}."
+    if m["area"] and w.type != "choropleth":
+        return f"{tok}: only a choropleth has areas."
+    return None
+
+
+def check(spec: specs.Spec, form: forms.Form) -> list[str]:
+    """Placeholders against the spec and form, and tokens across languages."""
+    problems: list[str] = []
+    for n in narratives(spec):
+        where = f"widget {n.id}"
+        seen: set[str] = set()
+        for _, text in bodies(n.body):
+            for path in tokens(text):
+                if path in seen:
+                    continue
+                seen.add(path)
+                if (why := path_problem(path, n, spec, form)) is not None:
+                    problems.append(f"{where}: {why}")
+            for key in citations(text):
+                if not CITE_KEY.match(key):
+                    problems.append(
+                        f"{where}: [[{key}]] isn't a finding key (lowercase snake case)."
+                    )
+        langs = bodies(n.body)
+        if len(langs) > 1:
+            first_lang, first = langs[0]
+            want = Counter(tokens(first)) + Counter(f"[[{c}]]" for c in citations(first))
+            for lang, text in langs[1:]:
+                got = Counter(tokens(text)) + Counter(f"[[{c}]]" for c in citations(text))
+                if got != want:
+                    extra = sorted((got - want).elements())
+                    lacking = sorted((want - got).elements())
+                    detail = "; ".join(
+                        x
+                        for x in (
+                            f"it lacks {', '.join(lacking)}" if lacking else "",
+                            f"it adds {', '.join(extra)}" if extra else "",
+                        )
+                        if x
+                    )
+                    problems.append(
+                        f"{where} ({lang}): every language needs the same placeholders and "
+                        f"citations as {first_lang}; {detail}."
+                    )
+    return problems
+
+
+# -- checks against the evidence library ----------------------------------------------
+
+_MD_LINK = re.compile(r"\[([^\]]*)\]\((?:https?://[^\s)]*)\)")
+_LIST_MARK = re.compile(r"^\s*(?:\d+[.)]|[-*#]+)\s+", re.MULTILINE)
+_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
+_LEADING_CITES = re.compile(r"^(?:\s*\[\[[^\[\]]*\]\])+")
+
+
+def sentences(text: str) -> list[str]:
+    """A body's sentences. A citation that opens a sentence (after the full stop:
+    "... nationally. [[hno_pin]]") belongs to the sentence before it."""
+    text = _LIST_MARK.sub("", _MD_LINK.sub(r"\1", text))
+    out: list[str] = []
+    for part in _SPLIT.split(text):
+        lead = _LEADING_CITES.match(part)
+        if lead and out:
+            out[-1] = f"{out[-1]} {lead.group(0)}"
+            part = part[lead.end() :]
+        if part.strip():
+            out.append(part.strip())
+    return out
+
+
+def check_evidence(spec: specs.Spec, library: dict[str, dict[str, Any]]) -> list[str]:
+    """Citations against the owner's library (`library`: finding key -> its dict from
+    evidence.finding_dict), and every written number against the findings cited in
+    its sentence."""
+    problems: list[str] = []
+    for n in narratives(spec):
+        for lang, text in bodies(n.body):
+            where = f"widget {n.id}" + (f" ({lang})" if lang else "")
+            for key in dict.fromkeys(citations(text)):
+                f = library.get(key)
+                if f is None and CITE_KEY.match(key):
+                    problems.append(
+                        f"{where}: [[{key}]] isn't in the evidence library; save it with "
+                        "save_evidence first."
+                    )
+                elif f is not None and not f["citable"]:
+                    problems.append(f"{where}: [[{key}]] is archived, so it can't be cited.")
+            for sentence in sentences(text):
+                cited = [library[k] for k in citations(sentence) if k in library]
+                backed: list[evidence.Figure] = []
+                for f in cited:
+                    for _, claim in evidence.claims(f["claim"]):
+                        backed += evidence.figures(claim)
+                    backed += evidence.figures(f["quote"])
+                    if f["value"] is not None:
+                        backed.append(
+                            evidence.Figure(text="", values=frozenset([f["value"]]), year=False)
+                        )
+                plain = CITE.sub(" ", TOKEN.sub(" ", sentence))
+                for fig in evidence.figures(plain):
+                    if fig.year or any(evidence._in(v, backed) for v in fig.values):
+                        continue
+                    problems.append(
+                        f"{where}: {fig.text!r} isn't from a placeholder or a finding cited in "
+                        "its sentence. Write the survey's numbers as {{…}} placeholders, and "
+                        "cite a source's figures with [[finding]] in the same sentence."
+                    )
+    return problems
+
+
+def cited_keys_of(n: specs.Narrative) -> set[str]:
+    return {k for _, text in bodies(n.body) for k in citations(text)}
+
+
+def cited_keys(spec: specs.Spec) -> set[str]:
+    return {k for n in narratives(spec) for k in cited_keys_of(n)}
+
+
+def citation(
+    key: str, f: dict[str, Any] | None, numbers: dict[str, int], language: str | None
+) -> dict[str, Any]:
+    """What a citation shows: its number on the page, the claim in `language`, the quote
+    and locator, and the source. A key not in the library (or archived) is marked, so
+    the owner sees it; check_evidence reports it too."""
+    number = numbers.setdefault(key, len(numbers) + 1)
+    if f is None:
+        return {"key": key, "n": number, "missing": True}
+    src = f["source_record"]
+    return {
+        "key": key,
+        "n": number,
+        "claim": engine.text_for(f["claim"], language),
+        "quote": f["quote"],
+        "locator": f["locator"],
+        "citable": f["citable"],
+        "source": {
+            k: src[k] for k in ("key", "kind", "title", "org", "published", "url", "accessed")
+        },
+    }

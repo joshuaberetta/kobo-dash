@@ -456,6 +456,26 @@ async def library(
     return {"sources": [source_dict(s) for s in all_sources], "findings": findings}
 
 
+async def index(
+    db: AsyncSession, owner_id: int, keys: set[str] | None = None
+) -> dict[str, dict[str, Any]]:
+    """Findings by key, archived ones too (narrative.py says those can't be cited), each
+    with its source's record under "source_record". `keys` narrows it."""
+    if keys is not None and not keys:
+        return {}
+    q = (
+        select(EvidenceFinding, EvidenceSource)
+        .join(EvidenceSource, EvidenceFinding.source_id == EvidenceSource.id)
+        .where(EvidenceFinding.owner_id == owner_id)
+    )
+    if keys is not None:
+        q = q.where(EvidenceFinding.key.in_(sorted(keys)))
+    return {
+        f.key: {**finding_dict(f, s), "source_record": source_dict(s)}
+        for f, s in (await db.execute(q)).all()
+    }
+
+
 async def set_archived(
     db: AsyncSession, owner_id: int, sources: Any, findings: Any, archived: bool
 ) -> dict[str, Any]:

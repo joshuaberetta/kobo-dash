@@ -237,13 +237,14 @@ async def preview(request: Request) -> Response:
             language if isinstance(language, str) else None,
             draft=draft,
             cross=body.get("cross"),
+            owner_view=True,
         )
         problems: list[str] = []
         if p is not None:
             content = await views.form_content(s, p)
             if content is not None:
                 f = forms.build(content, draft.language)
-                problems = specs.check(draft, f, await boundaries.keys(s, d))
+                problems = await views.spec_problems(s, d, draft, f)
     return JSONResponse({**out, "problems": problems}, headers=_JSON)
 
 

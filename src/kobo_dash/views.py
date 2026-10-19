@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kobo_dash import boundaries, calc, engine, geo, house
+from kobo_dash import boundaries, calc, engine, evidence, geo, house, narrative
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
 from kobo_dash.models import (
@@ -111,6 +111,18 @@ async def current_spec(s: AsyncSession, d: Dashboard) -> tuple[specs.Spec, SpecR
     return specs.parse(rev.spec), rev
 
 
+async def spec_problems(
+    s: AsyncSession, d: Dashboard, spec: specs.Spec, f: forms.Form
+) -> list[str]:
+    """A spec's problems against the form, its map layers and, for narratives, the
+    owner's evidence library."""
+    found = specs.check(spec, f, await boundaries.keys(s, d))
+    keys = narrative.cited_keys(spec)
+    if narrative.narratives(spec):
+        found += narrative.check_evidence(spec, await evidence.index(s, d.owner_id, keys))
+    return found
+
+
 async def save_spec(
     s: AsyncSession, d: Dashboard, raw: Any, author: str, note: str | None = None
 ) -> tuple[SpecRevision, list[str]]:
@@ -123,9 +135,7 @@ async def save_spec(
     if project is not None:
         content = await form_content(s, project)
         if content is not None:
-            problems = specs.check(
-                spec, forms.build(content, spec.language), await boundaries.keys(s, d)
-            )
+            problems = await spec_problems(s, d, spec, forms.build(content, spec.language))
     rev = SpecRevision(dashboard_id=d.id, spec=spec.dump(), author=author, note=note)
     s.add(rev)
     await s.flush()
@@ -195,12 +205,16 @@ async def page(
     language: str | None = None,
     draft: specs.Spec | None = None,
     cross: Any = None,
+    owner_view: bool = False,
 ) -> dict[str, Any]:
     """Every widget on one page (the first if page_id is None), with what the page needs
     around them: the page list, filters with their choices, and the data's age.
 
     `draft` is an unsaved spec (the layout editor's preview): computed the same way,
-    cached by its content rather than a revision, and with no frames for custom HTML."""
+    cached by its content rather than a revision, and with no frames for custom HTML.
+
+    Narratives are drafts until published (secondary-evidence-plan.md step 3): only the
+    owner's views (`owner_view`: the owner API and the editor) include them."""
     if draft is None:
         spec, rev = await current_spec(s, d)
         rev_id: int | None = rev.id
@@ -222,6 +236,9 @@ async def page(
     selected = [c.model_dump(mode="json") for c in picked]
 
     def one(w: Any) -> dict[str, Any]:
+        if w.type == "narrative":  # the same for every filter
+            key = _key(project.data_version, _version(spec, rev_id, w), language)
+            return _payloads.get_or(key, lambda: engine.compute(w, data, spec, f, None, language))
         key = _key(
             project.data_version, _version(spec, rev_id, w), filters or {}, language, selected
         )
@@ -230,10 +247,31 @@ async def page(
         )
 
     widgets = []
-    for row in chosen.rows:
+    shown = [[w for w in row.widgets if owner_view or w.type != "narrative"] for row in chosen.rows]
+    on_page = [w for ws in shown for w in ws if w.type == "narrative"]
+    library = (
+        await evidence.index(
+            s, d.owner_id, {k for w in on_page for k in narrative.cited_keys_of(w)}
+        )
+        if on_page
+        else {}
+    )
+    numbers: dict[str, int] = {}  # citation numbers, in order of first use on the page
+    for row_widgets in shown:
+        if not row_widgets:
+            continue
         out_row = []
-        for w in row.widgets:
+        for w in row_widgets:
             payload = one(w)
+            if w.type == "narrative":
+                payload = {
+                    **payload,
+                    "draft": True,
+                    "citations": [
+                        narrative.citation(k, library.get(k), numbers, language)
+                        for k in payload["cites"]
+                    ],
+                }
             if w.type == "custom":
                 # The frame's URL changes with the spec revision, so a new HTML reloads it;
                 # its data is the payloads it uses (tables: their first page).
@@ -320,4 +358,108 @@ async def table_page(
     )
     return _payloads.get_or(
         key, lambda: engine.compute(w, data, spec, f, filters, language, picked, **args)
+    )
+
+
+MAX_PATHS = 60
+CONTEXT_HELP = (
+    "Placeholders: {{<widget>.n}}, {{<kpi>.value}}, {{<bar>.pct:<choice>}}, "
+    "{{<bar>.count:<choice>}}, {{<bar>.top1.label|pct|count}} (to top3), "
+    "{{<bar with by>.group:<g>.n|pct:<choice>|count:<choice>}}, "
+    "{{<choropleth>.area:<code>.count|pct}}, and {{v.<id>}} for a narrative's own `values` "
+    "(a measure with conditions, for a number no widget shows). Cite findings as [[key]] in "
+    "the sentence that uses their figures. Every other number written in the text is a "
+    "problem (years excepted). Values are over all the data, never the viewer's filters."
+)
+
+
+async def narrative_context(
+    s: AsyncSession,
+    d: Dashboard,
+    page_id: str | None = None,
+    theme: str | None = None,
+    language: str | None = None,
+) -> dict[str, Any]:
+    """What the owner's agent needs to write a narrative: each widget's placeholders
+    with their values now, the narratives with their problems, and the library."""
+    spec, rev = await current_spec(s, d)
+    project = await s.get(Project, d.project_id) if d.project_id else None
+    if project is None:
+        raise NotReady("This dashboard has no project.")
+    f, data = await computed(s, d, project, spec, language or spec.language)
+    pages = [p for p in spec.pages if page_id in (None, p.id)]
+    if not pages:
+        raise NotReady(f"There is no page {page_id!r}.")
+    widgets: list[dict[str, Any]] = []
+    stories: list[dict[str, Any]] = []
+    for p in pages:
+        for w in (w for r in p.rows for w in r.widgets):
+            if w.type == "narrative":
+                stories.append(
+                    {
+                        "id": w.id,
+                        "page": p.id,
+                        "kind": w.kind,
+                        "title": w.title,
+                        "body": w.body,
+                        "values": [v.id for v in w.values],
+                        "placeholders": {
+                            k: _short(v)
+                            for k, v in narrative.resolve(w, data, spec, f, f.language).items()
+                        },
+                    }
+                )
+                continue
+            if w.type in ("text", "custom"):
+                continue
+            found = narrative.widget_values(w, data, spec, f, f.language)
+            entry: dict[str, Any] = {
+                "id": w.id,
+                "type": w.type,
+                "page": p.id,
+                "title": engine.text_for(getattr(w, "title", None), f.language),
+            }
+            for k in ("field", "by", "boundary"):
+                if getattr(w, k, None):
+                    entry[k] = getattr(w, k)
+            if w.type == "kpi":
+                entry["measure"] = w.measure.model_dump(mode="json", exclude_none=True)
+            paths = list(found.items())
+            entry["placeholders"] = {k: _short(v) for k, v in paths[:MAX_PATHS]}
+            if len(paths) > MAX_PATHS:
+                entry["more_placeholders"] = len(paths) - MAX_PATHS
+            widgets.append(entry)
+    ids = {x["id"] for x in stories}
+    found_problems = await spec_problems(s, d, spec, f)
+    lib = await evidence.library(s, d.owner_id, theme=theme)
+    return {
+        "dashboard": d.slug,
+        "spec_revision": rev.id,
+        "data_version": project.data_version,
+        "language": f.language,
+        "languages": f.languages,
+        "help": CONTEXT_HELP,
+        "widgets": widgets,
+        "narratives": stories,
+        "problems": [x for x in found_problems if any(x.startswith(f"widget {i}") for i in ids)],
+        "evidence": {
+            "sources": [
+                {k: src[k] for k in ("key", "title", "org", "published", "url")}
+                for src in lib["sources"]
+            ],
+            "findings": [
+                {
+                    k: fd[k]
+                    for k in ("key", "source", "claim", "value", "unit", "area", "period", "themes")
+                    if fd[k] not in (None, [])
+                }
+                for fd in lib["findings"]
+            ],
+        },
+    }
+
+
+def _short(entry: dict[str, Any]) -> dict[str, Any]:
+    return {k: entry[k] for k in ("value", "kind", "label", "n") if entry.get(k) is not None} | (
+        {"missing": True} if entry.get("missing") else {}
     )

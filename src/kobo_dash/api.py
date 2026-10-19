@@ -27,7 +27,6 @@ from kobo_dash import (
     views,
 )
 from kobo_dash import form as forms
-from kobo_dash import spec as specs
 from kobo_dash.config import get_settings
 from kobo_dash.models import Owner
 
@@ -111,7 +110,7 @@ async def _details(s: AsyncSession, d, project) -> dict[str, Any]:
         out["problems"], out["shown_as_written"] = [], []
         return out
     form = forms.build(content, spec.language)
-    out["problems"] = specs.check(spec, form, {b["key"]: set() for b in out["boundaries"]})
+    out["problems"] = await views.spec_problems(s, d, spec, form)
     out["shown_as_written"] = [
         {"field": e.field, "label": e.label, "where": e.where, "sensitive": e.sensitive}
         for e in settings.exposure(spec, form)
@@ -348,7 +347,9 @@ async def get_widgets(request: Request) -> JSONResponse:
         async with db.session() as s:
             _, owner = await _caller(request, s)
             d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
-            body = await views.page(s, d, q.get("page"), filters, q.get("language"))
+            body = await views.page(
+                s, d, q.get("page"), filters, q.get("language"), owner_view=True
+            )
             return _ok(body)
     except assertions.InvalidAssertion as exc:
         return _error(401, str(exc))
@@ -502,3 +503,24 @@ async def archive_evidence(request: Request) -> JSONResponse:
         return _error(401, str(exc))
     except evidence.EvidenceProblem as exc:
         return _evidence_error(exc)
+
+
+async def narrative_context(request: Request) -> JSONResponse:
+    """For the owner's agent: placeholders with their values now, the narratives and
+    their problems, and the evidence library (narrowed by `theme`)."""
+    q = request.query_params
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            return _ok(
+                await views.narrative_context(
+                    s, d, q.get("page") or None, q.get("theme") or None, q.get("language")
+                )
+            )
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+    except views.NotReady as exc:
+        return _error(409, str(exc))

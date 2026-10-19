@@ -752,6 +752,11 @@ def compute(
         return text(w, language)
     if w.type == "custom":
         return custom(w, language)
+    if w.type == "narrative":
+        # Over `base` alone: a narrative describes all the data, whatever is filtered.
+        from kobo_dash import narrative
+
+        return narrative.payload(w, rows, spec, form, language)
     own = w.field if w.type in CROSS_TYPES else None
     where = [*w.where, *(c for c in cross or [] if c.field != own)]
     payload = _compute(w, rows, spec, form, filters, language, where, **table_args)

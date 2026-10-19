@@ -351,6 +351,49 @@ class TextBlock(Strict):
     markdown: Text
 
 
+# -- narratives (secondary-evidence-plan.md, "Narrative widgets") ---------------------
+NARRATIVE_CHARS = 4000
+MAX_NARRATIVE_VALUES = 20
+
+
+class NarrativeValue(Strict):
+    """A number the text uses that no widget shows: a measure, on the submissions its
+    conditions pick (after `base`, never the viewer's filters). Used as {{v.<id>}}."""
+
+    id: Id
+    measure: Measure
+    where: list[Condition] = []
+    label: Text | None = None
+
+
+class Narrative(Strict):
+    """Prose written by the owner's agent. Our numbers are placeholders ({{w4.pct:none}},
+    {{v.<id>}}), filled from the live data; secondary claims cite findings in the
+    owner's evidence library ([[hno_wash_pin]]). narrative.py checks both. Until it is
+    published (step 3) it is a draft, shown only to the owner."""
+
+    id: Id
+    type: Literal["narrative"]
+    title: Text | None = None
+    # primary: about this survey's data; secondary: about the sources; synthesis: both.
+    kind: Literal["primary", "secondary", "synthesis"] = "synthesis"
+    values: Annotated[list[NarrativeValue], Field(max_length=MAX_NARRATIVE_VALUES)] = []
+    body: Text
+    min_n: Annotated[int, Field(ge=1, le=1000)] | None = None
+
+    @model_validator(mode="after")
+    def _fits(self) -> "Narrative":
+        ids = [v.id for v in self.values]
+        if len(set(ids)) != len(ids):
+            raise ValueError("narrative value ids must be unique")
+        texts = [self.body] if isinstance(self.body, str) else list(self.body.values())
+        if not texts or not all(t.strip() for t in texts):
+            raise ValueError("a narrative needs a body")
+        if any(len(t) > NARRATIVE_CHARS for t in texts):
+            raise ValueError(f"a narrative's body is at most {NARRATIVE_CHARS} characters")
+        return self
+
+
 Widget = Annotated[
     Kpi
     | Bar
@@ -364,7 +407,8 @@ Widget = Annotated[
     | Map
     | Choropleth
     | Custom
-    | TextBlock,
+    | TextBlock
+    | Narrative,
     Field(discriminator="type"),
 ]
 
@@ -520,6 +564,9 @@ class Spec(Strict):
                 missing = [u for u in w.uses if u not in seen or u == w.id]
                 if missing:
                     raise ValueError(f"widget {w.id!r} uses unknown widgets: {missing}")
+                drafts = [u for u in w.uses if (u2 := self.widget(u)) and u2.type == "narrative"]
+                if drafts:
+                    raise ValueError(f"widget {w.id!r} can't use narratives: {drafts}")
         return self
 
     def widgets(self) -> list[Any]:
@@ -605,6 +652,11 @@ def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None =
             field(f"{where} (by)", w.by, _BY_KINDS)
         if w.type == "kpi":
             measure(where, w.measure)
+        if w.type == "narrative":
+            for v in w.values:
+                measure(f"{where} (value {v.id})", v.measure)
+                for c in v.where:
+                    field(f"{where} (value {v.id})", c.field)
         for x in w.tooltip.extra if getattr(w, "tooltip", None) else []:
             measure(f"{where} (tooltip {x.id})", x.measure)
         if w.type == "table":
@@ -627,4 +679,7 @@ def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None =
         )
         if layer and boundaries is not None and layer not in boundaries:
             problems.append(f"{where}: there is no boundary layer {layer!r}; upload it first.")
-    return problems
+    # Placeholders and their languages (late import, like calc: it uses the engine).
+    from kobo_dash import narrative
+
+    return problems + narrative.check(spec, form)
