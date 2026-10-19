@@ -8,6 +8,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Double,
     ForeignKey,
     Integer,
     LargeBinary,
@@ -213,3 +214,58 @@ class Boundary(Base):
     features: Mapped[int] = mapped_column(Integer)
     geojson: Mapped[dict[str, Any]] = mapped_column(JSONB, deferred=True)
     created_at: Mapped[datetime] = _now()
+
+
+class EvidenceSource(Base):
+    """A document the owner's agent read for desk research: the citation target
+    (secondary-evidence-plan.md, "Evidence library"). One library per owner."""
+
+    __tablename__ = "evidence_sources"
+    __table_args__ = (UniqueConstraint("owner_id", "key"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
+    key: Mapped[str] = mapped_column(String(60))
+    # report | dataset | article | web | other
+    kind: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(Text)
+    org: Mapped[str] = mapped_column(Text)
+    # As the source gives it: YYYY, YYYY-MM or YYYY-MM-DD.
+    published: Mapped[str | None] = mapped_column(String(10))
+    url: Mapped[str] = mapped_column(Text)
+    accessed: Mapped[str] = mapped_column(String(10))
+    publisher: Mapped[str | None] = mapped_column(Text)
+    lang: Mapped[str | None] = mapped_column(String(20))
+    notes: Mapped[str | None] = mapped_column(Text)
+    archived: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
+class EvidenceFinding(Base):
+    """One claim from a source, with the verbatim quote it rests on. Figures in the
+    claim must be the quote's (evidence.py), so none is the model's own."""
+
+    __tablename__ = "evidence_findings"
+    __table_args__ = (UniqueConstraint("owner_id", "key"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
+    source_id: Mapped[int] = mapped_column(
+        ForeignKey("evidence_sources.id", ondelete="RESTRICT"), index=True
+    )
+    key: Mapped[str] = mapped_column(String(60))
+    # A spec Text: a plain string, or one per language.
+    claim: Mapped[Any] = mapped_column(JSONB)
+    quote: Mapped[str] = mapped_column(Text)
+    locator: Mapped[str | None] = mapped_column(Text)
+    value: Mapped[float | None] = mapped_column(Double)
+    # count | people | households | pct | ratio | other | currency:XXX
+    unit: Mapped[str | None] = mapped_column(String(16))
+    area_code: Mapped[str | None] = mapped_column(String(60))
+    area_name: Mapped[str | None] = mapped_column(Text)
+    period: Mapped[str | None] = mapped_column(String(40))
+    themes: Mapped[list[str]] = mapped_column(JSONB, server_default="[]")
+    archived: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()

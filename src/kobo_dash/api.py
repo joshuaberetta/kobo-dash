@@ -21,6 +21,7 @@ from kobo_dash import (
     dashboards,
     db,
     engine,
+    evidence,
     owners,
     settings,
     views,
@@ -427,3 +428,77 @@ async def patch_settings(request: Request) -> JSONResponse:
         return _error(404, str(exc))
     except access.PasswordProblem as exc:
         return _error(400, str(exc))
+
+
+async def _evidence_json(request: Request) -> dict[str, Any]:
+    raw = await request.body()
+    if len(raw) > evidence.MAX_BODY:
+        raise evidence.EvidenceProblem("The request is too large; send fewer records at a time.")
+    try:
+        value = json.loads(raw or b"{}")
+    except ValueError:
+        raise evidence.EvidenceProblem("The body must be JSON.") from None
+    if not isinstance(value, dict):
+        raise evidence.EvidenceProblem("The body must be a JSON object.")
+    return value
+
+
+def _evidence_error(exc: evidence.EvidenceProblem) -> JSONResponse:
+    body: dict[str, Any] = {"error": str(exc)}
+    if exc.problems:
+        body["problems"] = exc.problems
+    return JSONResponse(body, status_code=400, headers=_HEADERS)
+
+
+async def get_evidence(request: Request) -> JSONResponse:
+    """The owner's evidence library (secondary-evidence-plan.md), filtered by
+    `theme` or `source`; archived records too with `archived=1`."""
+    q = request.query_params
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            return _ok(
+                await evidence.library(
+                    s,
+                    owner.id,
+                    theme=q.get("theme") or None,
+                    source=q.get("source") or None,
+                    archived=q.get("archived") == "1",
+                )
+            )
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+
+
+async def put_evidence(request: Request) -> JSONResponse:
+    """Add or replace sources and findings by key, all or none; 400 lists every
+    problem, by record."""
+    try:
+        body = await _evidence_json(request)
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            return _ok(await evidence.save(s, owner, body.get("sources"), body.get("findings")))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except evidence.EvidenceProblem as exc:
+        return _evidence_error(exc)
+
+
+async def archive_evidence(request: Request) -> JSONResponse:
+    """Archive records, or restore them with `"archived": false`."""
+    try:
+        body = await _evidence_json(request)
+        archived = body.get("archived", True)
+        if not isinstance(archived, bool):
+            return _error(400, "archived is true or false.")
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            return _ok(
+                await evidence.set_archived(
+                    s, owner.id, body.get("sources"), body.get("findings"), archived
+                )
+            )
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except evidence.EvidenceProblem as exc:
+        return _evidence_error(exc)

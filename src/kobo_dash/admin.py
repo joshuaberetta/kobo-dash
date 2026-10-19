@@ -20,6 +20,7 @@ from kobo_dash import (
     credentials,
     dashboards,
     db,
+    evidence,
     house,
     owners,
     settings,
@@ -195,6 +196,7 @@ async def home(request: Request, *, error: str = "", notice: str = "") -> Respon
                 await dashboards.owned(s, owner.id, d.slug)
                 for d in await dashboards.for_owner(s, owner.id)
             ]
+            n_sources, n_findings = await evidence.counts(s, owner.id)
     except _NotSignedIn:
         return _to_login()
     csrf = esc(_csrf(request))
@@ -213,8 +215,30 @@ async def home(request: Request, *, error: str = "", notice: str = "") -> Respon
     body = f"""
 {_messages(error, notice)}
 {listing}
+{_evidence_card(n_sources, n_findings)}
 {_account(cred, csrf)}"""
     return page("Dashboards", body, 400 if error else 200, account=_bar(owner), heading=heading)
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'s' if n != 1 else ''}"
+
+
+def _evidence_card(n_sources: int, n_findings: int) -> str:
+    if n_sources or n_findings:
+        text = (
+            f"{_plural(n_sources, 'source')} and {_plural(n_findings, 'finding')} your "
+            "assistant saved from its desk research, for cited narratives."
+        )
+    else:
+        text = (
+            "Sources and findings your assistant saves from desk research (reports, datasets, "
+            "articles), with the passages they quote, for cited narratives. None yet."
+        )
+    return f"""<section class="card">
+<div class="card-head"><h2>Evidence</h2><a class="btn" href="/admin/evidence">Open</a></div>
+<p>{esc(text)}</p>
+</section>"""
 
 
 async def kobo_access(request: Request) -> Response:
@@ -912,3 +936,202 @@ dashboard account, unshare it in KoboToolbox.</p>
         return RedirectResponse("/admin", status_code=303, headers=PAGE_HEADERS)
 
     return await _dashboard_form(request, apply)
+
+
+# -- the evidence library (secondary-evidence-plan.md, "Evidence library") -------------
+
+KIND_LABELS = {
+    "report": "Report",
+    "dataset": "Dataset",
+    "article": "Article",
+    "web": "Web page",
+    "other": "Other",
+}
+
+
+def _claim(claim) -> str:
+    parts = evidence.claims(claim)
+    if len(parts) == 1:
+        return f"<p class='claim'>{esc(parts[0][1])}</p>"
+    return "".join(
+        f"<p class='claim'><span class='lang'>{esc(lang)}</span>{esc(text)}</p>"
+        for lang, text in parts
+    )
+
+
+def _archive_form(kind: str, key: str, archived: bool, h: str) -> str:
+    return (
+        f"<form method='post' action='/admin/evidence/archive'>{h}"
+        f"<input type='hidden' name='kind' value='{kind}'>"
+        f"<input type='hidden' name='key' value='{esc(key)}'>"
+        f"<input type='hidden' name='archived' value='{'0' if archived else '1'}'>"
+        f"<button class='btn small' type='submit'>{'Restore' if archived else 'Archive'}"
+        "</button></form>"
+    )
+
+
+def _delete_form(kind: str, key: str, h: str, label: str = "Delete") -> str:
+    return (
+        f"<form method='post' action='/admin/evidence/delete'>{h}"
+        f"<input type='hidden' name='kind' value='{kind}'>"
+        f"<input type='hidden' name='key' value='{esc(key)}'>"
+        f"<button class='btn small danger' type='submit'>{esc(label)}</button></form>"
+    )
+
+
+def _finding_item(f: dict, h: str) -> str:
+    facts = [f"<code>{esc(f['key'])}</code>"]
+    if f["locator"]:
+        facts.append(esc(f["locator"]))
+    if f["value"] is not None:
+        unit = "%" if f["unit"] == "pct" else f" {f['unit']}"
+        facts.append(f"value {esc(f'{f["value"]:g}')}{esc(unit)}")
+    if f["area"]:
+        name = f" ({f['area']['name']})" if f["area"]["name"] else ""
+        facts.append(f"area {esc(f['area']['code'] + name)}")
+    if f["period"]:
+        facts.append(esc(f["period"]))
+    facts += [f"<span class='badge'>{esc(th)}</span>" for th in f["themes"]]
+    if f["archived"]:
+        facts.append("<span class='badge badge-bad'>Archived</span>")
+    sep = "<span class='sep'>·</span>"
+    return f"""<li class="finding">
+  <div class="finding-main">
+    {_claim(f["claim"])}
+    <blockquote>{esc(f["quote"])}</blockquote>
+    <div class="meta">{sep.join(facts)}</div>
+  </div>
+  <div class="finding-actions">{_archive_form("finding", f["key"], f["archived"], h)}
+  {_delete_form("finding", f["key"], h)}</div>
+</li>"""
+
+
+def _source_card(src: dict, items: list[dict], h: str) -> str:
+    facts = [esc(src["org"])]
+    if src["publisher"] and src["publisher"] != src["org"]:
+        facts.append(esc(src["publisher"]))
+    if src["published"]:
+        facts.append(f"published {esc(src['published'])}")
+    facts.append(f"read {esc(src['accessed'])}")
+    if src["lang"]:
+        facts.append(esc(src["lang"]))
+    facts.append(f"<code>{esc(src['key'])}</code>")
+    sep = "<span class='sep'>·</span>"
+    archived = " <span class='badge badge-bad'>Archived</span>" if src["archived"] else ""
+    notes = f"<p class='hint'>{esc(src['notes'])}</p>" if src["notes"] else ""
+    findings = (
+        f"<ul class='findings'>{''.join(_finding_item(f, h) for f in items)}</ul>"
+        if items
+        else "<p class='hint'>No findings from this source.</p>"
+    )
+    gone = f"Delete with its {_plural(len(items), 'finding')}" if items else "Delete"
+    return f"""<section class="card source">
+<div class="card-head"><h2>{esc(src["title"])}</h2>
+<span><span class="badge">{esc(KIND_LABELS.get(src["kind"], src["kind"]))}</span>{archived}</span>
+</div>
+<div class="meta">{sep.join(facts)}</div>
+<p class="source-link"><a href="{esc(src["url"])}" target="_blank"
+  rel="noopener noreferrer">{esc(src["url"])}</a></p>
+{notes}
+{findings}
+<div class="form-actions">{_archive_form("source", src["key"], src["archived"], h)}
+{_delete_form("source", src["key"], h, gone)}</div>
+</section>"""
+
+
+async def evidence_page(request: Request, *, error: str = "", notice: str = "") -> Response:
+    notice = notice or str(request.session.pop(FLASH, ""))
+    show_archived = request.query_params.get("archived") == "1"
+    theme = request.query_params.get("theme") or None
+    try:
+        async with db.session() as s:
+            owner = await _owner(request, s)
+            lib = await evidence.library(s, owner.id, theme=theme, archived=show_archived)
+            everything = await evidence.library(s, owner.id, archived=True)
+    except _NotSignedIn:
+        return _to_login()
+    h = _hidden(esc(_csrf(request)))
+    by_source: dict[str, list[dict]] = {}
+    for f in lib["findings"]:
+        by_source.setdefault(f["source"], []).append(f)
+    cards = "".join(_source_card(src, by_source.get(src["key"], []), h) for src in lib["sources"])
+    if not cards:
+        cards = (
+            "<div class='card empty'><p><b>No evidence here yet.</b></p><p>Ask your AI "
+            "assistant to do a desk review for a dashboard, e.g. “find recent OCHA and DTM "
+            "figures on water and shelter for my flood survey”. It saves each source with "
+            "the passages it quotes, and every figure is checked against its quote.</p></div>"
+        )
+    themes = sorted({th for f in everything["findings"] for th in f["themes"]})
+    query = "&archived=1" if show_archived else ""
+    chips = "".join(
+        f"<a class='badge{' badge-public' if th == theme else ''}' "
+        f"href='/admin/evidence?theme={esc(th)}{query}'>{esc(th)}</a>"
+        for th in themes
+    )
+    toggle = (
+        f"<a href='/admin/evidence{f'?theme={esc(theme)}' if theme else ''}'>Hide archived</a>"
+        if show_archived
+        else f"<a href='/admin/evidence?archived=1{f'&theme={esc(theme)}' if theme else ''}'>"
+        "Show archived</a>"
+    )
+    clear = f"<a href='/admin/evidence{query.replace('&', '?')}'>All themes</a>" if theme else ""
+    n_s, n_f = len(everything["sources"]), len(everything["findings"])
+    heading = f"""<p class="crumbs"><a href="/admin">← All dashboards</a></p>
+<div class="page-head"><div><h1>Evidence</h1>
+<p class="sub">What your assistant found in desk research: {_plural(n_s, "source")},
+{_plural(n_f, "finding")}. Each finding quotes its source, and its figures must be the
+quote's. Your assistant adds and edits these; archive what shouldn't be cited.</p>
+</div></div>"""
+    filters = f"<div class='meta filters'>{chips}{clear}<span class='sep'>·</span>{toggle}</div>"
+    body = f"""{_messages(error, notice)}
+{filters if n_f or n_s else ""}
+{cards}"""
+    return page(
+        "Evidence", body, 400 if error else 200, account=_bar(owner), heading=heading, wide=True
+    )
+
+
+async def _evidence_form(request: Request, apply) -> Response:
+    form = await request.form()
+    if not _csrf_ok(request, str(form.get("csrf", ""))):
+        return await evidence_page(request, error="This form expired. Try again.")
+    kind, key = str(form.get("kind", "")), str(form.get("key", ""))
+    if kind not in ("source", "finding"):
+        return await evidence_page(request, error="Choose a source or a finding.")
+    try:
+        async with db.session() as s:
+            owner = await _owner(request, s)
+            result = await apply(s, owner, kind, key, form)
+    except _NotSignedIn:
+        return _to_login()
+    except evidence.EvidenceProblem as exc:
+        return await evidence_page(request, error=str(exc))
+    request.session[FLASH] = result
+    back = "/admin/evidence?archived=1" if form.get("archived") == "1" else "/admin/evidence"
+    return RedirectResponse(back, status_code=303, headers=PAGE_HEADERS)
+
+
+async def evidence_archive(request: Request) -> Response:
+    async def apply(s, owner, kind, key, form) -> str:
+        archived = str(form.get("archived", "1")) == "1"
+        keys = {"sources": [key]} if kind == "source" else {"findings": [key]}
+        await evidence.set_archived(
+            s, owner.id, keys.get("sources"), keys.get("findings"), archived
+        )
+        if archived:
+            return f"Archived {key}: it can't be cited in new texts. Restore it any time."
+        return f"Restored {key}."
+
+    return await _evidence_form(request, apply)
+
+
+async def evidence_delete(request: Request) -> Response:
+    async def apply(s, owner, kind, key, form) -> str:
+        if kind == "source":
+            n = await evidence.delete_source(s, owner.id, key)
+            return f"Deleted {key}" + (f" and its {_plural(n, 'finding')}." if n else ".")
+        await evidence.delete_finding(s, owner.id, key)
+        return f"Deleted {key}."
+
+    return await _evidence_form(request, apply)

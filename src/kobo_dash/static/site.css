@@ -198,3 +198,18 @@ ul.rows li:last-child { border-bottom: 0; }
   .options, .grid2, .grid3 { grid-template-columns: 1fr; }
   .who small { display: none; }
 }
+
+/* -- the evidence library ----------------------------------------------------- */
+.filters { margin: 0 0 1rem; }
+.filters a.badge { text-decoration: none; }
+.source .source-link { margin: 0.35rem 0 0.5rem; font-size: 0.875rem; overflow-wrap: anywhere; }
+ul.findings { list-style: none; margin: 0.75rem 0; padding: 0; }
+ul.findings li { display: flex; gap: 1rem; justify-content: space-between; align-items: flex-start;
+  padding: 0.7rem 0; border-top: 1px solid var(--line); }
+.finding-main { min-width: 0; }
+.finding-actions { display: flex; gap: 0.35rem; flex-shrink: 0; }
+.claim { margin: 0 0 0.3rem; }
+.claim .lang { display: inline-block; min-width: 2.2rem; margin-right: 0.4rem; color: var(--muted);
+  font-size: 0.75rem; font-weight: 600; text-transform: uppercase; }
+.finding blockquote { margin: 0.3rem 0 0.4rem; padding: 0.1rem 0 0.1rem 0.75rem;
+  border-left: 3px solid var(--line); color: var(--muted); font-size: 0.875rem; font-style: italic; }
