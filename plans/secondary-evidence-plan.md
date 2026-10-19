@@ -1,6 +1,6 @@
 # Desk research, triangulation and narrative in dashboards — Plan
 
-Status: **step 1 done** (2026-10-19), on branch `evidence-1` here and `dash-evidence-1` in kobo-mcp; step 0 (a manual dry run in Claude Desktop) is still to do. `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets".
+Status: **steps 1 and 2 done** (2026-10-19), on branches `evidence-1` and `evidence-2` here (`dash-evidence-1` and `dash-evidence-2` in kobo-mcp); step 0 (a manual dry run in Claude Desktop) is still to do. `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets".
 
 Progress:
 - **Step 1: done** (2026-10-19).
@@ -21,6 +21,24 @@ Progress:
     - **Deleting** a source deletes its findings. Step 3 adds the refusal while one is cited.
     - **Limits:** 500 sources and 2,000 findings per owner, 500 records and 1 MB per save.
   - **Not checked here:** the admin page's look in a browser (it has no browser test yet). `tests/test_settings.py::test_indexing_and_embedding` fails in a fresh worktree, on `main` as well as here; it looks like the unbuilt viewer.
+- **Step 2: done** (2026-10-19), on branch `evidence-2` (from `evidence-1`) and `dash-evidence-2`.
+  - kobo-dash:
+    - `spec.py`: the `narrative` widget (`kind`, `title`, `body` as a spec Text, typed `values`, `min_n`); custom frames can't `use` one.
+    - `narrative.py`: what each widget offers (`available`), `resolve` over `base` alone, `check` (paths against the spec and form, the same tokens in every language, citation key syntax) and `check_evidence` (citations in the library and citable, every written number backed in its sentence).
+    - `views.spec_problems` adds the library checks wherever problems are reported (saving, `get_dashboard`, the editor's preview).
+    - `views.page(owner_view=True)` (the owner API and the editor) includes drafts, with each placeholder's value and the citations numbered by first use on the page. Viewers never get them: their rows leave narratives out.
+    - `GET /api/dashboards/{slug}/narrative-context`: every widget's placeholders with their values now (60 per widget at most), the narratives with their values, their problems, and the library (by `theme`).
+    - Frontend: `Markdown` takes a token renderer; `widgets/Narrative.tsx` shows the values (hover: where each came from, and its n), numbered citations, and each finding's claim, quote and source under the text; the Details tab lists every placeholder. The editor can add a narrative and edit its kind and text (`values` under Advanced).
+  - kobo-mcp: `get_narrative_context` (its description carries the writing rules), the narrative in SPEC_HELP, and homepage rows.
+  - **Tests:** kobo-dash 543 pass (`tests/test_narrative.py`: 26, every placeholder path on `tests/sample.py` by hand, each check passing and failing, the API and the public page; `tests/browser/test_narrative_browser.py`: the draft in the editor, its Details tab, and the public page without it). kobo-mcp 909 pass.
+  - **Acceptance: passed, 2026-10-19,** in those tests: every placeholder path matches the hand-worked numbers, and the checks catch an unbacked number, a finding's figure in a sentence that doesn't cite it, a rounded figure, and a citation missing from one language.
+  - **Changed from the design while building:**
+    - **Choropleth placeholders are `.area:<code>.count|pct`,** not `.value`.
+    - **`topN` means most common,** whatever the bar's own sort, and a placeholder can name any answer even when the bar shows only its top few.
+    - **The number check also accepts the figures in a cited finding's quote,** not only its claim and value. It skips Markdown list numbers and the addresses of links.
+    - **A citation just after a full stop belongs to the sentence before it** ("… nationally. [[hno_wash_pin]]").
+    - **The editor shows drafts, and so does `get_dashboard_data`;** both are the owner's.
+  - **Left for step 3:** the `references` block, the filter note in the viewer, and publishing.
 
 ## What ven-eq-rna did, and what carries over
 
