@@ -125,6 +125,77 @@ class Base(Strict):
     where: list[Condition] = []
 
 
+# -- tooltips (plans/tooltips-plan.md) ------------------------------------------------
+# The built-in rows each chart's tooltip can show, in their default order.
+TIP_ROWS: dict[str, tuple[str, ...]] = {
+    "bar": ("value", "count", "pct", "base"),
+    "donut": ("value", "count", "pct", "base"),
+    "tiles": ("value", "count", "pct", "base"),
+    "histogram": ("count", "pct"),
+    "timeline": ("count", "cumulative"),
+    "matrix": ("value", "count", "pct", "base"),
+    "ranking": ("score", "first"),
+    "map": ("count", "coords"),
+    "choropleth": ("value", "count", "pct"),
+}
+MAX_TIP_EXTRAS = 4
+CAPTION_CHARS = 120
+
+
+class TipExtra(Strict):
+    """A value worked out for each mark from that mark's own submissions, e.g. the
+    average age of those who chose this answer."""
+
+    id: Id
+    label: Text
+    measure: Measure
+    decimals: Annotated[int, Field(ge=0, le=6)] = 1
+
+
+class Tooltip(Strict):
+    """What hovering a mark shows. Without `show`, the widget's usual line."""
+
+    show: list[str] | None = None
+    labels: dict[str, Text] = {}
+    extra: Annotated[list[TipExtra], Field(max_length=MAX_TIP_EXTRAS)] = []
+    caption: Text | None = None
+    off: bool = False
+
+    @model_validator(mode="after")
+    def _fits(self) -> "Tooltip":
+        ids = [x.id for x in self.extra]
+        if len(set(ids)) != len(ids):
+            raise ValueError("tooltip extra ids must be unique")
+        texts = [self.caption] if isinstance(self.caption, str) else (self.caption or {}).values()
+        if any(len(t) > CAPTION_CHARS for t in texts):
+            raise ValueError(f"a tooltip caption is at most {CAPTION_CHARS} characters")
+        return self
+
+
+class Tipped(Base):
+    """A chart: its marks have tooltips."""
+
+    tooltip: Tooltip | None = None
+
+    @model_validator(mode="after")
+    def _tip_rows(self) -> "Tipped":
+        t = self.tooltip
+        if t is None:
+            return self
+        kind: str = self.type  # type: ignore[attr-defined]
+        rows = TIP_ROWS[kind]
+        unknown = sorted({n for n in [*(t.show or []), *t.labels] if n not in rows})
+        if unknown:
+            raise ValueError(
+                f"a {kind} tooltip has no {', '.join(unknown)}; its rows are {', '.join(rows)}"
+            )
+        if t.show is not None and len(set(t.show)) != len(t.show):
+            raise ValueError("a tooltip row is listed twice in `show`")
+        if t.extra and kind == "ranking":
+            raise ValueError("a ranking's items aren't groups of submissions, so take no extra")
+        return self
+
+
 class Kpi(Base):
     type: Literal["kpi"]
     measure: Measure = Measure()
@@ -148,21 +219,21 @@ class BarOptions(Strict):
     missing_label: Text | None = None
 
 
-class Bar(Base):
+class Bar(Tipped):
     type: Literal["bar"]
     field: Xpath
     by: Xpath | None = None
     options: BarOptions = BarOptions()
 
 
-class Donut(Base):
+class Donut(Tipped):
     type: Literal["donut"]
     field: Xpath
     # At most 6 segments read as part-to-whole; the rest fold into "Other".
     options: BarOptions = BarOptions(top=6)
 
 
-class Tiles(Base):
+class Tiles(Tipped):
     """One KPI-style tile per answer: its count and share (a bar chart's numbers, big)."""
 
     type: Literal["tiles"]
@@ -174,7 +245,7 @@ class HistogramOptions(Strict):
     bins: Annotated[int, Field(ge=1, le=100)] = 10
 
 
-class Histogram(Base):
+class Histogram(Tipped):
     type: Literal["histogram"]
     field: Xpath
     options: HistogramOptions = HistogramOptions()
@@ -185,7 +256,7 @@ class TimelineOptions(Strict):
     cumulative: bool = False
 
 
-class Timeline(Base):
+class Timeline(Tipped):
     type: Literal["timeline"]
     field: Xpath = "_submission_time"
     options: TimelineOptions = TimelineOptions()
@@ -210,7 +281,7 @@ class MatrixOptions(Strict):
     diverging: bool = False
 
 
-class Matrix(Base):
+class Matrix(Tipped):
     """Several select_one questions on one scale (a Likert block): a 100% bar each."""
 
     type: Literal["matrix"]
@@ -218,7 +289,7 @@ class Matrix(Base):
     options: MatrixOptions = MatrixOptions()
 
 
-class Ranking(Base):
+class Ranking(Tipped):
     """Weighted (Borda) scores: fields are 1st, 2nd, 3rd ... choice questions on one
     list, or the levels of a Kobo rank block. Default weights: n, n-1, ... 1."""
 
@@ -244,13 +315,13 @@ class MapOptions(Strict):
     basemap: bool = True
 
 
-class Map(Base):
+class Map(Tipped):
     type: Literal["map"]
     field: Xpath = "_geolocation"
     options: MapOptions = MapOptions()
 
 
-class Choropleth(Base):
+class Choropleth(Tipped):
     """Areas shaded by how many answers name them: the field's choice names are joined
     to a property of an uploaded boundary layer (codes, never names)."""
 
@@ -514,6 +585,12 @@ def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None =
         elif kinds is not None and q.kind not in kinds:
             problems.append(f"{where}: {xpath!r} is {q.type}, which doesn't fit here.")
 
+    def measure(where: str, m: Measure) -> None:
+        if m.field:
+            field(where, m.field, _MEASURE_KINDS.get(m.op))
+        if m.denominator:
+            field(f"{where} (denominator)", m.denominator, {forms.NUMBER})
+
     for c in spec.base:
         field("base", c.field)
     for f in spec.filters:
@@ -526,10 +603,10 @@ def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None =
             field(where, w.field, _FIELD_KINDS[w.type])
         if w.type == "bar" and w.by:
             field(f"{where} (by)", w.by, _BY_KINDS)
-        if w.type == "kpi" and w.measure.field:
-            field(where, w.measure.field, _MEASURE_KINDS.get(w.measure.op))
-        if w.type == "kpi" and w.measure.denominator:
-            field(f"{where} (denominator)", w.measure.denominator, {forms.NUMBER})
+        if w.type == "kpi":
+            measure(where, w.measure)
+        for x in w.tooltip.extra if getattr(w, "tooltip", None) else []:
+            measure(f"{where} (tooltip {x.id})", x.measure)
         if w.type == "table":
             for col in w.columns:
                 field(where, col)
