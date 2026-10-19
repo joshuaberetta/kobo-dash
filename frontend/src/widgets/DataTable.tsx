@@ -28,7 +28,9 @@ export function DataTable(props: { w: TablePayload; filters: FilterValues; langu
       try {
         const next = await fetchRows(props.w.id, args, props.filters, props.language, picks);
         if (!live) return;
-        if (next.total > total.current) setFresh((n) => n + next.total - total.current);
+        // The delta now: the updater may run after total.current has moved on.
+        const added = next.total - total.current;
+        if (added > 0) setFresh((n) => n + added);
         total.current = next.total;
         setData(next);
       } catch {
