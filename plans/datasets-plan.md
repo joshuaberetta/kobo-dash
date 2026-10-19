@@ -1,0 +1,379 @@
+# Several sources in one dashboard: joins, rounds and uploaded tables — Plan
+
+Status: **planned** (2026-10-19), not started. `dashboards-plan.md` points here from "Later".
+
+Asked for (2026-10-19):
+- a dashboard can draw on **more than one Kobo project**;
+- **joins on a shared key** (an individual's or a household's id) between two or more projects;
+- **appending projects that are rounds** of the same or a similar form;
+- **cleaning logic** that merges data which means the same thing but is named or coded differently in each project;
+- the owner's **agent builds this logic through MCP**, since it is often too complex for most owners (the role DAX and Power Query play in Power BI);
+- **non-Kobo data** (an uploaded CSV, say) that can be shown and joined like a project.
+
+Answered (2026-10-19), on the plan's first draft:
+- **Projects the owner manages** (`manage_asset`, "Manage project" in Kobo) can be sources too, not only projects they own. See "Managed projects".
+- **One server** per dashboard for now.
+- **No expression language** until a real case needs one ("Later").
+- The two judgement calls, agent-written tables through MCP and a table library per owner, are settled as this plan had them.
+
+## How it fits what exists
+
+Today a dashboard has one `project_id`. `views.computed()` turns that project's cached rows and deployed form into one `(Form, rows)` pair, adds the spec's calculated fields (`calc.py`) as more questions and values, and every widget is computed from that pair (`engine.compute`).
+
+This plan keeps that pair as the engine's only input. What changes is how the pair is made:
+- A dashboard gets several **sources**: Kobo projects and uploaded tables.
+- The spec gets **datasets**: each is a typed pipeline that builds one `(Form, rows)` pair from sources and from the datasets defined before it.
+- Each widget names the dataset it is computed from.
+
+The engine, the widgets, the viewer and the payload caching change very little. Calculated fields already work this way: "they become questions of the form and values of the rows, so the engine needs no other change".
+
+```
+ Kobo project r1 ─┐                                   ┌─► widgets on "households"
+ Kobo project r2 ─┼─► sources ─► datasets (pipelines) ┼─► widgets on "members"
+ uploaded table ──┘     (DB)       (spec, typed)      └─► widgets on "registry"
+                                        │
+                     each dataset = one (Form, rows) pair, as today
+```
+
+### The Power BI parallel, and where we differ
+
+| Power BI | Here |
+|---|---|
+| Power Query (M): rename, change type, replace values, append, merge | A dataset's **steps** (`rename`, `cast`, `recode`, `append`, `lookup`, …) |
+| Relationships between tables | **`lookup`** (many-to-one: bring fields across) and **`rollup`** (one-to-many: aggregate the many side) |
+| DAX measures and calculated columns | The existing **measures** and **calculated fields**, now per dataset |
+| A formula bar the user types into | **None.** The agent writes typed JSON, and the editor shows it. |
+
+**No formula language,** for the same reasons measures and calculated fields are typed today:
+- every step is validated, and `check()` names the step that is wrong;
+- the Details tab and the data report can explain each step in words;
+- the editor can show and edit steps;
+- there is nothing to `eval`;
+- an agent gets a precise error to fix, not a parse failure.
+
+If the typed steps turn out not to cover real cases, a small arithmetic and text expression kind can come later ("Later"); it would be parsed, never `eval`ed.
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Unit of combination | **Datasets in the spec**, each a pipeline of typed steps, ending in one `(Form, rows)` pair | The engine stays as it is. Revisions, undo, the editor, `update_dashboard` and agent edits all already work on the spec. |
+| Where sources live | **In the database** (`dashboard_sources`, an alias per source), not in the spec | Adding a Kobo project needs an ownership check and a share (kobo-mcp), and a table is the owner's data. The spec only names aliases, so an edited spec can't reach a project the owner didn't add. |
+| Whose projects | **Projects the dashboard's owner owns or manages** (`manage_asset`), **on the dashboard's server** (user's decision, 2026-10-19). `create_dashboard` gets the same rule | Teams often run each round in a project made by whoever set it up. A manager can already export and share the data in Kobo, so a dashboard of it gives them nothing new. Mixing kf and eu would need one owner identity across servers, since an owner is `(server, username)`. |
+| Who polls a managed project | **The dashboard owner's own dashboard account,** shared view-only by the owner of the dashboard, not by the project's Kobo owner. **The cache is per (project, dashboard owner)** | Each owner's dashboards keep reading through their own account, as today. A Kobo owner who shares their account row-level (approved submissions only, for a public dashboard) never has a manager's full-view cache served on their dashboard, nor the reverse. |
+| Joins | **`lookup` (many-to-one) and `rollup` (one-to-many) only.** No many-to-many, no row explosion | Each dataset keeps one row per thing (a household, a member), so counts and percentages stay meaningful. A household–member join is a lookup on the members dataset, or a rollup on the households dataset. |
+| Duplicate keys on the "one" side | **Reported, never silent:** `duplicates: "refuse" (default) \| "first" \| "latest"` | A silent first match is how a join quietly double-counts or drops people. |
+| Unmatched rows | `keep: "all"` (left join, the default) or `"matched"` (inner). Always counted in the data report | The owner should see "212 of 1,480 members have no household". |
+| Rounds | **`append`** of several inputs, each with its own steps (renames, recodes), plus a `_round` field | The common case is round 2 renaming a question or changing a choice code. Fixing that per input before appending keeps the merged fields clean. |
+| Repeat groups | **A repeat is a dataset input** (`{source, repeat: "members"}`): one row per repeat entry, with `_parent` and `_index` | It gives the household → member link for free, and lifts "fields inside repeats are refused" (dashboards-plan, "Later: full repeat support"). |
+| Uploaded tables | **An owner library** (`(owner, key)` unique), used by any of the owner's dashboards as a source. CSV first (settled 2026-10-19) | The same beneficiary list or targets table serves several dashboards, as the evidence library does in `secondary-evidence-plan.md`. The cost, refusing to delete a table that is in use, is one message listing the dashboards. |
+| How tables arrive | **The admin page for files.** Through MCP, only **small tables the agent writes** (targets, code lists), up to 5,000 rows and 1 MB (settled 2026-10-19) | A file can be large or hold personal data, so it shouldn't pass through a chat. A targets table the agent read from a PDF is already in the chat, and 5,000 rows covers code lists down to a country's wards. |
+| Back compatibility | **Still `"schema": 1`.** A spec without `datasets` has one implicit dataset `main`: the first source, with the top-level `calculated` | Every stored revision renders exactly as before, as with the theme change. |
+| Who sees cleaning details | **The owner and their agent only:** unmatched key samples and uncovered values appear in the data report, never in viewer payloads | Samples are raw values, often identifiers. |
+
+## Sources
+
+A source is a row of `dashboard_sources` with an alias (`r1`, `r2`, `registry`). It points at one of:
+- **a Kobo project the dashboard's owner owns or manages:** polled as today, one job per `(server, asset, dashboard owner)`, shared with that owner's other dashboards;
+- **an uploaded table:** from the owner's library, at its current version.
+
+Adding a Kobo project goes through kobo-mcp, as creating a dashboard does:
+1. `add_dashboard_source(dashboard, project, alias, dry_run=True)` checks, with the caller's own token, that the caller owns the project (`owner__username`) or holds `manage_asset` on it (`permission-assignments/`, matched on the exact username, KB §10). It refuses anyone else and names the project's owner.
+2. It shares the project view-only with the caller's dashboard account, reusing `create_dashboard`'s sharing code. A manager may share, since `manage_asset` implies every permission but `partial_submissions` (KB §10). The dry run lists what will happen, and for a managed project it says the share will appear in the Kobo owner's sharing list.
+3. kobo-dash's `POST /api/dashboards/{slug}/sources` needs an assertion whose `asset` claim is that project, as `POST /api/dashboards` does now. The assertion also carries `role: "owner" | "manager"`, which kobo-dash records on the source.
+
+Adding a table is the admin page's "Add a table", or `add_dashboard_source(dashboard, table=key)` for a table already in the library.
+
+**Removing a source** is allowed while the spec uses it. As with form drift, the spec is kept and its problems list what broke; the dry run names the widgets affected.
+
+**Polling and status:**
+- Each project's interval is the shortest among the dashboards that use it, through `dashboard_sources`.
+- The admin page shows each source's status.
+- The viewer's "Updated … ago" uses the **oldest** last success among the dashboard's Kobo sources, so it never overstates freshness. Its status note names a failing source by alias.
+
+### Managed projects
+
+Example: alice owns the round 2 project on kf, and bob holds "Manage project" on it. Bob adds it to his round 1 dashboard.
+
+- **Who reads it:** bob's dashboard account `bob_dash`, which bob shared the project with. Alice's own dashboards on the project, if any, keep reading through `alice_dash`.
+  - That is why a project's cache becomes **per (server, asset, dashboard owner)**: `projects` is unique on `(server, asset_uid, owner_id)` instead of `(server, asset_uid)`, and `owner_id` now means "the dashboard owner whose account reads it".
+  - Two owners with dashboards on one project means two polls. That is the price of never serving one account's view of the data on another owner's dashboard, and it matters most with row-level shares.
+- **Losing the role:** the poller already fetches the asset detail each run, and a view-only account can read its `permissions` list (KB §10, verified 2026-10-18). For a manager's source, each run checks that the dashboard's owner is still the Kobo owner or holds `manage_asset`.
+  - If not, the source goes to a new status, **`not_manager`**: "bob no longer manages this project in Kobo". Its rows stop being served (the widgets on it show that note) and polling stops, as for `no_access`.
+  - It retries every 6 hours, so a restored role is picked up.
+  - Unlike `no_access`, **the cached rows are deleted** after 7 days in `not_manager`: bob is no longer entitled to them, and the dashboard account's share may outlive his role.
+  - ⚠ Check on kf that the `permissions` list a view-only account reads includes other users' `manage_asset` rows.
+- **Ownership moves:** today the next `create_dashboard` moves a project row to its new owner. With the cache per dashboard owner, nothing moves. The new owner's dashboards get their own row, and a former owner who isn't a manager becomes `not_manager` by the check above.
+- **`create_dashboard`** takes the same rule (owner or manager), so a manager can also make a dashboard whose first project is someone else's. Its result names the Kobo owner, as the dry run does.
+- **What Alice can see:** `bob_dash` in the project's sharing list in Kobo. Alice can remove it, which gives bob's source `no_access` as today.
+
+## Datasets
+
+```jsonc
+{
+  "schema": 1,
+  "dataset": "households",                 // widgets without `dataset` use this one; default "main"
+  "datasets": [                            // in order: each may use the datasets before it
+    {"id": "registry", "label": "Beneficiary list",
+     "from": [{"source": "registry"}],     // an uploaded table
+     "steps": [{"op": "normalize", "fields": ["household_id"], "trim": true, "case": "upper", "remove": " -"}]},
+
+    {"id": "members", "label": "Household members",
+     "from": [{"source": "r1", "repeat": "members"}]},       // one row per repeat entry
+
+    {"id": "households", "label": "Households",
+     "from": [                             // several inputs are appended (rounds)
+       {"source": "r1", "round": "Round 1", "steps": [
+         {"op": "rename", "fields": {"hh_code": "hh_id", "water/q_source": "water_source"}},
+         {"op": "recode", "field": "water_source", "map": {"borehole_pump": "borehole"}}
+       ]},
+       {"source": "r2", "round": "Round 2"}
+     ],
+     "steps": [
+       {"op": "normalize", "fields": ["hh_id"], "trim": true, "case": "upper", "remove": " -"},
+       {"op": "dedupe", "by": ["hh_id", "_round"], "keep": "latest"},
+       {"op": "lookup", "dataset": "registry", "as": "reg",
+        "on": [{"field": "hh_id", "other": "household_id"}],
+        "fields": ["district", "target_group"], "keep": "all", "duplicates": "refuse"},
+       {"op": "rollup", "dataset": "members", "as": "m",
+        "on": [{"field": "_row", "other": "_parent"}],
+        "measures": [{"id": "size", "op": "count"},
+                     {"id": "under5", "op": "count", "where": [{"field": "age", "op": "lt", "value": 5}]}]}
+     ],
+     "calculated": [{"id": "dep", "kind": "ratio", "fields": ["m:under5", "m:size"], "percent": true}]}
+  ],
+  "filters": [{"id": "f1", "field": "reg:district", "kind": "select",
+               "also": {"members": "hh:reg:district"}}],
+  "pages": [{"id": "p1", "rows": [{"widgets": [
+    {"id": "w1", "type": "bar", "field": "water_source", "by": "_round"},
+    {"id": "w2", "type": "histogram", "dataset": "members", "field": "age"}
+  ]}]}]
+}
+```
+
+### Field names
+
+- A dataset's fields keep their source names (xpaths) after its renames.
+- **Fields brought in by `lookup` or `rollup` are prefixed with their `as` and a colon** (`reg:district`, `m:size`), like the existing `calc:` prefix. `calc` and names starting with `_` are reserved as `as` values.
+- Every dataset has the metadata it can carry, plus:
+  - `_source`: the input's alias;
+  - `_round`: a select_one of the inputs' `round` labels, in order (only when appending);
+  - `_row`: `<alias>:<_id>`, unique across sources;
+  - for repeat inputs, `_parent` (the parent's `_row`) and `_index` (1-based).
+
+  ⚠ Check whether Kobo's `_id` is unique across projects on one server (KB §5.4 says "per-server"). `_row` doesn't depend on it.
+
+### Steps
+
+Steps run in order: an input's own steps first, then the append, then the dataset's steps, then its `calculated`. A field reference in a step means the name at that point, after earlier renames.
+
+| Op | Shape | What it does to the form |
+|---|---|---|
+| `rename` | `{fields: {old: new}}` | Moves the question to its new name. Labels and choices go with it. |
+| `keep` / `drop` | `{fields: [...]}` | Removes questions. A dataset that drops personal fields early can never expose them. |
+| `recode` | `{field, map: {old: new}, labels?: {new: label}, other: "keep" \| "missing" \| <value>}` | Rewrites choice names; for select_multiple, each name. The choices become the mapped set, in form order, with `labels` overriding. |
+| `choices` | `{field, order: [...], labels?: {...}}` | Sets the merged choice list's order and labels after recodes and appends. |
+| `cast` | `{field, to: "number" \| "date" \| "text" \| "select_one", format?: "dd/mm/yyyy"}` | Changes the kind. Values that don't parse become no answer and are counted in the report. `select_one` takes its choices from the values that occur. |
+| `set` | `{field, value, label?}` | A constant, e.g. a site name for a whole table. |
+| `coalesce` | `{field, from: [a, b, …]}` | The first answered value, e.g. an id question that moved between rounds. |
+| `normalize` | `{fields, trim?, case?: "upper" \| "lower", collapse_spaces?, remove?: "<characters>", strip_leading_zeros?}` | Cleans text: ids above all, so `hh-0012 ` matches `HH0012`. |
+| `where` | `{conditions: [...]}` | Keeps the rows that match (existing `Condition`s), e.g. drops test submissions. |
+| `dedupe` | `{by: [...], keep: "first" \| "last" \| "latest" \| "earliest", order?: field}` | One row per key. `latest` and `earliest` go by `order`, which defaults to `_submission_time`. |
+| `lookup` | `{dataset, as, on: [{field, other}], fields: [...], keep, duplicates}` | Many-to-one. Each row gets the named fields of the one matching row of an earlier dataset, prefixed. `on` may have several pairs (a composite key). |
+| `rollup` | `{dataset, as, on, measures: [{id, op, field?, where?}]}` | One-to-many. Per row, an aggregate of its matching rows in an earlier dataset. Ops: `count`, `sum`, `mean`, `min`, `max`, `distinct`, `any` and `all` (with `where`), `latest` (a field's value on the latest row). Numbers, except `latest`, which keeps the field's kind. |
+
+**Append** of several inputs:
+- A field missing from some inputs is no answer for their rows. The report lists such fields per input, because one usually means a missed rename.
+- A field whose kind differs between inputs is a problem until a `cast` or `rename` resolves it.
+- Choices are merged in order: the first input's, then each new one. A label comes from the first input that has one.
+- Languages are merged by name, and a label missing in one language falls back as spec texts do today.
+
+**Calculated fields** (`calc.py`) run per dataset, after its steps, unchanged. The top-level `calculated` belongs to the implicit `main` dataset.
+
+**Widgets, filters and cross-filtering:**
+- Every widget can take `dataset` (default `spec.dataset`). Its fields are checked against that dataset's form.
+- A filter applies to its own `dataset`, and to the datasets in `also` (a map of dataset → field). A widget on a dataset the filter doesn't reach says so in its Details tab ("Not filtered by District").
+  - Filters are explicit, not matched by name: a lookup table's `region` may not mean the survey's `region`. The agent fills in `also` when it builds the datasets.
+- A cross-filter pick applies to widgets on the same dataset. Propagating it through lookups is "Later".
+- `base` applies to the default dataset; datasets filter their own rows with `where` steps.
+
+### The data report
+
+Every dataset has a report, computed with its rows and cached with them. The owner sees it in the admin page, and the agent gets it from `preview_dataset` and `get_dashboard`:
+- rows per input; rows dropped by `where`; rows removed by `dedupe`;
+- per lookup and rollup: matched and unmatched counts, the share matched, duplicate keys on the other side, and up to 20 sample unmatched keys;
+- per recode: values the map didn't cover, the 20 most common, with counts;
+- per cast: values that didn't parse, with counts and samples;
+- per append: fields missing from some inputs, and kind conflicts.
+
+Samples go only to the owner's admin page and the owner's own tools, never to viewer payloads. The checks that are about the spec, not the data (unknown fields, wrong kinds, a lookup of a dataset defined later, an unknown source alias) are `problems`, as today.
+
+### Computation and caching
+
+`datasets.py` builds a dataset from its inputs' rows and forms:
+- Each step is a pass over rows, or a hash join for `lookup` and `rollup`. The forms are built alongside.
+- **Rows are cached per (dataset definition digest, the versions of every input).** Those versions are each project's `data_version` and each table's version, recursively through the datasets used. The shared per-project row cache is never changed, as with `_calculated` now.
+- The payload cache key's `data_version` becomes a **`data_key`**, a string over every source's version, and so does the page payload's `data_version`. The viewer treats it as opaque.
+- **Limits:** 10 sources and 10 datasets per dashboard, 300,000 input rows and 200,000 rows per dataset. A spec over a limit is refused with a clear message.
+  - ⚠ Measure memory on the staging instance size. `ROW_SETS` (8) may need to become a budget in rows rather than a count of sets.
+
+### Live updates
+
+- A stream subscribes to every project and table its dashboard uses.
+- A table upload notifies `dash_updates` as `table:<id>:<version>`, alongside the projects' `<project_id>:<data_version>:<status>`.
+- Open pages refetch on any of them, as today.
+
+## Uploaded tables
+
+- **Formats:** CSV and TSV, with the separator sniffed (`,`, `;` or tab). Kobo's own CSV exports use `;` (KB §7.1), so an export from another Kobo server can be uploaded too. Encoding: UTF-8, BOM or not; anything else is refused with "save it as CSV UTF-8". XLSX is "Later" (openpyxl, with a zip-bomb guard).
+- **Limits:** 10 MB, 50,000 rows and 200 columns per table.
+- **Headers:**
+  - a header row is required, and duplicate headers are refused;
+  - column names become safe ids (`Household ID` → `household_id`), and the header is kept as the label.
+- **Column kinds** are inferred, and the owner confirms them on the upload page:
+  - `number` if every value parses;
+  - `date` if every value is ISO or fits one declared format;
+  - `select_one` if a column has at most 50 distinct values and they repeat;
+  - `text` otherwise.
+
+  Choice labels can be added (`set_table_columns`, or the upload page).
+- **Versions:** a new upload replaces the rows in one transaction and bumps the version. Dashboards using the table update live. The rows are never edited in place.
+- **Deleting** a table is refused while a dashboard's sources include it, and the refusal lists those dashboards.
+- **Small tables from the agent:** `put_dashboard_table(key, columns, rows)` takes at most 5,000 rows and 1 MB. Its description says the rows pass through the chat, and points to the admin upload for files with personal data.
+
+## Exposure
+
+The rules carry over (dashboards-plan, "Data exposure"):
+- the API serves only the fields widgets reference;
+- the "shown as written" list now names each field with its dataset and source.
+
+New flags:
+- **join keys** shown in a table (ids are personal data more often than not);
+- **any field from an uploaded table** shown as written;
+- a `latest` rollup of free text.
+
+`rollup`'s numbers are aggregates and aren't flagged.
+
+## MCP tools (kobo-mcp)
+
+New tools, all owner-only, each carrying a fresh assertion as the existing dashboard tools do:
+
+| Tool | What it does |
+|---|---|
+| `add_dashboard_source(dashboard, project? \| table?, alias, dry_run=True)` | The owner-or-manager check and the view-only share, then the kobo-dash call (see "Sources"). |
+| `remove_dashboard_source(dashboard, alias, dry_run=True)` | Lists the widgets and datasets it would break, then removes it. |
+| `describe_dashboard_sources(dashboard, aliases?)` | Each source's fields (name, label, kind, choices, % answered), and the two aids below. |
+| `preview_dataset(dashboard, dataset)` | Builds an unsaved dataset definition and returns its fields, row count, report and problems. Nothing is saved. |
+| `put_dashboard_table(key, columns, rows)`, `set_table_columns(key, columns)` | Small agent-written tables, and column kinds and labels for any table. |
+| `update_dashboard` (existing) | `set` takes `datasets` and `dataset`; widgets and filters take `dataset` and `also`. |
+
+**The two aids, computed by kobo-dash in plain code, not by a model:**
+- **Field alignment** between sources:
+  - pairs matched by the same name, then by the same label (normalised, in any shared language), then by choice lists that mostly overlap;
+  - each pair comes with its reason, and with the choice codes that differ.
+- **Key candidates:**
+  - fields at least 99% distinct and 95% answered;
+  - for pairs across sources, the share of one side's values found in the other's, after a default `normalize` (trim, upper case, no spaces or dashes).
+
+The agent makes the decisions, and the user confirms them.
+
+**How the agent is told to work** (SPEC_HELP and a `combine_projects` prompt):
+1. Read `describe_dashboard_sources`.
+2. Tell the user, in plain words, which questions look the same, which codes differ and which field links the projects. Ask about anything ambiguous, and never guess a key.
+3. Build the datasets and check them with `preview_dataset`. Repeat until the report is clean, or until what is left has been explained to the user, e.g. "212 members (14%) have no household in round 1. Here are 5 of their ids."
+4. Save with `update_dashboard`, then add or retarget widgets: a bar `by: "_round"` for round comparisons, and widgets on the members dataset.
+
+`create_dashboard` stays single-project. More projects are an `add_dashboard_source` away, and the generator learns about datasets in step 5.
+
+## Data model
+
+- **`dashboard_sources(id, dashboard_id, alias, project_id?, table_id?, role?, position, created_at)`:**
+  - unique `(dashboard_id, alias)`;
+  - a check that exactly one of `project_id` and `table_id` is set;
+  - `role` is `owner` or `manager` for a project, from the assertion.
+- **`projects`:** unique on `(server, asset_uid, owner_id)` instead of `(server, asset_uid)` (see "Managed projects"); a new status `not_manager`, and `not_manager_since`.
+
+  The step 1 migration backfills alias `main` from `dashboards.project_id`, then drops `dashboards.project_id` and `asset_uid`, so there is one place that says what a dashboard reads.
+- **`tables(id, owner_id, key, name, columns jsonb, version, row_count, created_at, updated_at)`**, unique `(owner_id, key)`. `columns` holds the id, label, kind and choices of each.
+- **`table_rows(table_id, n, data jsonb)`**, primary key `(table_id, n)`. It is replaced whole on each upload.
+- **Code that changes to read sources:**
+  - `poller.interval` and the worker's "who uses this project";
+  - `settings.py`'s delete, which keeps a project's cache while another dashboard's sources use it;
+  - `live.py`'s per-stream subscriptions;
+  - `dashboards.describe`, and the admin cards' "Project …" line.
+
+## Build order
+
+One step per session, branch per step, here and in kobo-mcp where noted. Each step ends when its acceptance criteria pass.
+
+1. **Sources** (branch `sources`; `dash-sources` in kobo-mcp).
+   - Migration: `dashboard_sources`, the backfill, dropping the old columns, and the new `projects` key. Every reader of `project_id` moves to sources (see "Data model").
+   - `POST`/`DELETE /api/dashboards/{slug}/sources`.
+   - kobo-mcp `add_dashboard_source` and `remove_dashboard_source`, with the owner-or-manager check; `create_dashboard` takes the same check.
+   - Managed projects: the role on the source, the poller's per-run check, `not_manager` and its 7-day purge.
+   - The admin settings page gets a Sources card.
+   - The spec gains `dataset` on widgets, with only `main` defined, so nothing renders differently yet.
+   - *Done when:*
+     - every existing test passes unchanged;
+     - a dashboard with two projects polls both, and a new submission in either reaches an open tab;
+     - deleting it keeps a cache another dashboard uses;
+     - live on kf, `add_dashboard_source` shares a second throwaway project and the poller reads it;
+     - live on kf, with a second test account that only holds `manage_asset` on that project: the account adds it, the poller reads it through that account's own dashboard account, and removing `manage_asset` in Kobo gives `not_manager` on the next poll. That run answers the ⚠ under "Managed projects". kobo-mcp's `scripts/dash_fixture.py` gains `grant-manage` and `revoke-manage`.
+2. **Datasets: rounds and cleaning** (branch `datasets`).
+   - `datasets.py`: inputs, append with `_round`, `_source` and `_row`, and the steps `rename`, `keep`/`drop`, `recode`, `choices`, `cast`, `set`, `coalesce`, `normalize`, `where` and `dedupe`.
+   - The form derivation, problems, the report, per-dataset `calculated`, filters with `also`, and the cache keys and `data_key`.
+   - `preview_dataset` in kobo-mcp.
+   - *Done when:*
+     - `tests/sample_rounds.py`, two rounds worked out by hand (round 2 renames a question, changes a choice code and repeats a household), gives the expected merged counts, a bar by `_round`, and a report naming the uncovered code and the missing field;
+     - old specs produce identical payloads (a test over `tests/sample.py` and `sample2.py`).
+3. **Joins and repeats** (branch `joins`).
+   - `lookup` and `rollup` with `keep` and `duplicates`, and repeat inputs with `_parent` and `_index`.
+   - `check()` stops refusing repeat fields that are read through a repeat dataset.
+   - The join report.
+   - *Done when:*
+     - `tests/sample_households.py` (households, a members repeat and a messy registry list, all worked out by hand) gives the expected household sizes, under-5 counts and matched shares, and a refused duplicate key;
+     - a live test joins two throwaway kf projects on an id typed differently in each. kobo-mcp's `scripts/dash_fixture.py` gains a repeat and a second project.
+4. **Uploaded tables** (branch `tables`).
+   - `tables` and `table_rows`, and the admin upload page: sniffing, typing, confirming kinds, replacing, and deleting behind the refusal.
+   - Tables as sources, and their live updates.
+   - kobo-mcp `put_dashboard_table` and `set_table_columns`.
+   - The exposure flags.
+   - *Done when:*
+     - a semicolon CSV export, a BOM'd UTF-8 file and a cp1252 file (refused) each behave as described;
+     - replacing a table updates an open tab;
+     - a targets table written by the agent joins a choropleth's districts.
+5. **The agent's aids and the generator** (kobo-mcp `dash-datasets`).
+   - `describe_dashboard_sources` with field alignment and key candidates.
+   - SPEC_HELP's datasets reference and the `combine_projects` prompt.
+   - The generator's round comparison layout when sources are appended.
+   - The homepage's tool list.
+   - *Done when,* in one chat on kf: "add my round 2 project to this dashboard, merge it with round 1, and link it to this beneficiary list" ends with a working dashboard. On the way, the agent asks about one ambiguous field and reports the unmatched ids before saving.
+6. **Editor and docs** (branch `datasets-editor`).
+   - The editor's dataset picker per widget, with field pickers for that dataset.
+   - A Data panel: datasets with their reports, and steps edited as JSON under "Advanced". A visual step builder is "Later".
+   - The admin page's data report.
+   - The homepage's "Combining projects" section.
+   - *Done when:* a browser test switches a widget to another dataset, edits a recode, and sees the bar and the report change.
+
+## Later
+
+- Cross-filter picks that follow lookups (a pick on a household's district filters the members' widgets).
+- XLSX uploads. A table from an https CSV link, polled like a project (a Google Sheet published as CSV).
+- `unpivot`, for wide forms that repeat a block as `q1_m1, q1_m2, …` instead of using a repeat.
+- A "change between rounds" KPI (round 2 minus round 1, per key or overall).
+- A visual step builder in the editor.
+- **An expression kind,** if the typed steps leave real gaps (user's decision, 2026-10-19: later, if needed): a small arithmetic and text expression (`concat`, `if`) as a calculated kind, parsed and never `eval`ed.
+- Sources on two servers (kf and eu): this needs one owner identity across servers (user's decision, 2026-10-19: one server for now).
+- Projects shared with the owner at less than `manage_asset`. Those owners can't share a project with their dashboard account themselves.
+
+## Open questions
+
+Resolved 2026-10-19:
+- colleagues' projects: yes, when the owner holds `manage_asset` (see "Managed projects");
+- one server per dashboard;
+- an expression kind: later, if needed;
+- agent-written tables: up to 5,000 rows through MCP;
+- tables: an owner library;
+- a former manager's cached rows: deleted after 7 days in `not_manager` (judgement call, 2026-10-19). They stop being served at once, and re-adding the project polls it again.
+
+None are open.

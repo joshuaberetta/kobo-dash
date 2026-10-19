@@ -532,7 +532,8 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
 - Scheduled email digests through the relay.
 - Private Kobo instances (out of scope for now, per the decision table).
 - Weights. (Calculated fields: done, see "Built after the steps"; more kinds as needed.)
-- Full repeat support.
+- Full repeat support: comes with datasets, see the next item.
+- **Several sources per dashboard** (joins on a shared id, appended rounds, cleaning steps, uploaded CSV tables): planned in `plans/datasets-plan.md` (2026-10-19). Its step 1 also lets managers (`manage_asset`), not only owners, make dashboards of a project, which changes "Who owns a dashboard" and "Polling" above once built.
 - A photo gallery from attachments.
 
 ## Open questions
