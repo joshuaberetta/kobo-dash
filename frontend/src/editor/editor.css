@@ -156,6 +156,10 @@ body { background: var(--a-bg); color: var(--a-ink); font-family: system-ui, -ap
 .ed-advanced { margin-top: 1rem; }
 .ed-advanced summary { cursor: pointer; font-size: 0.85rem; font-weight: 600; color: var(--a-muted); }
 .ed-advanced textarea { margin: 0.5rem 0; }
+.ed-tooltip[open] { padding-bottom: 0.5rem; }
+.ed-tooltip > summary { margin-bottom: 0.5rem; }
+.ed-extra { border-left: 2px solid var(--a-line); padding-left: 0.6rem; }
+.ed-extra > .btn { justify-self: start; }
 .ed-problems { margin: 0 0 1rem; padding: 0.6rem 0.8rem 0.6rem 1.6rem; background: #fdf1f0; color: #8e261f; border-radius: 8px; font-size: 0.82rem; }
 .ed-tips ul { margin: 0; padding-left: 1.1rem; color: var(--a-muted); font-size: 0.85rem; display: grid; gap: 0.3rem; }
 

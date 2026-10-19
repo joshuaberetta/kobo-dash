@@ -48,6 +48,43 @@ export const TYPES: TypeInfo[] = [
   { type: "text", label: "Text", blurb: "A heading or a note, in Markdown." },
   { type: "custom", label: "Custom HTML", blurb: "Your own HTML, in a sandbox." },
 ];
+/** Each chart's built-in tooltip rows, in their default order, with their names in
+ * the panel. spec.py's TIP_ROWS has the same names (tests/test_tooltips.py checks). */
+export const TIP_ROWS: Record<string, [string, string][]> = {
+  bar: [["value", "Its usual value"], ["count", "Count"], ["pct", "Share"], ["base", "Out of how many"]],
+  donut: [["value", "Its usual value"], ["count", "Count"], ["pct", "Share"], ["base", "Out of how many"]],
+  tiles: [["value", "Its usual value"], ["count", "Count"], ["pct", "Share"], ["base", "Out of how many"]],
+  histogram: [["count", "Count"], ["pct", "Share"]],
+  timeline: [["count", "Count"], ["cumulative", "Running total"]],
+  matrix: [["value", "Its usual value"], ["count", "Count"], ["pct", "Share"], ["base", "Out of how many"]],
+  ranking: [["score", "Score"], ["first", "Ranked first"]],
+  map: [["count", "Count"], ["coords", "Coordinates"]],
+  choropleth: [["value", "Its usual value"], ["count", "Count"], ["pct", "Share"]],
+};
+export const MAX_TIP_EXTRAS = 4;
+
+/** A tooltip without its empty parts; undefined when nothing is left (the default). */
+export function tidyTooltip(t: Record<string, any> | undefined): Record<string, any> | undefined {
+  if (!t) return undefined;
+  const out = { ...t };
+  if (out.labels && !Object.keys(out.labels).length) delete out.labels;
+  if (out.extra && !out.extra.length) delete out.extra;
+  if (!out.caption) delete out.caption;
+  if (!out.off) delete out.off;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** What of a tooltip fits another widget type. */
+function keepTooltip(t: Record<string, any> | undefined, type: string): Record<string, any> | undefined {
+  const rows = TIP_ROWS[type]?.map(([n]) => n);
+  if (!t || !rows) return undefined;
+  const out = { ...t };
+  if (out.show) out.show = out.show.filter((n: string) => rows.includes(n));
+  if (out.labels) out.labels = Object.fromEntries(Object.entries(out.labels).filter(([n]) => rows.includes(n)));
+  if (type === "ranking") delete out.extra;
+  return tidyTooltip(out);
+}
+
 export const typeInfo = (type: string) => TYPES.find((t) => t.type === type) ?? { type, label: type, blurb: "" };
 
 /** Fields a widget can use: never inside a repeat (not supported yet). */
@@ -161,6 +198,8 @@ export function newWidget(type: string, fields: Field[], layers: Layer[], taken:
   if (keep?.title !== undefined) w.title = keep.title;
   const base = !["text", "custom"].includes(type);
   if (base && keep) for (const k of ["note", "min_n", "where"]) if (keep[k] !== undefined) w[k] = keep[k];
+  const tooltip = keepTooltip(keep?.tooltip, type);
+  if (tooltip) w.tooltip = tooltip;
   const fits = (x: string | undefined) => !!x && usable(fields, t.kinds).some((f) => f.xpath === x);
   const first = (kinds?: string[], fallback = "") => usable(fields, kinds).find((f) => !f.meta)?.xpath
     ?? usable(fields, kinds)[0]?.xpath ?? fallback;

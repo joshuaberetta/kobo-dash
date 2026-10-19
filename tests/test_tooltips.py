@@ -2,6 +2,8 @@
 submissions, min_n, and exposure. Numbers from tests/sample.py and tests/sample2.py."""
 
 import copy
+import re
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -313,3 +315,15 @@ async def test_the_page_and_custom_frames_carry_tip_values(client, kobo):
     assert shown["tooltip"]["extra"][0]["label"] == "Average hours"
     assert tips(shown["categories"])["swim"] == {"hrs": 4.0}
     assert tips(frame["data"]["b"]["categories"])["swim"] == {"hrs": 4.0}
+
+
+def test_the_editor_offers_the_same_rows():
+    """frontend/src/editor/spec.ts's TIP_ROWS names, type by type, in spec.py's order."""
+    ts = (Path(__file__).parents[1] / "frontend/src/editor/spec.ts").read_text()
+    block = ts[ts.index("export const TIP_ROWS") :]
+    block = block[: block.index("};")]
+    editor = {
+        kind: tuple(re.findall(r'\["(\w+)", "', rows))
+        for kind, rows in re.findall(r"^  (\w+): (\[.*\]),$", block, re.M)
+    }
+    assert editor == specs.TIP_ROWS

@@ -2,8 +2,8 @@
 // the form can't express (conditions, translated texts) is in "Advanced", as JSON.
 import { cloneElement, useEffect, useId, useState, type ReactElement, type ReactNode } from "react";
 import {
-  DATE, GEO, NUMBER, SM, SO, TEXT, TYPES, typeInfo, unavailable, usable, usedBy, widgets,
-  type Field, type Layer, type Spec, type Text, type WidgetSpec,
+  DATE, GEO, MAX_TIP_EXTRAS, NUMBER, SM, SO, TEXT, TIP_ROWS, TYPES, freshId, tidyTooltip, typeInfo, unavailable,
+  usable, usedBy, widgets, type Field, type Layer, type Spec, type Text, type WidgetSpec,
 } from "./spec";
 
 type Dir = "left" | "right" | "up" | "down" | "own";
@@ -354,6 +354,8 @@ export function Inspector(props: Props) {
         </>
       )}
 
+      {TIP_ROWS[w.type] && <TooltipFields {...props} />}
+
       {base && (
         <Num label="Hide groups smaller than" value={w.min_n} min={1} max={1000} placeholder="the dashboard's setting"
           onChange={(v) => set("min_n", v)} />
@@ -384,8 +386,28 @@ export function Inspector(props: Props) {
 
 function KpiFields({ w, fields, onChange }: Props) {
   const m = w.measure ?? { op: "count" };
+  return (
+    <>
+      <MeasurePick m={m} fields={fields} onChange={(next) => onChange({ ...w, measure: next })} />
+      <Labeled label="Target" hint="Shows progress towards it, e.g. 500 interviews.">
+        <input type="number" min={0} value={w.target ?? ""} placeholder="None"
+          onChange={(e) => { const next = { ...w }; if (e.target.value === "") delete next.target; else next.target = Number(e.target.value); onChange(next, `${w.id}.target`); }} />
+      </Labeled>
+      {!["count", "distinct", "mode"].includes(m.op) && (
+        <Num label="Decimals" value={w.decimals} min={0} max={6} placeholder="1"
+          onChange={(v) => { const next = { ...w }; if (v === undefined) delete next.decimals; else next.decimals = v; onChange(next); }} />
+      )}
+    </>
+  );
+}
+
+/** A measure: what it shows, of which field, and the answer or divisor it needs. A
+ * KPI's value, and a tooltip's extra values. */
+function MeasurePick({ m, fields, onChange, label = "Shows" }: {
+  m: Record<string, any>; fields: Field[]; onChange: (m: Record<string, unknown>) => void; label?: string;
+}) {
   const def = MEASURES.find((x) => x.op === m.op) ?? MEASURES[0];
-  const setMeasure = (next: Record<string, unknown>) => onChange({ ...w, measure: next });
+  const setMeasure = onChange;
   const setOp = (op: string) => {
     const d = MEASURES.find((x) => x.op === op)!;
     if (op === "count") return setMeasure({ op });
@@ -399,7 +421,7 @@ function KpiFields({ w, fields, onChange }: Props) {
   const field = fields.find((f) => f.xpath === m.field);
   return (
     <>
-      <Labeled label="Shows">
+      <Labeled label={label}>
         <select value={m.op} onChange={(e) => setOp(e.target.value)}>
           {MEASURES.map((x) => <option key={x.op} value={x.op}>{x.label}</option>)}
         </select>
@@ -431,14 +453,88 @@ function KpiFields({ w, fields, onChange }: Props) {
           </label>
         </>
       )}
-      <Labeled label="Target" hint="Shows progress towards it, e.g. 500 interviews.">
-        <input type="number" min={0} value={w.target ?? ""} placeholder="None"
-          onChange={(e) => { const next = { ...w }; if (e.target.value === "") delete next.target; else next.target = Number(e.target.value); onChange(next, `${w.id}.target`); }} />
-      </Labeled>
-      {!["count", "distinct", "mode"].includes(m.op) && (
-        <Num label="Decimals" value={w.decimals} min={0} max={6} placeholder="1"
-          onChange={(v) => { const next = { ...w }; if (v === undefined) delete next.decimals; else next.decimals = v; onChange(next); }} />
-      )}
     </>
+  );
+}
+
+/** What hovering a mark shows: the usual line or chosen rows, values worked out per
+ * mark from other questions, a caption, or nothing. Stored only when it differs. */
+function TooltipFields({ w, fields, onChange }: Props) {
+  const rows = TIP_ROWS[w.type];
+  const t: Record<string, any> = w.tooltip ?? {};
+  const setTip = (next: Record<string, any>, coalesce?: string) => {
+    const tidy = tidyTooltip(next);
+    const out = { ...w };
+    if (tidy) out.tooltip = tidy;
+    else delete out.tooltip;
+    onChange(out, coalesce);
+  };
+  const extras: Record<string, any>[] = t.extra ?? [];
+  const setExtra = (i: number, x: Record<string, any> | null, coalesce?: string) =>
+    setTip({ ...t, extra: x ? extras.map((e, j) => (j === i ? x : e)) : extras.filter((_, j) => j !== i) }, coalesce);
+  const addExtra = () => {
+    const num = usable(fields, [NUMBER]).find((f) => !f.meta);
+    const id = freshId(extras.map((e) => e.id), "v");
+    const x = num
+      ? { id, label: `Average ${num.label}`.slice(0, 60), measure: { op: "mean", field: num.xpath } }
+      : { id, label: "Responses", measure: { op: "count" } };
+    setTip({ ...t, extra: [...extras, x] });
+  };
+  const chosen: string[] | undefined = t.show;
+  const tick = (name: string, on: boolean) =>
+    setTip({ ...t, show: rows.map(([n]) => n).filter((n) => (n === name ? on : chosen!.includes(n))) });
+  return (
+    <details className="ed-advanced ed-tooltip" open={!!w.tooltip}>
+      <summary>Tooltip</summary>
+      <p className="ed-hint">What hovering a {w.type === "map" ? "dot" : w.type === "choropleth" ? "area" : "bar or slice"} shows.
+        Extra values also appear in the table view.</p>
+      <Check label="No tooltip" value={!!t.off} onChange={(v) => setTip({ ...t, off: v || undefined })} />
+      {!t.off && (
+        <>
+          <Choice label="Shows" value={chosen ? "rows" : "usual"}
+            onChange={(v) => setTip({ ...t, show: v === "rows" ? rows.map(([n]) => n).filter((n) => n !== "value") : undefined })}
+            options={[["usual", "Its usual line"], ["rows", "Chosen rows"]]} />
+          {chosen && (
+            <fieldset className="ed-field">
+              <legend className="ed-label">Rows</legend>
+              {rows.map(([name, label]) => (
+                <div key={name}>
+                  <Check label={label} value={chosen.includes(name)} onChange={(v) => tick(name, v)} />
+                  {chosen.includes(name) && name !== "value" && name !== "coords" && (
+                    <TextBox label={`${label} is called`} value={t.labels?.[name]} placeholder="Its usual name"
+                      onChange={(v) => {
+                        const labels = { ...(t.labels ?? {}) };
+                        if (v === undefined) delete labels[name];
+                        else labels[name] = v;
+                        setTip({ ...t, labels }, `${w.id}.tooltip.labels.${name}`);
+                      }} />
+                  )}
+                </div>
+              ))}
+            </fieldset>
+          )}
+          {w.type !== "ranking" && extras.map((x, i) => (
+            <fieldset key={x.id} className="ed-field ed-extra" aria-label={`Extra value ${i + 1}`}>
+              <legend className="ed-label">Extra value {i + 1}</legend>
+              <TextBox label="Label" value={x.label} onChange={(v) => setExtra(i, { ...x, label: v ?? "" }, `${w.id}.tooltip.${x.id}.label`)} />
+              <MeasurePick m={x.measure} fields={fields} label="Value" onChange={(m) => setExtra(i, { ...x, measure: m })} />
+              {!["count", "distinct", "mode"].includes(x.measure.op) && (
+                <Num label="Decimals" value={x.decimals} min={0} max={6} placeholder="1"
+                  onChange={(v) => { const next = { ...x }; if (v === undefined) delete next.decimals; else next.decimals = v; setExtra(i, next); }} />
+              )}
+              <button type="button" className="btn" onClick={() => setExtra(i, null)}>Remove this value</button>
+            </fieldset>
+          ))}
+          {w.type !== "ranking" && (
+            <button type="button" className="btn" disabled={extras.length >= MAX_TIP_EXTRAS} onClick={addExtra}
+              title="From each bar's, area's or dot's own submissions, e.g. their average age">
+              + Add a value
+            </button>
+          )}
+          <TextBox label="Caption" value={t.caption} placeholder="Optional, under the values"
+            onChange={(v) => setTip({ ...t, caption: v }, `${w.id}.tooltip.caption`)} />
+        </>
+      )}
+    </details>
   );
 }
