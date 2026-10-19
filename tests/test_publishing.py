@@ -261,3 +261,12 @@ async def test_admin_publishes_and_withdraws(client, kobo, dash):
         data={"csrf": csrf, "widget": "n1", "revision": str(rev - 1)},
     )
     assert stale.status_code == 400 and "changed since that preview" in stale.text
+
+
+async def test_context_says_what_is_published(client, dash):
+    slug, rev = dash
+    ctx = await client.get(f"/api/dashboards/{slug}/narrative-context", headers=h())
+    assert ctx.json()["narratives"][0]["state"] == "draft"
+    await publish(client, slug, rev)
+    ctx = await client.get(f"/api/dashboards/{slug}/narrative-context", headers=h())
+    assert ctx.json()["narratives"][0]["state"] == "published"

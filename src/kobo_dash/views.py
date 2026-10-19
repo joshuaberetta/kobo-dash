@@ -488,6 +488,7 @@ async def narrative_context(
         raise NotReady(f"There is no page {page_id!r}.")
     widgets: list[dict[str, Any]] = []
     stories: list[dict[str, Any]] = []
+    active = await publications(s, d.id)
     for p in pages:
         for w in (w for r in p.rows for w in r.widgets):
             if w.type == "narrative":
@@ -497,6 +498,7 @@ async def narrative_context(
                         "page": p.id,
                         "kind": w.kind,
                         "title": w.title,
+                        **await publication_state(s, active.get(w.id), w),
                         "body": w.body,
                         "values": [v.id for v in w.values],
                         "placeholders": {

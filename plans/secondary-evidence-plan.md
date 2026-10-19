@@ -1,6 +1,6 @@
 # Desk research, triangulation and narrative in dashboards — Plan
 
-Status: **steps 1 and 2 done** (2026-10-19), on branches `evidence-1` and `evidence-2` here (`dash-evidence-1` and `dash-evidence-2` in kobo-mcp); step 0 (a manual dry run in Claude Desktop) is still to do. `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets".
+Status: **steps 1–3 done** (2026-10-19), on branches `evidence-1` to `evidence-3` here (`dash-evidence-1` to `dash-evidence-3` in kobo-mcp), each from the one before; step 0 (a manual dry run in Claude Desktop) is still to do. `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets".
 
 Progress:
 - **Step 1: done** (2026-10-19).
@@ -39,6 +39,26 @@ Progress:
     - **A citation just after a full stop belongs to the sentence before it** ("… nationally. [[hno_wash_pin]]").
     - **The editor shows drafts, and so does `get_dashboard_data`;** both are the owner's.
   - **Left for step 3:** the `references` block, the filter note in the viewer, and publishing.
+- **Step 3: done** (2026-10-19), on branch `evidence-3` and `dash-evidence-3`. Publishing through MCP behind the confirmation gate is the user's decision (2026-10-19, open question 2).
+  - kobo-dash:
+    - `publishing.py` and migration `0008_narratives` (`narrative_publications`, `narrative_citations`).
+    - A publication records the **spec revision it came from**. Viewers see that text, computed on today's data with the widgets as they were then, until it is published again or withdrawn. A later draft, or a change to a widget it names, doesn't reach them. Removing the narrative from the layout removes it from the page.
+    - `GET /api/dashboards/{slug}/narratives`: each narrative's state (`draft`, `published`, `changed`), its problems, and a plain-text preview (values filled in, citations as [n], sources listed).
+    - `POST …/narratives/publish` needs an assertion with `publish` set to the slug, and the `revision` that was previewed (409 otherwise). It is refused (400) while a narrative has a problem or a placeholder has no value. `POST …/narratives/withdraw`.
+    - The settings page has a Narratives card: each text's preview, problems, Publish (or Publish again) and Withdraw.
+    - The `references` widget lists the page's cited sources with their findings and numbers; with one on the page, narratives don't repeat the list under the text.
+    - The viewer shows published texts, with a note when filters or cross-filter picks are on ("This text describes all responses, not the filtered view"). `/version` and the page carry `narrative_version`, bumped on each publish and withdraw, so polling viewers see a change; SSE viewers get the `layout` event.
+    - Evidence a published text cites can't be archived or deleted; the refusal names the dashboard and widget. Once withdrawn, it can be.
+    - Deleting a dashboard deletes its publications.
+    - `get_narrative_context` gives each narrative's state.
+  - kobo-mcp: `publish_narrative` (two calls through `tools/confirm.py`: the first returns each text as viewers will read it and where they will see it, and a token bound to the dashboard, the revision and the narratives) and `withdraw_narrative`. The gate's messages now name the action ("nothing was published").
+  - **Tests:** kobo-dash 556 pass, with the browser tests: `tests/test_publishing.py` (11) and a second browser test (a draft unseen, a publish reaching an open tab with its citation and the references block, the filter note, an edited draft not reaching viewers). kobo-mcp 912 pass.
+  - **Acceptance: passed, 2026-10-19,** in those tests: a draft isn't visible; a publish shows it with numbered citations and a reference list; an edited draft leaves the published text unchanged; a publish with a failing check is refused.
+  - **Changed from the design while building:**
+    - **Publications point at a revision, not a copy of the body.** Revisions never change, so the revision holds the text, its values and the widgets it names.
+    - **Publishing also refuses a placeholder with no value now,** besides the problems.
+    - **Citation numbers are per page,** in order of first use, as planned; a `references` block covers the page, not the dashboard.
+  - **Not done:** an MCP round trip against a live kobo-dash with a polled project (the unit tests mock kobo-dash's side, and kobo-dash's tests call its real API). Step 6's acceptance run covers it.
 
 ## What ven-eq-rna did, and what carries over
 
@@ -313,6 +333,6 @@ One step per session, as CLAUDE.md says. Branches `evidence-<n>` here and `dash-
 ## Open questions
 
 1. **Live or frozen numbers:** the plan defaults to live with drift flags. Should owners be able to freeze a text at its published values instead?
-2. **Publish through MCP:** is the confirm gate enough, or should publishing happen only in the admin page, as passwords do?
+2. ~~**Publish through MCP:** is the confirm gate enough, or should publishing happen only in the admin page, as passwords do?~~ Through MCP behind the confirm gate, and in the admin page (user's decision, 2026-10-19).
 3. **The assessment verdict:** keep the four-value chip, or prose only, to stay closer to ven-eq-rna's "no verdict"?
 4. **The library's scope:** per owner as planned, or per dashboard for a simpler first cut?
