@@ -41,13 +41,14 @@ type PageProps = {
   spec: Spec;
   page: number;
   fields: Field[];
+  layers: Layer[];
   problems: string[];
   onChange: (spec: Spec, coalesce?: string) => void;
   onMovePage: (delta: number) => void;
   onRemovePage: () => void;
 };
 
-export function PagePanel({ spec, page, fields, problems, onChange, onMovePage, onRemovePage }: PageProps) {
+export function PagePanel({ spec, page, fields, layers, problems, onChange, onMovePage, onRemovePage }: PageProps) {
   const p = spec.pages[page];
   const filters = spec.filters ?? [];
   const setFilters = (next: FilterSpec[]) => {
@@ -110,7 +111,19 @@ export function PagePanel({ spec, page, fields, problems, onChange, onMovePage, 
             setFilters([...filters, { id: freshId(filters.map((x) => x.id), "f"), field: f.xpath, kind: FILTER_KIND[f.kind] }]);
           }} />
       </section>
-      <Calculated spec={spec} fields={fields} onChange={onChange} />
+      <section className="ed-section">
+        <h2>Cross-filtering</h2>
+        <label className="ed-check">
+          <input type="checkbox" checked={spec.cross_filter !== false} onChange={(e) => {
+            const s = structuredClone(spec);
+            if (e.target.checked) delete s.cross_filter;
+            else s.cross_filter = false;
+            onChange(s);
+          }} />
+          <span>Viewers click a bar, slice, tile or area to filter everything else by it</span>
+        </label>
+      </section>
+      <Calculated spec={spec} fields={fields} layers={layers} onChange={onChange} />
       <section className="ed-section ed-tips">
         <h2>How to</h2>
         <ul>
@@ -126,12 +139,12 @@ export function PagePanel({ spec, page, fields, problems, onChange, onMovePage, 
 
 const KIND_NAMES: Record<string, string> = {
   cases: "Categories from conditions", bands: "Number bands", sum: "Sum", difference: "Difference",
-  ratio: "Ratio", count_selected: "Number of choices", duration: "Time between",
+  ratio: "Ratio", count_selected: "Number of choices", duration: "Time between", area: "Area from location",
 };
 
 /** The spec's calculated fields: added from a template, then edited as JSON; widgets
  * and filters use them as calc:<id>. */
-function Calculated({ spec, fields, onChange }: { spec: Spec; fields: Field[]; onChange: (s: Spec, coalesce?: string) => void }) {
+function Calculated({ spec, fields, layers, onChange }: { spec: Spec; fields: Field[]; layers: Layer[]; onChange: (s: Spec, coalesce?: string) => void }) {
   const list: Record<string, any>[] = spec.calculated ?? [];
   const [open, setOpen] = useState<string | null>(null);
   const setList = (next: Record<string, any>[]) => {
@@ -140,7 +153,7 @@ function Calculated({ spec, fields, onChange }: { spec: Spec; fields: Field[]; o
     else delete s.calculated;
     onChange(s);
   };
-  const templates = calcTemplates(fields.filter((f) => !f.calculated));
+  const templates = calcTemplates(fields.filter((f) => !f.calculated), layers);
   const used = (id: string) => JSON.stringify([widgets(spec), spec.filters ?? []]).includes(`"calc:${id}"`);
   return (
     <section className="ed-section">

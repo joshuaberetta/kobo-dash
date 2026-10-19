@@ -70,7 +70,7 @@ export function freshId(taken: Iterable<string>, prefix: string): string {
 }
 
 /** Starting points for a calculated field (spec.py): the owner edits them as JSON. */
-export function calcTemplates(fields: Field[]): { label: string; make: (id: string) => Record<string, unknown> }[] {
+export function calcTemplates(fields: Field[], layers: Layer[] = []): { label: string; make: (id: string) => Record<string, unknown> }[] {
   const num = usable(fields, [NUMBER]).find((f) => !f.meta);
   const multi = usable(fields, [SM])[0];
   const start = fields.find((f) => f.xpath === "start" || f.type === "start");
@@ -103,6 +103,11 @@ export function calcTemplates(fields: Field[]): { label: string; make: (id: stri
     make: (id) => start && end
       ? { id, kind: "duration", label: "Interview length (minutes)", start: start.xpath, end: end.xpath, unit: "minutes" }
       : { id, kind: "duration", label: "Days to submit", start: usable(fields, [DATE]).find((f) => !f.meta)?.xpath ?? "_submission_time", end: "_submission_time", unit: "days" },
+  });
+  const geo = usable(fields, [GEO]).find((f) => !f.meta)?.xpath ?? "_geolocation";
+  for (const l of layers) out.push({
+    label: `The ${l.key} area each location is in`,
+    make: (id) => ({ id, kind: "area", label: l.key, field: geo, boundary: l.key }),
   });
   out.push({
     label: "A ratio of two numbers",

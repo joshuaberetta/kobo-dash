@@ -349,7 +349,7 @@ export function Editor() {
           <AddPanel fields={fields} layers={layers} onPick={pick} onClose={() => setAdding(null)}
             where={adding.newRow ? "It goes in a row of its own; drag it beside another widget later." : `It goes at the end of row ${adding.row + 1}.`} />
         ) : (
-          <PagePanel spec={spec} page={pi} fields={fields} problems={problems} onChange={(s, coalesce) => change(() => s, coalesce)}
+          <PagePanel spec={spec} page={pi} fields={fields} layers={layers} problems={problems} onChange={(s, coalesce) => change(() => s, coalesce)}
             onMovePage={(delta) => { change((s) => movePage(s, pi, delta)); setPage(pi + delta); }}
             onRemovePage={() => {
               const n = rows.reduce((k, r) => k + r.widgets.length, 0);
