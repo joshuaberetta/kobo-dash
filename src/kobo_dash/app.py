@@ -12,7 +12,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from kobo_dash import admin, api, db, login, viewer
+from kobo_dash import admin, api, db, editor, login, viewer
 from kobo_dash.assertions import check_public_key
 from kobo_dash.config import get_settings
 from kobo_dash.crypto import keyring
@@ -76,6 +76,12 @@ def build_app() -> Starlette:
         Route("/admin/d/{slug}/logo", admin.upload_logo, methods=["POST"]),
         Route("/admin/d/{slug}/logo/remove", admin.remove_logo, methods=["POST"]),
         Route("/admin/d/{slug}/restore", admin.restore, methods=["POST"]),
+        Route("/admin/d/{slug}/layout", editor.shell, methods=["GET"]),
+        Route("/admin/api/d/{slug}/layout", editor.load, methods=["GET"]),
+        Route("/admin/api/d/{slug}/layout", editor.save, methods=["PUT"]),
+        Route("/admin/api/d/{slug}/preview", editor.preview, methods=["POST"]),
+        Route("/admin/api/d/{slug}/rows", editor.rows, methods=["POST"]),
+        Route("/admin/api/d/{slug}/boundaries/{key}", editor.boundary, methods=["GET"]),
         Route("/admin/d/{slug}/delete", admin.delete, methods=["POST"]),
         Route("/logo/{slug}/{digest}", viewer.logo, methods=["GET"]),
         Route("/frame/{slug}/{widget}", viewer.frame, methods=["GET"]),

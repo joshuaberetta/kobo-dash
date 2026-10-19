@@ -129,16 +129,33 @@ def _key(*parts: Any) -> str:
     return json.dumps(parts, sort_keys=True, default=str)
 
 
+def _version(spec: specs.Spec, rev_id: int | None, w: Any) -> Any:
+    """What a widget's payload depends on besides data, filters and language: a saved
+    revision and the widget's id, or for a draft, the widget and the spec-wide settings."""
+    if rev_id is not None:
+        return [rev_id, w.id]
+    wide = spec.model_dump(mode="json", include={"min_n", "base", "filters"})
+    return ["draft", w.model_dump(mode="json"), wide]
+
+
 async def page(
     s: AsyncSession,
     d: Dashboard,
     page_id: str | None = None,
     filters: dict[str, Any] | None = None,
     language: str | None = None,
+    draft: specs.Spec | None = None,
 ) -> dict[str, Any]:
     """Every widget on one page (the first if page_id is None), with what the page needs
-    around them: the page list, filters with their choices, and the data's age."""
-    spec, rev = await current_spec(s, d)
+    around them: the page list, filters with their choices, and the data's age.
+
+    `draft` is an unsaved spec (the layout editor's preview): computed the same way,
+    cached by its content rather than a revision, and with no frames for custom HTML."""
+    if draft is None:
+        spec, rev = await current_spec(s, d)
+        rev_id: int | None = rev.id
+    else:
+        spec, rev_id = draft, None
     project = await s.get(Project, d.project_id) if d.project_id else None
     if project is None:
         raise NotReady("This dashboard has no project.")
@@ -153,7 +170,7 @@ async def page(
         raise NotReady(f"There is no page {page_id!r}.")
 
     def one(w: Any) -> dict[str, Any]:
-        key = _key(project.data_version, rev.id, w.id, filters or {}, language)
+        key = _key(project.data_version, _version(spec, rev_id, w), filters or {}, language)
         return _payloads.get_or(key, lambda: engine.compute(w, data, spec, f, filters, language))
 
     widgets = []
@@ -166,7 +183,7 @@ async def page(
                 # its data is the payloads it uses (tables: their first page).
                 payload = {
                     **payload,
-                    "frame": f"/frame/{d.slug}/{w.id}?r={rev.id}",
+                    "frame": f"/frame/{d.slug}/{w.id}?r={rev_id}" if rev_id else None,
                     "data": {u: one(spec.widget(u)) for u in w.uses},
                 }
             out_row.append(payload)
@@ -182,7 +199,7 @@ async def page(
         "theme": spec.theme.model_dump(exclude_none=True),
         "owner": owner_name,
         "data_version": project.data_version,
-        "spec_revision": rev.id,
+        "spec_revision": rev_id,
         "as_of": project.last_ok_at.isoformat() if project.last_ok_at else None,
         "status": project.status,
     }
@@ -222,8 +239,13 @@ async def table_page(
     search: str = "",
     sort: str | None = None,
     descending: bool | None = None,
+    draft: specs.Spec | None = None,
 ) -> dict[str, Any]:
-    spec, rev = await current_spec(s, d)
+    if draft is None:
+        spec, rev = await current_spec(s, d)
+        rev_id: int | None = rev.id
+    else:
+        spec, rev_id = draft, None
     w = spec.widget(widget_id)
     if w is None or w.type != "table":
         raise NotReady(f"There is no table {widget_id!r}.")
@@ -234,7 +256,7 @@ async def table_page(
     language = f.language
     data = await rows(s, project)
     args = {"page": page_no, "search": search[:200], "sort": sort, "descending": descending}
-    key = _key(project.data_version, rev.id, w.id, filters or {}, language, args)
+    key = _key(project.data_version, _version(spec, rev_id, w), filters or {}, language, args)
     return _payloads.get_or(
         key, lambda: engine.compute(w, data, spec, f, filters, language, **args)
     )
