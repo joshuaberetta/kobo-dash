@@ -6,10 +6,11 @@ import copy
 import pytest
 from pydantic import ValidationError
 
-from kobo_dash import engine, settings
+from kobo_dash import access, db, engine, poller, settings, views
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
-from tests import sample, sample2
+from kobo_dash.models import Dashboard
+from tests import helpers, sample, sample2
 
 FORM = forms.build(sample.CONTENT)
 FORM2 = forms.build(sample2.CONTENT)
@@ -287,3 +288,28 @@ def test_exposure_lists_map_extras_and_free_text_modes():
     bar = {"id": "b", "type": "bar", "field": "first", "tooltip": {"extra": [note, SWIM]}}
     [e] = settings.exposure(_spec(bar), FORM2)
     assert (e.field, e.where, e.sensitive) == ("note", "tooltip on b", True)
+
+
+# -- through the page API -------------------------------------------------------------
+
+
+async def test_the_page_and_custom_frames_carry_tip_values(client, kobo):
+    views.clear_caches()
+    kobo.load(sample.CONTENT, sample.rows())
+    o = await helpers.owner("bob")
+    await helpers.account(o)
+    d, pid = await helpers.dashboard(o)
+    await poller.poll(pid)
+    bar = {**BAR, "tooltip": {"extra": [MEAN_HOURS]}}
+    own = {"id": "own", "type": "custom", "html": "<p>hi</p>", "uses": ["b"]}
+    spec = {"pages": [{"id": "p", "rows": [{"widgets": [bar]}, {"widgets": [own]}]}]}
+    async with db.session() as s:
+        d = await s.get(Dashboard, d.id)
+        _, problems = await views.save_spec(s, d, spec, "mcp")
+        assert problems == []
+        await access.set_access(s, d, "public")
+    page = (await client.get(f"/api/d/{d.slug}/page")).json()
+    [shown], [frame] = page["rows"]
+    assert shown["tooltip"]["extra"][0]["label"] == "Average hours"
+    assert tips(shown["categories"])["swim"] == {"hrs": 4.0}
+    assert tips(frame["data"]["b"]["categories"])["swim"] == {"hrs": 4.0}
