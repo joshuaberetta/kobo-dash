@@ -6,6 +6,7 @@ import { Choropleth } from "./Choropleth";
 import { Custom } from "./Custom";
 import { MapPoints } from "./MapPoints";
 import { Matrix } from "./Matrix";
+import { Narrative } from "./Narrative";
 import { Ranking } from "./Ranking";
 import { DataTable } from "./DataTable";
 import { Donut } from "./Donut";
@@ -59,5 +60,7 @@ export function Widget({ w, hero, dark, basemap, filters, language, dataVersion 
       return <Choropleth w={w} basemap={basemap} />;
     case "custom":
       return <Custom w={w} dark={dark} />;
+    case "narrative":
+      return <Narrative w={w} />;
   }
 }

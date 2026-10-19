@@ -138,6 +138,10 @@ def available(w: Any, payload: dict[str, Any], form: forms.Form) -> dict[str, di
                 out[f"{wid}.area:{a['code']}.{op}"] = _entry(
                     a.get(op), "pct" if op == "pct" else "count", n, wid, label=a["label"]
                 )
+    title = payload.get("title")
+    if title:
+        for entry in out.values():
+            entry["title"] = title
     return out
 
 

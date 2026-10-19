@@ -217,7 +217,7 @@ export function Inspector(props: Props) {
   };
   const o = w.options ?? {};
   const info = typeInfo(w.type);
-  const base = !["text", "custom"].includes(w.type);
+  const base = !["text", "custom", "narrative"].includes(w.type);
   const field = fields.find((f) => f.xpath === w.field);
   const users = usedBy(props.spec, w.id);
 
@@ -337,6 +337,20 @@ export function Inspector(props: Props) {
         <TextBox label="Markdown" multiline value={w.markdown} onChange={(v) => set("markdown", v ?? "")} />
       )}
 
+      {w.type === "narrative" && (
+        <>
+          <Choice label="Kind" value={w.kind ?? "synthesis"} onChange={(v) => set("kind", v, false)}
+            options={[["primary", "Survey findings"], ["secondary", "Secondary sources"], ["synthesis", "Synthesis"]]} />
+          <TextBox label="Text" multiline value={w.body} onChange={(v) => set("body", v ?? "")} />
+          <small className="ed-hint">
+            Survey numbers are placeholders such as {"{{w1.n}}"} or {"{{w2.pct:yes}}"}, filled from the data;
+            cite a finding from your evidence library as {"[[its_key]]"} in the sentence that uses its figures.
+            Typed values for numbers no widget shows go under Advanced, as <code>values</code>.
+            It stays a draft, seen only by you.
+          </small>
+        </>
+      )}
+
       {w.type === "custom" && (
         <>
           <Labeled label="HTML" hint="Runs in a sandbox with no network; the page posts it the data of the widgets below.">
@@ -345,7 +359,7 @@ export function Inspector(props: Props) {
           <Num label="Height (px)" value={w.height} min={100} max={3000} placeholder="400" onChange={(v) => set("height", v)} />
           <fieldset className="ed-field">
             <legend className="ed-label">Data it gets</legend>
-            {widgets(props.spec).filter((x) => x.id !== w.id && !["custom", "text"].includes(x.type)).map((x) => (
+            {widgets(props.spec).filter((x) => x.id !== w.id && !["custom", "text", "narrative"].includes(x.type)).map((x) => (
               <Check key={x.id} label={`${typeInfo(x.type).label}: ${typeof x.title === "string" ? x.title : x.id}`}
                 value={(w.uses ?? []).includes(x.id)}
                 onChange={(v) => set("uses", v ? [...(w.uses ?? []), x.id] : (w.uses ?? []).filter((u: string) => u !== x.id), false)} />

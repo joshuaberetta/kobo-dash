@@ -372,3 +372,27 @@ svg.chart .area-shape.picked { stroke: var(--text-primary); stroke-width: 2; }
 .viz-root[data-pills="solid"] .tabs button[aria-selected="true"] {
   background: var(--header-mark-fill); color: var(--header-mark-ink);
 }
+
+/* -- narratives (widgets/Narrative.tsx) -------------------------------------- */
+.narrative { font-size: 0.95rem; line-height: 1.55; }
+.narrative-secondary, .narrative-synthesis { border-left: 3px solid var(--axis); padding-left: 0.85rem; }
+.narrative-head { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.35rem; }
+.narrative-kind { color: var(--text-muted); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em;
+  text-transform: uppercase; }
+.narrative-draft { font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.45rem; border-radius: 999px;
+  border: 1px dashed var(--text-muted); color: var(--text-secondary); }
+.narrative-value { font-weight: 600; font-variant-numeric: tabular-nums; border-bottom: 1px dotted var(--axis); }
+.narrative-value.missing { color: var(--critical); }
+.cite { font-size: 0.7em; line-height: 0; margin-left: 0.1em; }
+.cite a { color: var(--accent); text-decoration: none; }
+.cite.missing { color: var(--critical); }
+.narrative-sources { list-style: none; margin: 0.75rem 0 0; padding: 0.6rem 0 0; border-top: 1px solid var(--grid);
+  font-size: 0.8rem; color: var(--text-secondary); }
+.narrative-source { display: flex; gap: 0.5rem; margin-bottom: 0.4rem; }
+.narrative-source.archived, .narrative-source.missing { color: var(--critical); }
+.cite-n { flex: none; min-width: 1.2rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cite-n::after { content: "."; }
+.narrative-quote { display: block; margin: 0.15rem 0; font-style: italic; color: var(--text-muted); }
+.narrative-ref { display: block; }
+.narrative-ref a { color: var(--accent); }
+.narrative-details p { margin: 0 0 0.5rem; }

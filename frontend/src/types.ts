@@ -133,6 +133,45 @@ export type TablePayload = Common & {
 
 export type TextPayload = { id: string; type: "text"; markdown: string };
 
+/** A placeholder's value (narrative.py `available`). */
+export type NarrativeValue = {
+  value: number | string | null;
+  kind: "pct" | "count" | "number" | "label" | "date";
+  n?: number | null;
+  widget?: string;
+  /** The widget's title, when it has one. */
+  title?: string;
+  label?: string;
+  missing?: boolean;
+  suppressed?: boolean;
+};
+
+/** A cited finding (narrative.citation): numbered in order of first use on the page. */
+export type Citation = {
+  key: string;
+  n: number;
+  missing?: boolean;
+  claim?: string | null;
+  quote?: string;
+  locator?: string | null;
+  citable?: boolean;
+  source?: { key: string; kind: string; title: string; org: string; published?: string | null;
+    url: string; accessed: string };
+};
+
+export type NarrativePayload = {
+  id: string;
+  type: "narrative";
+  title?: string | null;
+  kind: "primary" | "secondary" | "synthesis";
+  body: string;
+  values: Record<string, NarrativeValue>;
+  cites: string[];
+  citations: Citation[];
+  describes: "all";
+  draft?: boolean;
+};
+
 export type Widget =
   | MatrixPayload
   | RankingPayload
@@ -144,7 +183,8 @@ export type Widget =
   | HistogramPayload
   | TimelinePayload
   | TablePayload
-  | TextPayload;
+  | TextPayload
+  | NarrativePayload;
 
 export type Filter = {
   id: string;
