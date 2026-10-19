@@ -1,6 +1,26 @@
 # Desk research, triangulation and narrative in dashboards — Plan
 
-Status: **planned** (2026-10-19); step 1 in progress on branch `evidence-1` (here) and `dash-evidence-1` (kobo-mcp). `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets". The owner's own agent (Claude Desktop or any MCP client, with its own web search, files and model) does the desk research, the secondary analysis and the writing. kobo-dash stores what it hands over, checks it in code, and shows it in the dashboard beside the live numbers, with citations and a reference list. This follows `../ven-eq-rna`'s secondary layer (`plans/secondary-data-triangulation.md`, `backend/secondary/`, `skills/curate-secondary-source/`), but not its server-side pipeline.
+Status: **step 1 done** (2026-10-19), on branch `evidence-1` here and `dash-evidence-1` in kobo-mcp; step 0 (a manual dry run in Claude Desktop) is still to do. `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets".
+
+Progress:
+- **Step 1: done** (2026-10-19).
+  - kobo-dash:
+    - `evidence.py`: the checks (figures in each claim language against the quote, the value, units, dates, https links, keys) and the library (save all or nothing, list, archive and restore, delete);
+    - migration `0007_evidence`: `evidence_sources` and `evidence_findings`;
+    - the API: `GET`/`PUT /api/evidence` and `POST /api/evidence/archive`;
+    - `/admin/evidence`: sources as cards with their findings (each claim language, the quote, the facts), theme chips, show archived, archive, restore and delete. The dashboards list has an Evidence card.
+  - kobo-mcp `tools/evidence.py`: `save_evidence`, `list_evidence` and `archive_evidence`, with the curation rules in the descriptions, a sentence in the server instructions, and homepage rows and a "Desk research" bullet.
+  - **Tests:** kobo-dash's 41 in `tests/test_evidence.py` (the figure reader on English, Spanish and French formats and scale words, each check, one transaction, per-owner libraries, archiving, limits, the admin page with hostile text); kobo-mcp's 908 pass, 2 of them new.
+  - **Acceptance: passed, 2026-10-19.** kobo-mcp's `scripts/verify_evidence_tools.py` starts the kobo-dash web process locally on a fresh database and runs the tools against it with real signed assertions: save, a rounded figure refused with its message, list by theme, archive (gone from the list, `citable: false` when included), and restore.
+  - **Changed from the design while building:**
+    - **Figures are checked against the quote, not only the value against the claim.** Every number in each language of a claim must be a number in the quote. A written number can mean more than one value ("12,400" is 12,400 in English and 12.4 in Spanish), and a match on any of them passes. Scale words are read in English, Spanish, French and Portuguese ("4,1 millones" = "4.1 million"). Years from 1900 to 2100 and dates are skipped. Digits joined to letters ("VE14", "ADM1") are not figures.
+    - **The quote is required,** and so is `accessed`.
+    - **Area codes aren't checked on save** (see "Evidence library").
+    - **Saving doesn't un-archive:** a record the owner archived stays archived, and the result lists it.
+    - **No edit form in the admin page:** owners archive or delete; their agent edits.
+    - **Deleting** a source deletes its findings. Step 3 adds the refusal while one is cited.
+    - **Limits:** 500 sources and 2,000 findings per owner, 500 records and 1 MB per save.
+  - **Not checked here:** the admin page's look in a browser (it has no browser test yet). `tests/test_settings.py::test_indexing_and_embedding` fails in a fresh worktree, on `main` as well as here; it looks like the unbuilt viewer.
 
 ## What ven-eq-rna did, and what carries over
 

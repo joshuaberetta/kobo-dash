@@ -985,7 +985,7 @@ def _finding_item(f: dict, h: str) -> str:
         facts.append(esc(f["locator"]))
     if f["value"] is not None:
         unit = "%" if f["unit"] == "pct" else f" {f['unit']}"
-        facts.append(f"value {esc(f'{f["value"]:g}')}{esc(unit)}")
+        facts.append(f"value {esc(f'{f["value"]:.15g}')}{esc(unit)}")
     if f["area"]:
         name = f" ({f['area']['name']})" if f["area"]["name"] else ""
         facts.append(f"area {esc(f['area']['code'] + name)}")

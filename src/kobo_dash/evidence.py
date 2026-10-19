@@ -232,10 +232,10 @@ def finding_problems(f: FindingIn) -> list[str]:
                 "passage they come from."
             )
         if f.value is not None and not _in(f.value, figures(text)):
-            out.append(f"{where}: the value {f.value:g} isn't in the claim.")
+            out.append(f"{where}: the value {f.value:.15g} isn't in the claim.")
     if f.value is not None:
         if not _in(f.value, in_quote):
-            out.append(f"value: {f.value:g} isn't a figure in the quote.")
+            out.append(f"value: {f.value:.15g} isn't a figure in the quote.")
         if f.unit is None:
             out.append("value: give its unit too (count, people, households, pct, ...).")
         elif f.unit == "pct" and not 0 <= f.value <= 100:

@@ -100,8 +100,8 @@ def test_years_in_a_claim_need_no_quote():
 
 def test_the_value_must_be_in_the_claim_and_the_quote():
     problems = check(value=4_200_000)
-    assert "findings[0] hno_wash_pin value: 4.2e+06 isn't a figure in the quote." in problems
-    assert any("claim (es): the value 4.2e+06 isn't in the claim" in p for p in problems)
+    assert "findings[0] hno_wash_pin value: 4200000 isn't a figure in the quote." in problems
+    assert any("claim (es): the value 4200000 isn't in the claim" in p for p in problems)
     assert any("give its unit" in p for p in check(unit=None))
 
 
