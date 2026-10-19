@@ -1,6 +1,6 @@
 # Several sources in one dashboard: joins, rounds and uploaded tables — Plan
 
-Status: **steps 1 and 2 of 6 done** (2026-10-19): step 1 on branch `sources` here and `dash-sources` in kobo-mcp, step 2 on `datasets` and `dash-datasets` (branched from those). `dashboards-plan.md` points here from "Later".
+Status: **steps 1–3 of 6 done** (2026-10-19), each on a branch from the one before: `sources`, `datasets` and `joins` here, and `dash-sources`, `dash-datasets` and `dash-joins` in kobo-mcp. `dashboards-plan.md` points here from "Later".
 
 Progress:
 - **Step 1, sources: done** (2026-10-19).
@@ -60,6 +60,26 @@ Progress:
     - **An input whose owner is `not_manager` contributes no rows** (the report lists it under `withdrawn`). The implicit `main` still answers 409, as in step 1.
     - **Fix found on the way:** in a grouped bar, an answer outside the form's choices (often a code only one round used) read as "hidden" in the groups without it, as if `min_n` had hidden it. It is now 0.
     - **Not yet:** the editor lists the default dataset's fields only, and the admin page doesn't show the report. Both come in step 6.
+- **Step 3, joins and repeats: done** (2026-10-19).
+  - Built:
+    - `spec.py`: `Input.repeat`; the `lookup` and `rollup` steps (`On`, `RollupMeasure`). A dataset may read only `main` or a dataset defined before it, and a prefix can't be `calc`.
+    - `datasets.py`:
+      - `entries` (repeat entries, nested ones too), `_repeat_form`, `Other` and `keyed`;
+      - the two steps and their report entries: lookup (matched, unmatched, ambiguous, the share matched, duplicate, unmatched and unused keys with samples, rows dropped) and rollup (rows with and without matches, orphans with samples);
+      - `check` in definition order.
+    - `views.data` builds what a dataset reads first, and caches each by its definition with the keys of what it reads. `preview_dataset` builds after the saved spec's other datasets, so a join can be tried on them.
+    - kobo-mcp: the join and repeat help, and `dash_fixture.py setup-linked`.
+  - **Tests:** kobo-dash has 500 unit tests (`tests/sample_households.py` by hand, `test_joins.py`) and 4 live tests (`tests/live/test_live_joins.py` is new). kobo-mcp has 909.
+  - **Acceptance: passed, 2026-10-19.**
+    - `sample_households.py`: household sizes 3, 1, 0, 2 and 1, with 3 under-5s; members by district (4 and 3) through a lookup of their submission; the registry lookup matched 2 of 5 (40%), refused HH04's duplicate key, and listed HH09 as unused. With `first` and `latest` HH04 gets v1 and v3. `keep: matched` drops the 2 unmatched; orphans are counted when households are filtered.
+    - **Live on kf:** two throwaway projects with ids typed differently ("HH-01" / "hh01", "hh02" / "HH 02") matched 100% after `normalize`. The members repeat (ages 3, 40 and 70) rolled up to sizes 2 and 1 and one under-5.
+  - **Changed from the design, or settled, while building:**
+    - **The "messy registry list" is a second Kobo project** (a registration form), since uploaded tables come in step 4. The joins don't care where a dataset's rows come from.
+    - **A repeat entry's `_parent` is its submission's `_row`,** even inside another repeat, and its `_row` is `<alias>:<_id>:<repeat>:<n>`. Entries carry their submission's metadata (`_submission_time`, `_validation_status`, …), so date filters work on them. Questions in a repeat nested inside the one read stay out of the dataset.
+    - **Main has `_row` only for joins:** when a lookup or rollup reads `main`, its `_row` is worked out as `<alias>:<_id>`. Main's rows and form stay as they are.
+    - **Keys:** numbers and text match when they read the same (12, 12.0 and "12"). Text is otherwise compared exactly, so `normalize` both sides first.
+    - **Rollup with no matching rows:** `count` and `any` give 0, the rest no value, and `all` no value (not a vacuous yes).
+    - **Lookup with duplicates refused:** those rows get no values and are counted as `ambiguous`, not `unmatched`.
 
 Asked for (2026-10-19):
 - a dashboard can draw on **more than one Kobo project**;

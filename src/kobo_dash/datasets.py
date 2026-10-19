@@ -44,8 +44,9 @@ _CAST_TYPES = {
     "text": (forms.TEXT, "text"),
     "select_one": (forms.SELECT_ONE, "select_one"),
 }
-# Fields every dataset row has, besides the source's own metadata.
-SOURCE, ROW, ROUND = "_source", "_row", "_round"
+# Fields every dataset row has, besides the source's own metadata; and a repeat
+# entry's parent submission and place in it.
+SOURCE, ROW, ROUND, PARENT, INDEX = "_source", "_row", "_round", "_parent", "_index"
 
 
 @dataclass
@@ -57,6 +58,25 @@ class Input:
     rows: list[engine.Row] | None
     # The owner no longer owns or manages the project: its rows aren't read.
     withdrawn: bool = False
+
+
+@dataclass
+class Other:
+    """A dataset a lookup or rollup reads: its form, and its rows (None: form only).
+    `alias` is set for the implicit main, whose rows have no `_row`: it is worked out
+    as `<alias>:<_id>`, so repeats' `_parent` can join it."""
+
+    form: forms.Form
+    rows: list[engine.Row] | None
+    alias: str | None = None
+
+    def has(self, xpath: str) -> bool:
+        return self.form.get(xpath) is not None or (xpath == ROW and self.alias is not None)
+
+    def value(self, row: engine.Row, xpath: str) -> Any:
+        if xpath == ROW and self.alias is not None and ROW not in row:
+            return f"{self.alias}:{row.get('_id')}"
+        return engine.raw(row, xpath)
 
 
 @dataclass
@@ -82,6 +102,7 @@ class _Run:
     report: list[dict[str, Any]]
     learned: dict[str, list[str]]
     known: dict[str, list[str]]  # learned choices from an earlier run, by field
+    others: dict[str, Other]  # the datasets lookups and rollups may read
 
     def problem(self, where: str, text: str) -> None:
         self.problems.append(f"dataset {self.dataset}, {where}: {text}")
@@ -422,6 +443,210 @@ def _dedupe(st: specs.Dedupe, f: forms.Form, rows, run: _Run, where: str):
     return f, rows
 
 
+def keyed(value: Any) -> str | None:
+    """A join key: answered values as text, whole numbers without a decimal point, so
+    12, 12.0 and "12" all match. Text is compared as it is: normalize it first."""
+    if not engine.answered(value) or isinstance(value, list | dict):
+        return None
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return str(int(value)) if float(value).is_integer() else str(value)
+    return str(value)
+
+
+def _other(st: Any, f: forms.Form, run: _Run, where: str) -> Other | None:
+    """The dataset a lookup or rollup reads, if it and the keys are there."""
+    other = run.others.get(st.dataset)
+    if other is None:
+        run.problem(where, f"dataset {st.dataset!r} isn't available here.")
+        return None
+    ok = True
+    for pair in st.on:
+        if f.get(pair.field) is None:
+            run.problem(where, f"{pair.field!r} isn't in the data at that point.")
+            ok = False
+        if not other.has(pair.other):
+            run.problem(where, f"{pair.other!r} isn't in dataset {st.dataset!r}.")
+            ok = False
+    return other if ok else None
+
+
+def _index(st: Any, other: Other) -> tuple[dict[tuple, list[engine.Row]], int]:
+    """The other dataset's rows by key, and how many had no key."""
+    by: dict[tuple, list[engine.Row]] = {}
+    keyless = 0
+    for o in other.rows or []:
+        key = tuple(keyed(other.value(o, p.other)) for p in st.on)
+        if None in key:
+            keyless += 1
+            continue
+        by.setdefault(key, []).append(o)
+    return by, keyless
+
+
+def _own_key(st: Any, r: engine.Row) -> tuple | None:
+    key = tuple(keyed(engine.raw(r, p.field)) for p in st.on)
+    return None if None in key else key
+
+
+def _samples(keys: Any) -> list[str]:
+    return [" + ".join(k) for k in list(keys)[:SAMPLES]]
+
+
+def _lookup(st: specs.Lookup, f: forms.Form, rows, run: _Run, where: str):
+    other = _other(st, f, run, where)
+    if other is None:
+        return f, rows
+    brought = {}
+    for x in st.fields:
+        q = other.form.get(x)
+        if q is None:
+            run.problem(where, f"{x!r} isn't in dataset {st.dataset!r}.")
+        elif q.repeat:
+            run.problem(where, f"{x!r} is inside a repeat in {st.dataset!r}; read it there.")
+        else:
+            brought[x] = replace(q, xpath=f"{st.as_}:{x}")
+    if st.duplicates == "latest" and not other.has(st.order):
+        run.problem(where, f"{st.order!r} isn't in dataset {st.dataset!r}.")
+        return f, rows
+    questions = {**f.questions, **{q.xpath: q for q in brought.values()}}
+    if rows is not None:
+        by, _ = _index(st, other)
+        repeated = {k for k, v in by.items() if len(v) > 1}
+        matched = unmatched = ambiguous = keyless = 0
+        missed: dict[tuple, None] = {}
+        used: set[tuple] = set()
+        kept = []
+        for r in rows:
+            key = _own_key(st, r)
+            found = by.get(key) if key is not None else None
+            if key is None:
+                keyless += 1
+            elif not found:
+                unmatched += 1
+                missed[key] = None
+            elif len(found) > 1 and st.duplicates == "refuse":
+                ambiguous += 1
+                used.add(key)
+                found = None
+            if found:
+                if len(found) > 1 and st.duplicates == "latest":
+                    one = max(found, key=lambda o: _order(other.value(o, st.order)))
+                else:
+                    one = found[0]
+                matched += 1
+                used.add(key)  # type: ignore[arg-type]
+                for x in brought:
+                    v = other.value(one, x)
+                    if engine.answered(v):
+                        r[f"{st.as_}:{x}"] = v
+            if found or st.keep == "all":
+                kept.append(r)
+        with_key = len(rows) - keyless
+        run.report.append(
+            {
+                "where": where,
+                "op": "lookup",
+                "dataset": st.dataset,
+                "matched": matched,
+                "unmatched": unmatched,
+                "ambiguous": ambiguous,
+                "without_key": keyless,
+                "matched_pct": round(100 * matched / with_key, 1) if with_key else None,
+                "duplicate_keys": len(repeated),
+                "duplicate_samples": _samples(repeated),
+                "unmatched_samples": _samples(missed),
+                # Keys of the other dataset no row asked for.
+                "unused": len(set(by) - used),
+                "unused_samples": _samples(k for k in by if k not in used),
+                "dropped": len(rows) - len(kept),
+            }
+        )
+        rows = kept
+    return _with(f, questions), rows
+
+
+def _aggregate(m: specs.RollupMeasure, found: list[engine.Row], other: Other, order: str):
+    chosen = [o for o in found if all(engine.matches(o, c, other.form) for c in m.where)]
+    if m.op == "count":
+        return len(chosen)
+    if m.op == "any":
+        return 1 if chosen else 0
+    if m.op == "all":
+        return (1 if len(chosen) == len(found) else 0) if found else None
+    if m.op == "latest":
+        dated = [o for o in chosen if engine.answered(other.value(o, m.field))]
+        if not dated:
+            return None
+        return other.value(max(dated, key=lambda o: _order(other.value(o, order))), m.field)
+    values = [other.value(o, m.field) for o in chosen]
+    if m.op == "distinct":
+        return len({str(v) for v in values if engine.answered(v)})
+    nums = [n for n in (engine.number(v) for v in values) if n is not None]
+    if not nums:
+        return None
+    if m.op == "sum":
+        out = sum(nums)
+    elif m.op == "mean":
+        out = sum(nums) / len(nums)
+    else:
+        out = min(nums) if m.op == "min" else max(nums)
+    return int(out) if float(out).is_integer() else round(out, 6)
+
+
+def _rollup(st: specs.Rollup, f: forms.Form, rows, run: _Run, where: str):
+    other = _other(st, f, run, where)
+    if other is None:
+        return f, rows
+    questions = dict(f.questions)
+    measures = []
+    for m in st.measures:
+        fields = [m.field] if m.field else []
+        fields += [c.field for c in m.where]
+        missing = [x for x in fields if not other.has(x)]
+        if missing:
+            run.problem(where, f"measure {m.id}: {missing[0]!r} isn't in dataset {st.dataset!r}.")
+            continue
+        name = f"{st.as_}:{m.id}"
+        if m.op == "latest":
+            q = other.form.get(m.field)  # type: ignore[arg-type]
+            questions[name] = replace(q, xpath=name, repeat=None)  # type: ignore[arg-type]
+        else:
+            questions[name] = forms.Question(name, "decimal", forms.NUMBER, m.id)
+        measures.append(m)
+    if rows is not None:
+        by, keyless_other = _index(st, other)
+        seen: set[tuple] = set()
+        with_children = keyless = 0
+        for r in rows:
+            key = _own_key(st, r)
+            if key is None:
+                keyless += 1
+                continue
+            seen.add(key)
+            found = by.get(key, [])
+            with_children += bool(found)
+            for m in measures:
+                v = _aggregate(m, found, other, st.order)
+                if v is not None:
+                    r[f"{st.as_}:{m.id}"] = v
+        orphans = {k: None for k in by if k not in seen}
+        run.report.append(
+            {
+                "where": where,
+                "op": "rollup",
+                "dataset": st.dataset,
+                "with_rows": with_children,
+                "without_rows": len(rows) - keyless - with_children,
+                "without_key": keyless,
+                # Rows of the other dataset that belong to no row here.
+                "orphans": sum(len(by[k]) for k in orphans),
+                "orphan_samples": _samples(orphans),
+                "other_without_key": keyless_other,
+            }
+        )
+    return _with(f, questions), rows
+
+
 _STEPS = {
     "rename": _rename,
     "keep": _keep_drop,
@@ -434,6 +659,8 @@ _STEPS = {
     "normalize": _normalize,
     "where": _where,
     "dedupe": _dedupe,
+    "lookup": _lookup,
+    "rollup": _rollup,
 }
 
 
@@ -446,22 +673,65 @@ def _steps(steps: list[Any], f: forms.Form, rows, run: _Run, place: str):
 # -- inputs and the append ----------------------------------------------------------
 
 
-def _start(src: Input, appending: bool):
-    """The input's form and a copy of its rows, with the dataset metadata added."""
-    questions = dict(src.form.questions)
+def entries(row: engine.Row, path: str) -> list[dict[str, Any]]:
+    """A repeat group's entries in a submission, also when it sits inside other
+    repeats (KB §5.4: `"grp/rep": [{"grp/rep/q": ...}]`, nested the same way)."""
+    value = row.get(path)
+    if isinstance(value, list):
+        return [e for e in value if isinstance(e, dict)]
+    out: list[dict[str, Any]] = []
+    for k, v in row.items():
+        if isinstance(v, list) and path.startswith(f"{k}/"):
+            for e in v:
+                if isinstance(e, dict):
+                    out += entries(e, path)
+    return out
+
+
+def _repeat_form(f: forms.Form, path: str, run: _Run, where: str) -> forms.Form | None:
+    """The questions of one repeat group (not of repeats inside it), as top-level
+    fields of their own dataset."""
+    inside = {x: replace(q, repeat=None) for x, q in f.questions.items() if q.repeat == path}
+    if not inside:
+        run.problem(where, f"{path!r} isn't a repeat group with questions in the form.")
+        return None
+    return _with(f, inside)
+
+
+def _start(src: Input, inp: specs.Input, appending: bool, run: _Run):
+    """The input's form and a copy of its rows, with the dataset metadata added: one
+    row per submission, or per entry of a repeat group."""
+    f = src.form
+    if inp.repeat:
+        f = _repeat_form(f, inp.repeat, run, f"input {src.alias}")
+        if f is None:
+            return None, None
+    questions = dict(f.questions)
     questions[SOURCE] = forms.Question(SOURCE, SOURCE, forms.TEXT, "Source")
     questions[ROW] = forms.Question(ROW, ROW, forms.TEXT, "Row")
+    if inp.repeat:
+        questions[PARENT] = forms.Question(PARENT, PARENT, forms.TEXT, "Submission")
+        questions[INDEX] = forms.Question(INDEX, INDEX, forms.NUMBER, "Entry")
     rows = None
     if src.rows is not None:
         rows = []
         for r in [] if src.withdrawn else src.rows:
-            row = dict(r)
-            row[SOURCE] = src.alias
-            row[ROW] = f"{src.alias}:{r.get('_id')}"
-            if appending:
-                row[ROUND] = src.alias
-            rows.append(row)
-    return _with(src.form, questions), rows
+            parent = f"{src.alias}:{r.get('_id')}"
+            if inp.repeat:
+                # The submission's metadata goes with each entry (its date, status...).
+                meta = {k: r[k] for k in forms.META if k in r}
+                made = [
+                    {**meta, **e, PARENT: parent, INDEX: i, ROW: f"{parent}:{inp.repeat}:{i}"}
+                    for i, e in enumerate(entries(r, inp.repeat), 1)
+                ]
+            else:
+                made = [{**r, ROW: parent}]
+            for row in made:
+                row[SOURCE] = src.alias
+                if appending:
+                    row[ROUND] = src.alias
+                rows.append(row)
+    return _with(f, questions), rows
 
 
 def _merge(parts: list[tuple[str, forms.Form]], run: _Run) -> tuple[forms.Form, dict]:
@@ -505,16 +775,18 @@ def run(
     d: specs.DatasetDef,
     sources: dict[str, Input],
     *,
+    others: dict[str, Other] | None = None,
     areas: calc.Areas | None = None,
     boundaries: dict[str, Any] | None = None,
     learned: dict[str, list[str]] | None = None,
 ) -> Built:
-    """Build a dataset from its sources (each an Input by alias). With rows=None in
-    the inputs, only the form and the problems. `learned` is an earlier run's, for
-    cast-to-select_one choices when building a form without rows."""
+    """Build a dataset from its sources (each an Input by alias) and the datasets its
+    lookups and rollups read (`others`, by id). With rows=None in the inputs, only the
+    form and the problems. `learned` is an earlier run's, for cast-to-select_one
+    choices when building a form without rows."""
     first = next(iter(sources.values()), None)
     language = first.form.language if first else None
-    r = _Run(d.id, language, [], [], {}, learned or {})
+    r = _Run(d.id, language, [], [], {}, learned or {}, others or {})
     appending = len(d.from_) > 1
     parts: list[tuple[str, forms.Form]] = []
     all_rows: list[engine.Row] | None = None
@@ -527,7 +799,9 @@ def run(
             continue
         if src.withdrawn:
             withdrawn.append(inp.source)
-        f, rows = _start(src, appending)
+        f, rows = _start(src, inp, appending, r)
+        if f is None:
+            continue
         f, rows = _steps(inp.steps, f, rows, r, f"input {inp.source}, ")
         parts.append((inp.source, f))
         if rows is not None:
@@ -589,7 +863,10 @@ def check(
         if unknown or any(i.source not in sources for i in d.from_):
             continue
         inputs = {i.source: Input(i.source, sources[i.source], None) for i in d.from_}
-        built = run(d, inputs, boundaries=boundaries)
+        others = {x: Other(f, None, first if x == specs.MAIN else None) for x, f in found.items()}
+        if any(x not in others for x in d.uses()):
+            continue  # what it reads isn't known yet
+        built = run(d, inputs, others=others, boundaries=boundaries)
         problems += built.problems
         found[d.id] = built.form
     problems += specs.check(spec, None, boundaries, found)

@@ -8,7 +8,7 @@ silently do nothing.
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from kobo_dash import form as forms
 from kobo_dash import house
@@ -583,6 +583,76 @@ class Dedupe(Strict):
     order: Xpath = "_submission_time"
 
 
+class On(Strict):
+    """A key pair: this dataset's `field` equals the other dataset's `other`."""
+
+    field: Xpath
+    other: Xpath
+
+
+Keys = Annotated[list[On], Field(min_length=1, max_length=5)]
+
+
+# A lookup's or rollup's prefix for the fields it brings (`reg:district`).
+def _not_calc(value: str) -> str:
+    if value == "calc":
+        raise ValueError("`calc` is the calculated fields' prefix; choose another")
+    return value
+
+
+Prefix = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,19}$"), AfterValidator(_not_calc)]
+
+
+class Lookup(Strict):
+    """Many-to-one: each row gets `fields` from the one row of `dataset` whose keys
+    match, as `<as>:<field>`. Several matching rows: refused (no values, counted),
+    or the first, or the latest by `order`. keep "matched" drops rows with no match."""
+
+    op: Literal["lookup"]
+    dataset: Alias
+    as_: Prefix = Field(alias="as")
+    on: Keys
+    fields: Annotated[list[Xpath], Field(min_length=1, max_length=100)]
+    keep: Literal["all", "matched"] = "all"
+    duplicates: Literal["refuse", "first", "latest"] = "refuse"
+    order: Xpath = "_submission_time"
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class RollupMeasure(Strict):
+    """An aggregate of a row's matching rows in the other dataset, those meeting
+    `where`: count, any and all are 0 or 1 when there are none; the rest no value.
+    latest is a field's value on the latest row (by the rollup's `order`)."""
+
+    id: Id
+    op: Literal["count", "sum", "mean", "min", "max", "distinct", "any", "all", "latest"]
+    field: Xpath | None = None
+    where: Annotated[list[Condition], Field(max_length=10)] = []
+
+    @model_validator(mode="after")
+    def _needs(self) -> "RollupMeasure":
+        if self.op not in ("count", "any", "all") and self.field is None:
+            raise ValueError(f"`{self.op}` needs a field")
+        if self.op in ("any", "all") and not self.where:
+            raise ValueError(f"`{self.op}` needs `where`: what to look for")
+        return self
+
+
+class Rollup(Strict):
+    """One-to-many: per row, measures over the rows of `dataset` whose keys match, as
+    `<as>:<id>` (e.g. a household's members: their number, the under-5s)."""
+
+    op: Literal["rollup"]
+    dataset: Alias
+    as_: Prefix = Field(alias="as")
+    on: Keys
+    measures: Annotated[list[RollupMeasure], Field(min_length=1, max_length=30)]
+    order: Xpath = "_submission_time"
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
 Step = Annotated[
     Rename
     | KeepDrop
@@ -593,7 +663,9 @@ Step = Annotated[
     | Coalesce
     | Normalize
     | KeepWhere
-    | Dedupe,
+    | Dedupe
+    | Lookup
+    | Rollup,
     Field(discriminator="op"),
 ]
 Steps = Annotated[list[Step], Field(max_length=50)]
@@ -601,9 +673,12 @@ Steps = Annotated[list[Step], Field(max_length=50)]
 
 class Input(Strict):
     """A source, with steps of its own before inputs are appended. `round` labels its
-    rows in `_round` (whose value is the alias) when there are several inputs."""
+    rows in `_round` (whose value is the alias) when there are several inputs.
+    `repeat`: one row per entry of that repeat group instead of one per submission,
+    with `_parent` (the submission's `_row`) and `_index` (1, 2, ...)."""
 
     source: Alias
+    repeat: Xpath | None = None
     round: Text | None = None
     steps: Steps = []
 
@@ -619,6 +694,11 @@ class DatasetDef(Strict):
 
     def dump(self) -> dict[str, Any]:
         return self.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+    def uses(self) -> list[str]:
+        """The datasets its lookups and rollups read."""
+        steps = [*self.steps, *(st for i in self.from_ for st in i.steps)]
+        return [st.dataset for st in steps if st.op in ("lookup", "rollup")]
 
     @model_validator(mode="after")
     def _unique(self) -> "DatasetDef":
@@ -684,6 +764,14 @@ class Spec(Strict):
             raise ValueError(
                 "with a dataset named main, put its calculated fields in it, not at the top"
             )
+        for i, x in enumerate(self.datasets):
+            before = {MAIN, *ids[:i]} - {x.id}
+            for other in x.uses():
+                if other not in before:
+                    raise ValueError(
+                        f"dataset {x.id!r} reads {other!r}, which must be main or a dataset "
+                        "defined before it"
+                    )
         known = {MAIN, *ids}
         named = [("dataset", self.dataset)]
         named += [

@@ -186,13 +186,18 @@ class Data:
     problems: dict[str, list[str]] = field(default_factory=dict)
 
 
-def used(spec: specs.Spec) -> list[str]:
-    """The datasets a spec's widgets and filters read, in definition order."""
-    wanted = {spec.dataset, *(spec.dataset_of(w) for w in spec.widgets())}
-    for f in spec.filters:
-        wanted.add(f.dataset or spec.dataset)
+def used(spec: specs.Spec, wanted: list[str] | None = None) -> list[str]:
+    """The datasets a spec's widgets and filters read (or `wanted`), with those their
+    lookups and rollups read, in definition order (so each comes after what it reads)."""
+    want = set(wanted) if wanted is not None else {spec.dataset}
+    if wanted is None:
+        want |= {spec.dataset_of(w) for w in spec.widgets()}
+        want |= {f.dataset or spec.dataset for f in spec.filters}
+    for x in reversed(spec.datasets):
+        if x.id in want:
+            want |= set(x.uses())
     order = [specs.MAIN, *(x.id for x in spec.datasets)]
-    return [x for x in order if x in wanted]
+    return [x for x in order if x in want]
 
 
 async def data(
@@ -202,27 +207,55 @@ async def data(
     language: str | None,
     only: list[str] | None = None,
 ) -> Data:
-    """Build the datasets the spec uses (or `only` these). Each is cached per its
-    definition and the versions of what it reads; its form per language."""
+    """Build the datasets the spec uses (or `only` these), and what they read. Each is
+    cached per its definition and the versions of what it reads; its form per
+    language."""
     sources = {x.alias: x.project for x in d.sources}
     if not sources:
         raise NotReady("This dashboard has no project.")
     found, area_versions = await areas(s, d, spec)
     out = Data({}, {}, [[x.alias, x.project_id, x.project.data_version] for x in d.sources])
-    for ds in only or used(spec):
+    # What lookups and rollups read, as built (in the spec's language) and by language.
+    ctx = _Context({}, {}, {}, d.sources[0].alias)
+    for ds in used(spec, only):
         defn = spec.definition(ds)
         if defn is None:
+            main = dashboards.main(d)
             out.forms[ds], out.rows[ds] = await computed(
-                s, d, dashboards.main(d), spec, language, found, area_versions
+                s, d, main, spec, language, found, area_versions
             )
-            continue
-        built, out.forms[ds] = await _explicit(
-            s, defn, sources, spec, language, found, area_versions
-        )
-        out.rows[ds] = built.rows or []
-        out.reports[ds] = built.report
-        out.problems[ds] = built.problems
+            base = out.forms[ds]
+            if language != spec.language:
+                base, _ = await computed(s, d, main, spec, spec.language, found, area_versions)
+            ctx.built[ds] = datasets.Other(base, out.rows[ds], ctx.first)
+            ctx.keys[ds] = _key(main.id, main.data_version, spec.calculated, area_versions)  # type: ignore[union-attr]
+        else:
+            built, out.forms[ds] = await _explicit(
+                s, defn, sources, spec, language, found, area_versions, ctx
+            )
+            ctx.built[ds] = datasets.Other(built.form, built.rows)
+            out.rows[ds] = built.rows or []
+            out.reports[ds] = built.report
+            out.problems[ds] = built.problems
+        ctx.forms[ds] = out.forms[ds]
     return out
+
+
+@dataclass
+class _Context:
+    """The datasets built so far, for those after them: as built (form in the spec's
+    language, and rows), their forms in the requested language, and their cache keys."""
+
+    built: dict[str, datasets.Other]
+    forms: dict[str, forms.Form]
+    keys: dict[str, str]
+    first: str
+
+    def others(self, uses: list[str], by_language: bool) -> dict[str, datasets.Other]:
+        alias = {specs.MAIN: self.first}
+        if by_language:
+            return {x: datasets.Other(self.forms[x], None, alias.get(x)) for x in uses}
+        return {x: self.built[x] for x in uses}
 
 
 async def _inputs(
@@ -251,6 +284,7 @@ async def _explicit(
     language: str | None,
     found: calc.Areas,
     area_versions: list[int],
+    ctx: _Context,
 ) -> tuple[datasets.Built, forms.Form]:
     """A defined dataset, built (cached) and its form in `language`."""
     missing = [i.source for i in defn.from_ if i.source not in sources]
@@ -263,11 +297,18 @@ async def _explicit(
             f"Dataset {defn.id} reads {total} rows; datasets read up to {datasets.MAX_INPUT_ROWS}."
         )
     versions = [[p.id, p.data_version, p.deployed_version_id] for p in read]
-    key = _key(defn.model_dump(mode="json", by_alias=True), versions, area_versions)
+    uses = defn.uses()
+    key = _key(
+        defn.model_dump(mode="json", by_alias=True),
+        versions,
+        area_versions,
+        [ctx.keys[x] for x in uses],
+    )
+    ctx.keys[defn.id] = key
     if key not in _built:
         given = await _inputs(s, defn, read, spec.language, True)
         try:
-            made = datasets.run(defn, given, areas=found)
+            made = datasets.run(defn, given, others=ctx.others(uses, False), areas=found)
         except datasets.TooLarge as exc:
             raise NotReady(str(exc)) from None
         _built.get_or(key, lambda: made)
@@ -275,7 +316,9 @@ async def _explicit(
     lang_key = _key(key, language)
     if lang_key not in _built_forms:
         given = await _inputs(s, defn, read, language, False)
-        schema = datasets.run(defn, given, areas=found, learned=built.learned).form
+        schema = datasets.run(
+            defn, given, others=ctx.others(uses, True), areas=found, learned=built.learned
+        ).form
         _built_forms.get_or(lang_key, lambda: schema)
     return built, _built_forms.get_or(lang_key, lambda: built.form)
 
@@ -463,15 +506,20 @@ async def table_page(
 
 
 async def preview_dataset(s: AsyncSession, d: Dashboard, raw: Any) -> dict[str, Any]:
-    """An unsaved dataset definition, built from the dashboard's sources: its fields,
-    rows, data report and problems (for the owner's agent; nothing is saved). Raises
+    """An unsaved dataset definition, built from the dashboard's sources and the saved
+    spec's other datasets (as if it came after them): its fields, rows, data report
+    and problems (for the owner's agent; nothing is saved). Raises
     pydantic.ValidationError for a definition that isn't valid at all."""
     defn = specs.DatasetDef.model_validate(raw)
     try:
-        language = (await current_spec(s, d))[0].language
+        saved = (await current_spec(s, d))[0]
+        language, before = saved.language, saved.datasets
     except NotReady:
-        language = None
-    spec = specs.parse({"pages": [{"id": "p"}], "language": language, "datasets": [defn.dump()]})
+        language, before = None, []
+    others = [x.dump() for x in before if x.id != defn.id]
+    spec = specs.parse(
+        {"pages": [{"id": "p"}], "language": language, "datasets": [*others, defn.dump()]}
+    )
     problems, _ = await check(s, d, spec)
     got = await data(s, d, spec, language, only=[defn.id])
     f = got.forms[defn.id]

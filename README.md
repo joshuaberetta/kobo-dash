@@ -33,11 +33,12 @@ Built so far:
   `tooltip` picks its rows and adds values worked out per mark, such as the average age
   of those who chose an answer (`engine.tips`, `frontend/src/tips.ts`,
   [`plans/tooltips-plan.md`](plans/tooltips-plan.md)).
-- **Several sources** ([`plans/datasets-plan.md`](plans/datasets-plan.md), steps 1 and 2 of 6
+- **Several sources** ([`plans/datasets-plan.md`](plans/datasets-plan.md), steps 1–3 of 6
   done): a dashboard reads several projects (`dashboard_sources`), owned or managed in
   Kobo; each poll checks the role (`poller.may_read`). Datasets (`datasets.py`) append
-  them as rounds and clean them in typed steps (rename, recode, cast, dedupe, …), with a
-  data report for the owner. Joins and uploaded tables come next.
+  them as rounds and clean them in typed steps (rename, recode, cast, dedupe, …), read
+  repeat groups as their own rows, and join datasets (`lookup`, `rollup`), with a data
+  report for the owner. Uploaded tables come next.
 
 ## Develop
 
