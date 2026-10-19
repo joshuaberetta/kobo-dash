@@ -1,0 +1,419 @@
+// The side panel for one widget: its type, what it shows, how, and where it sits. What
+// the form can't express (conditions, translated texts) is in "Advanced", as JSON.
+import { cloneElement, useEffect, useId, useState, type ReactElement, type ReactNode } from "react";
+import {
+  DATE, GEO, NUMBER, SM, SO, TEXT, TYPES, typeInfo, unavailable, usable, usedBy, widgets,
+  type Field, type Layer, type Spec, type Text, type WidgetSpec,
+} from "./spec";
+
+type Dir = "left" | "right" | "up" | "down" | "own";
+type Props = {
+  w: WidgetSpec;
+  spec: Spec;
+  fields: Field[];
+  layers: Layer[];
+  problems: string[];
+  onChange: (w: WidgetSpec, coalesce?: string) => void;
+  onType: (type: string) => void;
+  onNudge: (dir: Dir) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  onClose: () => void;
+};
+
+export const MEASURES: { op: string; label: string; kinds?: string[] }[] = [
+  { op: "count", label: "Number of responses" },
+  { op: "pct_of_respondents", label: "% of respondents choosing…", kinds: [SO, SM, TEXT] },
+  { op: "pct_of_answers", label: "% of answers that are…", kinds: [SO, SM, TEXT] },
+  { op: "mean", label: "Average", kinds: [NUMBER] },
+  { op: "median", label: "Median", kinds: [NUMBER] },
+  { op: "sum", label: "Total", kinds: [NUMBER] },
+  { op: "min", label: "Lowest", kinds: [NUMBER, DATE] },
+  { op: "max", label: "Highest", kinds: [NUMBER, DATE] },
+  { op: "distinct", label: "Number of different answers" },
+  { op: "mode", label: "Most common answer" },
+  { op: "ordinal_mean", label: "Average on an ordered scale", kinds: [SO] },
+];
+
+/** A control under its label; the label names it by id, so its accessible name is
+ * the label alone (not a select's option texts). */
+export function Labeled(props: { label: string; hint?: ReactNode; children: ReactElement }) {
+  const id = useId();
+  return (
+    <div className="ed-field">
+      <label className="ed-label" htmlFor={id}>{props.label}</label>
+      {cloneElement(props.children, { id })}
+      {props.hint && <small className="ed-hint">{props.hint}</small>}
+    </div>
+  );
+}
+
+/** A spec text: one box, or one per language when it's translated. */
+export function TextBox(props: { label: string; value: Text | undefined; onChange: (v: Text | undefined) => void; placeholder?: string; multiline?: boolean }) {
+  const { value } = props;
+  const Box = (p: { v: string; set: (s: string) => void; label?: string }) =>
+    props.multiline ? (
+      <textarea rows={8} value={p.v} placeholder={props.placeholder} aria-label={p.label} onChange={(e) => p.set(e.target.value)} />
+    ) : (
+      <input type="text" value={p.v} placeholder={props.placeholder} aria-label={p.label} onChange={(e) => p.set(e.target.value)} />
+    );
+  if (value && typeof value === "object")
+    return (
+      <fieldset className="ed-field ed-langs">
+        <legend className="ed-label">{props.label}</legend>
+        {Object.entries(value).map(([lang, v]) => (
+          <div key={lang} className="ed-lang">
+            <small>{lang}</small>
+            {Box({ v, label: `${props.label} (${lang})`, set: (s) => props.onChange({ ...value, [lang]: s }) })}
+          </div>
+        ))}
+      </fieldset>
+    );
+  return (
+    <Labeled label={props.label}>
+      {Box({ v: value ?? "", set: (s) => props.onChange(s === "" ? undefined : s) })}
+    </Labeled>
+  );
+}
+
+function fieldLabel(f: Field) {
+  return f.meta ? f.label : `${f.label}  ·  ${f.xpath}`;
+}
+
+export function FieldPick(props: { label: string; fields: Field[]; kinds?: string[]; value: string | undefined;
+  onChange: (v: string | undefined) => void; optional?: string; hint?: ReactNode }) {
+  const options = usable(props.fields, props.kinds);
+  const known = options.some((f) => f.xpath === props.value);
+  return (
+    <Labeled label={props.label} hint={props.hint}>
+      <select value={props.value ?? ""} onChange={(e) => props.onChange(e.target.value || undefined)}>
+        {props.optional !== undefined && <option value="">{props.optional}</option>}
+        {!known && props.value && <option value={props.value}>{props.value} (not in the form)</option>}
+        {options.filter((f) => !f.meta).length > 0 && (
+          <optgroup label="Questions">
+            {options.filter((f) => !f.meta).map((f) => <option key={f.xpath} value={f.xpath}>{fieldLabel(f)}</option>)}
+          </optgroup>
+        )}
+        {options.some((f) => f.meta) && (
+          <optgroup label="About the submission">
+            {options.filter((f) => f.meta).map((f) => <option key={f.xpath} value={f.xpath}>{f.label}</option>)}
+          </optgroup>
+        )}
+      </select>
+    </Labeled>
+  );
+}
+
+/** An ordered list of fields (table columns, matrix rows, ranking levels). */
+function FieldList(props: { label: string; fields: Field[]; kinds?: string[]; value: string[]; onChange: (v: string[]) => void; hint?: string; max: number }) {
+  const label = (x: string) => props.fields.find((f) => f.xpath === x)?.label ?? x;
+  const rest = usable(props.fields, props.kinds).filter((f) => !props.value.includes(f.xpath));
+  const swap = (i: number, j: number) => {
+    const v = [...props.value];
+    [v[i], v[j]] = [v[j], v[i]];
+    props.onChange(v);
+  };
+  return (
+    <fieldset className="ed-field">
+      <legend className="ed-label">{props.label}</legend>
+      <ol className="ed-list">
+        {props.value.map((x, i) => (
+          <li key={x}>
+            <span title={x}>{label(x)}</span>
+            <button type="button" className="ed-icon" aria-label={`Move ${label(x)} up`} disabled={i === 0} onClick={() => swap(i, i - 1)}>↑</button>
+            <button type="button" className="ed-icon" aria-label={`Move ${label(x)} down`} disabled={i === props.value.length - 1} onClick={() => swap(i, i + 1)}>↓</button>
+            <button type="button" className="ed-icon" aria-label={`Remove ${label(x)}`} disabled={props.value.length === 1}
+              onClick={() => props.onChange(props.value.filter((y) => y !== x))}>✕</button>
+          </li>
+        ))}
+      </ol>
+      {props.value.length < props.max && rest.length > 0 && (
+        <select value="" aria-label={`Add to ${props.label}`} onChange={(e) => e.target.value && props.onChange([...props.value, e.target.value])}>
+          <option value="">+ Add…</option>
+          {rest.map((f) => <option key={f.xpath} value={f.xpath}>{fieldLabel(f)}</option>)}
+        </select>
+      )}
+      {props.hint && <small className="ed-hint">{props.hint}</small>}
+    </fieldset>
+  );
+}
+
+function Num(props: { label: string; value: number | undefined; onChange: (v: number | undefined) => void; min?: number; max?: number; placeholder?: string; hint?: string }) {
+  return (
+    <Labeled label={props.label} hint={props.hint}>
+      <input type="number" value={props.value ?? ""} min={props.min} max={props.max} placeholder={props.placeholder}
+        onChange={(e) => props.onChange(e.target.value === "" ? undefined : Number(e.target.value))} />
+    </Labeled>
+  );
+}
+
+function Check(props: { label: string; value: boolean; onChange: (v: boolean) => void; hint?: string }) {
+  return (
+    <label className="ed-check">
+      <input type="checkbox" checked={props.value} onChange={(e) => props.onChange(e.target.checked)} />
+      <span>{props.label}{props.hint && <small className="ed-hint"> {props.hint}</small>}</span>
+    </label>
+  );
+}
+
+function Choice<T extends string>(props: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <Labeled label={props.label}>
+      <select value={props.value} onChange={(e) => props.onChange(e.target.value as T)}>
+        {props.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </Labeled>
+  );
+}
+
+/** The widget as JSON, for what the form above doesn't cover. */
+function Advanced({ w, onApply }: { w: WidgetSpec; onApply: (w: WidgetSpec) => void }) {
+  const text = JSON.stringify(w, null, 2);
+  const [draft, setDraft] = useState(text);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setDraft(text); setError(null); }, [text]);
+  const apply = () => {
+    try {
+      const v = JSON.parse(draft);
+      if (!v || typeof v !== "object" || Array.isArray(v) || typeof v.id !== "string" || typeof v.type !== "string")
+        throw new Error("A widget is an object with an id and a type.");
+      onApply(v);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <details className="ed-advanced">
+      <summary>Advanced (JSON)</summary>
+      <p className="ed-hint">Everything about this widget, including conditions (<code>where</code>) and
+        translated texts. The server checks it when the preview updates.</p>
+      <textarea className="ed-code" rows={12} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Widget JSON" />
+      {error && <p className="ed-error">{error}</p>}
+      <button type="button" className="btn" onClick={apply} disabled={draft === text}>Apply JSON</button>
+    </details>
+  );
+}
+
+export function Inspector(props: Props) {
+  const { w, fields, layers } = props;
+  const set = (k: string, v: unknown, coalesce = true) => {
+    const next = { ...w };
+    if (v === undefined) delete next[k];
+    else next[k] = v;
+    props.onChange(next, coalesce ? `${w.id}.${k}` : undefined);
+  };
+  const opt = (k: string, v: unknown) => {
+    const options = { ...(w.options ?? {}) };
+    if (v === undefined) delete options[k];
+    else options[k] = v;
+    set("options", Object.keys(options).length ? options : undefined);
+  };
+  const o = w.options ?? {};
+  const info = typeInfo(w.type);
+  const base = !["text", "custom"].includes(w.type);
+  const field = fields.find((f) => f.xpath === w.field);
+  const users = usedBy(props.spec, w.id);
+
+  return (
+    <aside className="ed-panel" aria-label="Edit widget">
+      <div className="ed-panel-head">
+        <h2>{info.label}</h2>
+        <button type="button" className="ed-icon" aria-label="Close" onClick={props.onClose}>✕</button>
+      </div>
+      {props.problems.length > 0 && (
+        <ul className="ed-problems">{props.problems.map((p) => <li key={p}>{p}</li>)}</ul>
+      )}
+      <Labeled label="Type">
+        <select value={w.type} onChange={(e) => props.onType(e.target.value)}>
+          {TYPES.map((t) => {
+            const why = t.type === w.type ? null : unavailable(t.type, fields, layers);
+            return <option key={t.type} value={t.type} disabled={!!why}>{t.label}{why ? ` (${why})` : ""}</option>;
+          })}
+        </select>
+      </Labeled>
+      {w.type !== "text" && <TextBox label="Title" value={w.title} onChange={(v) => set("title", v)} placeholder="Shown above the figure" />}
+      {base && <TextBox label="Note" value={w.note} onChange={(v) => set("note", v)} placeholder="Optional, under the title" />}
+
+      {w.type === "kpi" && <KpiFields {...props} />}
+
+      {(w.type === "bar" || w.type === "donut") && (
+        <>
+          <FieldPick label="Question" fields={fields} kinds={info.kinds} value={w.field} onChange={(v) => set("field", v, false)} />
+          {w.type === "bar" && (
+            <FieldPick label="Split by" fields={fields} kinds={[SO, TEXT]} value={w.by} optional="Nothing" onChange={(v) => set("by", v, false)}
+              hint="A second question: one bar per answer of each." />
+          )}
+          <Num label={w.type === "donut" ? "Segments (the rest is Other)" : "Show the top"} value={o.top} min={1} max={100}
+            placeholder={w.type === "donut" ? "6" : "10"} onChange={(v) => opt("top", v)} />
+          <Choice label="Order" value={o.sort ?? "count"} onChange={(v) => opt("sort", v === "count" ? undefined : v)}
+            options={[["count", "Most common first"], ["form", "As in the form"], ["label", "Alphabetical"]]} />
+          {w.type === "bar" && (
+            <>
+              <Choice label="Labels" value={o.label ?? "pct_count"} onChange={(v) => opt("label", v === "pct_count" ? undefined : v)}
+                options={[["pct_count", "Percent and count"], ["pct", "Percent"], ["count", "Count"]]} />
+              {w.by && <Check label="Stack the split" value={!!o.stack} onChange={(v) => opt("stack", v || undefined)} />}
+              {field?.kind === SO && (
+                <Check label="Ordered scale" hint="(never … always: shaded light to dark)" value={!!o.ordinal}
+                  onChange={(v) => opt("ordinal", v || undefined)} />
+              )}
+            </>
+          )}
+        </>
+      )}
+
+      {w.type === "histogram" && (
+        <>
+          <FieldPick label="Question" fields={fields} kinds={info.kinds} value={w.field} onChange={(v) => set("field", v, false)} />
+          <Num label="Bins" value={o.bins} min={1} max={100} placeholder="10" onChange={(v) => opt("bins", v)} />
+        </>
+      )}
+
+      {w.type === "timeline" && (
+        <>
+          <FieldPick label="Date" fields={fields} kinds={info.kinds} value={w.field} onChange={(v) => set("field", v ?? "_submission_time", false)} />
+          <Choice label="Count per" value={o.period ?? "day"} onChange={(v) => opt("period", v === "day" ? undefined : v)}
+            options={[["day", "Day"], ["week", "Week"], ["month", "Month"]]} />
+          <Check label="Running total" value={!!o.cumulative} onChange={(v) => opt("cumulative", v || undefined)} />
+        </>
+      )}
+
+      {w.type === "table" && (
+        <>
+          <FieldList label="Columns" fields={fields} value={w.columns ?? []} max={50} onChange={(v) => set("columns", v, false)} />
+          <Num label="Rows per page" value={o.page_size} min={1} max={200} placeholder="25" onChange={(v) => opt("page_size", v)} />
+          <Check label="Search box" value={o.search !== false} onChange={(v) => opt("search", v ? undefined : false)} />
+        </>
+      )}
+
+      {(w.type === "matrix" || w.type === "ranking") && (
+        <>
+          <FieldList label={w.type === "matrix" ? "Questions (one bar each)" : "Choices, 1st first"} fields={fields} kinds={[SO]}
+            value={w.fields ?? []} max={w.type === "matrix" ? 30 : 10} onChange={(v) => set("fields", v, false)}
+            hint="They must share one choice list." />
+          {w.type === "matrix" && (
+            <Check label="Diverging scale" hint="(disagree … agree, around a neutral middle)" value={!!o.diverging}
+              onChange={(v) => opt("diverging", v || undefined)} />
+          )}
+          {w.type === "ranking" && <Num label="Show the top" value={w.top} min={1} max={50} placeholder="10" onChange={(v) => set("top", v)} />}
+        </>
+      )}
+
+      {w.type === "map" && (
+        <>
+          <FieldPick label="Location" fields={fields} kinds={[GEO]} value={w.field} onChange={(v) => set("field", v ?? "_geolocation", false)} />
+          <Choice label="Precision" value={String(o.precision ?? 2)} onChange={(v) => opt("precision", v === "2" ? undefined : Number(v))}
+            options={[["0", "About 100 km"], ["1", "About 10 km"], ["2", "About 1 km"], ["3", "About 100 m"], ["4", "About 10 m (identifying)"],
+              ["5", "About 1 m (identifying)"], ["6", "Exact (identifying)"]]} />
+          <Choice label="Area outlines" value={o.boundary ?? ""} onChange={(v) => opt("boundary", v || undefined)}
+            options={[["", "None"], ...layers.map((l): [string, string] => [l.key, l.key])]} />
+          <Check label="Street map underneath" value={o.basemap !== false} onChange={(v) => opt("basemap", v ? undefined : false)} />
+        </>
+      )}
+
+      {w.type === "choropleth" && (
+        <>
+          <FieldPick label="Question naming the area" fields={fields} kinds={info.kinds} value={w.field} onChange={(v) => set("field", v, false)}
+            hint="Its choice names must be the layer's codes." />
+          <Choice label="Map layer" value={w.boundary ?? ""} onChange={(v) => set("boundary", v, false)}
+            options={layers.map((l): [string, string] => [l.key, `${l.key} (${l.areas} areas)`])} />
+          <Choice label="Shade by" value={w.measure ?? "count"} onChange={(v) => set("measure", v === "count" ? undefined : v, false)}
+            options={[["count", "Count"], ["pct", "Percent"]]} />
+          <Check label="Street map underneath" value={!!w.basemap} onChange={(v) => set("basemap", v || undefined, false)} />
+        </>
+      )}
+
+      {w.type === "text" && (
+        <TextBox label="Markdown" multiline value={w.markdown} onChange={(v) => set("markdown", v ?? "")} />
+      )}
+
+      {w.type === "custom" && (
+        <>
+          <Labeled label="HTML" hint="Runs in a sandbox with no network; the page posts it the data of the widgets below.">
+            <textarea className="ed-code" rows={10} spellCheck={false} value={w.html ?? ""} onChange={(e) => set("html", e.target.value)} />
+          </Labeled>
+          <Num label="Height (px)" value={w.height} min={100} max={3000} placeholder="400" onChange={(v) => set("height", v)} />
+          <fieldset className="ed-field">
+            <legend className="ed-label">Data it gets</legend>
+            {widgets(props.spec).filter((x) => x.id !== w.id && !["custom", "text"].includes(x.type)).map((x) => (
+              <Check key={x.id} label={`${typeInfo(x.type).label}: ${typeof x.title === "string" ? x.title : x.id}`}
+                value={(w.uses ?? []).includes(x.id)}
+                onChange={(v) => set("uses", v ? [...(w.uses ?? []), x.id] : (w.uses ?? []).filter((u: string) => u !== x.id), false)} />
+            ))}
+          </fieldset>
+        </>
+      )}
+
+      {base && (
+        <Num label="Hide groups smaller than" value={w.min_n} min={1} max={1000} placeholder="the dashboard's setting"
+          onChange={(v) => set("min_n", v)} />
+      )}
+
+      <div className="ed-group">
+        <span className="ed-label">Position</span>
+        <div className="ed-buttons">
+          <button type="button" className="btn" onClick={() => props.onNudge("left")}>← Left</button>
+          <button type="button" className="btn" onClick={() => props.onNudge("right")}>Right →</button>
+          <button type="button" className="btn" onClick={() => props.onNudge("up")}>↑ Up a row</button>
+          <button type="button" className="btn" onClick={() => props.onNudge("down")}>↓ Down a row</button>
+          <button type="button" className="btn" onClick={() => props.onNudge("own")}>Own row</button>
+        </div>
+        <small className="ed-hint">Or drag it by the handle ⠿.</small>
+      </div>
+
+      <Advanced w={w} onApply={(v) => props.onChange(v)} />
+
+      <div className="ed-buttons ed-foot">
+        <button type="button" className="btn" onClick={props.onDuplicate}>Duplicate</button>
+        <button type="button" className="btn danger" onClick={props.onDelete}
+          title={users.length ? "Custom widgets use its data; they stop getting it." : undefined}>Delete widget</button>
+      </div>
+    </aside>
+  );
+}
+
+function KpiFields({ w, fields, onChange }: Props) {
+  const m = w.measure ?? { op: "count" };
+  const def = MEASURES.find((x) => x.op === m.op) ?? MEASURES[0];
+  const setMeasure = (next: Record<string, unknown>) => onChange({ ...w, measure: next });
+  const setOp = (op: string) => {
+    const d = MEASURES.find((x) => x.op === op)!;
+    if (op === "count") return setMeasure({ op });
+    const keep = usable(fields, d.kinds).some((f) => f.xpath === m.field);
+    const field = keep ? m.field : usable(fields, d.kinds).find((f) => !f.meta)?.xpath ?? usable(fields, d.kinds)[0]?.xpath;
+    const next: Record<string, unknown> = { op, field };
+    if (op.startsWith("pct_")) next.value = fields.find((f) => f.xpath === field)?.choices[0]?.name ?? "";
+    setMeasure(next);
+  };
+  const field = fields.find((f) => f.xpath === m.field);
+  return (
+    <>
+      <Labeled label="Shows">
+        <select value={m.op} onChange={(e) => setOp(e.target.value)}>
+          {MEASURES.map((x) => <option key={x.op} value={x.op}>{x.label}</option>)}
+        </select>
+      </Labeled>
+      {m.op !== "count" && (
+        <FieldPick label="Of" fields={fields} kinds={def.kinds} value={m.field}
+          onChange={(v) => setMeasure({ ...m, field: v, ...(m.op.startsWith("pct_") ? { value: fields.find((f) => f.xpath === v)?.choices[0]?.name ?? "" } : {}) })} />
+      )}
+      {m.op.startsWith("pct_") && (
+        field?.choices.length ? (
+          <Labeled label="The answer">
+            <select value={m.value ?? ""} onChange={(e) => setMeasure({ ...m, value: e.target.value })}>
+              {field.choices.map((c) => <option key={c.name} value={c.name}>{c.label}</option>)}
+            </select>
+          </Labeled>
+        ) : (
+          <Labeled label="The answer">
+            <input type="text" value={m.value ?? ""} onChange={(e) => setMeasure({ ...m, value: e.target.value })} />
+          </Labeled>
+        )
+      )}
+      {!["count", "distinct", "mode"].includes(m.op) && (
+        <Num label="Decimals" value={w.decimals} min={0} max={6} placeholder="1"
+          onChange={(v) => { const next = { ...w }; if (v === undefined) delete next.decimals; else next.decimals = v; onChange(next); }} />
+      )}
+    </>
+  );
+}

@@ -1,6 +1,6 @@
 # Live dashboards from Kobo projects — Plan
 
-Status: **all build steps (0–7) done** (2026-10-19), plus the map basemap (2026-10-19). What's left is under "Later" and "Open questions"; deploying steps 3–7 to staging is a merge away (see the README). This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
+Status: **all build steps (0–7) done** (2026-10-19), plus the map basemap and the layout editor with a restyled admin (2026-10-19). What's left is under "Later" and "Open questions"; deploying steps 3–7 to staging is a merge away (see the README). This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
 
 Progress:
 - **Step 0: done** (2026-10-18). See the step's entry under "Build order".
@@ -389,7 +389,7 @@ v1 settings:
 - **Kobo access:** add, replace or remove the dashboard account per server (username, last used, last error). The token field is write-only.
 - **Danger zone:** delete the dashboard. Two-step confirmation. It deletes our cache only, never Kobo data, and reminds the owner they can unshare the project from `bob_dash`, or delete that account, in Kobo.
 
-The admin page edits settings only; the layout is edited through MCP. A visual editor is "later".
+The settings page edits settings; the layout is edited through MCP or in the layout editor (see "Built after the steps").
 
 ## Data model (Postgres)
 
@@ -474,11 +474,21 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
   - **Before production:** OSM's policy discourages heavy app traffic. A busy production deployment should move to a provider meant for it, or to self-hosted tiles, by changing `TILE_URL` and the credit line.
   - **Tests:** 157 unit tests; the CSP and payload, and no basemap without a `TILE_URL`. The browser test serves stand-in tiles, so the suite sends nothing to OSM. It checks the tiles, the Referer (our origin only), the credit line, that zooming in loads the next zoom's tiles, and that the choropleth has no tiles by default. `REAL_TILES=1` fetches real tiles for a look. That was checked by eye in both themes, with `tests/sample2.py`'s points moved to Nairobi so the tiles show a city.
 
+- **Layout editor and admin restyle** (2026-10-19, user's request). Branch `admin-editor`.
+  - **Admin look:** an app bar (who is signed in, sign out); dashboards as cards with an access badge, a status dot and Edit layout / Settings / Open / Refresh; the settings page as cards beside a section index, with a Layout summary card and a danger zone. Still server-rendered with no scripts (`site.css`). The viewer's password and not-found pages share the look.
+  - **The editor** (`/admin/d/{slug}/layout`; `editor.py`, `frontend/src/editor/`) is the one admin page that runs scripts: a second Vite entry with the viewer's CSP (`script-src 'self'`, `frame-ancestors 'none'`).
+    - The draft lives in the browser. The canvas renders it with the viewer's own widgets, from `POST /admin/api/d/{slug}/preview`, which computes an unsaved spec (`views.page(draft=…)`, payloads cached by the widget's content rather than a revision). It works on offline dashboards: tables page through `POST …/rows` and map layers load from `GET …/boundaries/{key}`, both owner-only (`api.ts` `sources`).
+    - Edits: drag a widget by its handle beside another or between rows (a row of its own); left/right/up/down/own-row buttons; add (a type picker, with fields chosen to fit), duplicate, delete, change type (keeping what fits); per-type settings in a side panel, and the widget's JSON under "Advanced" for conditions and translated texts; rows up/down; pages (add, rename, reorder, delete); filters (add, reorder, remove). Undo/redo in the browser.
+    - Problems against the form show on the widget and in the panel; an invalid draft stops the preview with pydantic's messages.
+    - **Save** (`PUT /admin/api/d/{slug}/layout`) stores one revision by "admin", note "Layout edited", so History restores it like any other. It sends the revision the draft started from and gets **409** if the layout changed since (e.g. an agent edited it through MCP); the row is locked for the check. The page offers to load the latest.
+    - Writes need the session's CSRF token in `X-CSRF-Token` (from `GET …/layout`); signed out is 401, not your dashboard 404.
+    - Custom HTML isn't previewed in the editor: a draft's HTML has no saved frame URL, and an inline frame would run under the editor's CSP. A placeholder says to open the dashboard after saving.
+  - **Tests:** 165 unit tests (`tests/test_editor.py`: load, draft preview and problems, draft table paging, save and its 409, CSRF, signed out). `tests/browser/test_editor_browser.py` signs in with a session cookie signed as Starlette signs it, then drags, undoes and redoes, adds and edits a bar chart, deletes a widget, adds a page, saves, and checks the revision; it screenshots the admin pages and the editor.
+
 ## Later
 
 - `preview_dashboard` as an MCP App.
 - A webhook accelerator for near-instant updates.
-- A visual layout editor in the admin page.
 - PDF and PNG export (ven-eq-rna's Typst report and server-side SVG charts).
 - LLM figure captions grounded on the payload numbers, shown only after the owner reviews them (ven-eq-rna `FigureCaption`).
 - Scheduled email digests through the relay.

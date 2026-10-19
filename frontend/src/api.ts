@@ -18,10 +18,15 @@ function query(params: Record<string, string | number | undefined | null>): stri
   return s ? `?${s}` : "";
 }
 
-function filtersParam(filters: FilterValues): string | undefined {
-  const active = Object.fromEntries(
+/** The filters that are set, without the cleared ones. */
+export function activeFilters(filters: FilterValues): FilterValues {
+  return Object.fromEntries(
     Object.entries(filters).filter(([, v]) => v !== undefined && v !== null && !(Array.isArray(v) && v.length === 0)),
   );
+}
+
+function filtersParam(filters: FilterValues): string | undefined {
+  const active = activeFilters(filters);
   return Object.keys(active).length ? JSON.stringify(active) : undefined;
 }
 
@@ -40,22 +45,30 @@ export function fetchPage(page: string | undefined, filters: FilterValues, langu
   return get<PagePayload>(`/page${query({ page, language, filters: filtersParam(filters) })}`);
 }
 
-export function fetchRows(
-  widget: string,
-  args: { page: number; q: string; sort?: string; desc?: boolean },
-  filters: FilterValues,
-  language: string | undefined,
-) {
-  return get<TablePayload>(
-    `/widgets/${encodeURIComponent(widget)}/rows${query({
-      page: args.page,
-      q: args.q,
-      sort: args.sort,
-      desc: args.desc === undefined ? undefined : args.desc ? "1" : "0",
-      language,
-      filters: filtersParam(filters),
-    })}`,
-  );
+type RowArgs = { page: number; q: string; sort?: string; desc?: boolean };
+
+/** Where widgets fetch from: the viewer API here; the layout editor points these at
+ * the owner's endpoints, which compute its unsaved draft. */
+export const sources = {
+  rows(widget: string, args: RowArgs, filters: FilterValues, language: string | undefined) {
+    return get<TablePayload>(
+      `/widgets/${encodeURIComponent(widget)}/rows${query({
+        page: args.page,
+        q: args.q,
+        sort: args.sort,
+        desc: args.desc === undefined ? undefined : args.desc ? "1" : "0",
+        language,
+        filters: filtersParam(filters),
+      })}`,
+    );
+  },
+  boundary(key: string) {
+    return get<{ features: Feature[] }>(`/boundaries/${encodeURIComponent(key)}`);
+  },
+};
+
+export function fetchRows(widget: string, args: RowArgs, filters: FilterValues, language: string | undefined) {
+  return sources.rows(widget, args, filters, language);
 }
 
 export function fetchVersion() {
@@ -69,6 +82,6 @@ const layers = new Map<string, Promise<{ features: Feature[] }>>();
 
 /** A boundary layer's geometry, fetched once per page load. */
 export function fetchBoundary(key: string) {
-  if (!layers.has(key)) layers.set(key, get<{ features: Feature[] }>(`/boundaries/${encodeURIComponent(key)}`));
+  if (!layers.has(key)) layers.set(key, sources.boundary(key));
   return layers.get(key)!;
 }
