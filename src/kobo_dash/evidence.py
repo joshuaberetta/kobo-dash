@@ -311,6 +311,10 @@ async def _sources(db: AsyncSession, owner_id: int) -> dict[str, EvidenceSource]
     return {r.key: r for r in rows}
 
 
+def _differs(row: Any, fields: dict[str, Any]) -> bool:
+    return any(getattr(row, name) != value for name, value in fields.items())
+
+
 async def save(db: AsyncSession, owner: Owner, sources: Any, findings: Any) -> dict[str, Any]:
     """Add or replace records by key, all or none. A record keeps its archived flag:
     the owner archived it, so a later save by the agent doesn't bring it back."""
@@ -360,10 +364,13 @@ async def save(db: AsyncSession, owner: Owner, sources: Any, findings: Any) -> d
             known[s.key] = row
             done["sources"]["created"].append(s.key)
         else:
-            for name, value in fields.items():
-                setattr(row, name, value)
-            row.updated_at = now
-            done["sources"]["updated"].append(s.key)
+            if _differs(row, fields):
+                for name, value in fields.items():
+                    setattr(row, name, value)
+                row.updated_at = now
+                done["sources"]["updated"].append(s.key)
+            else:
+                done["sources"].setdefault("unchanged", []).append(s.key)
             if row.archived:
                 done["archived"].append(s.key)
     await db.flush()
@@ -385,10 +392,15 @@ async def save(db: AsyncSession, owner: Owner, sources: Any, findings: Any) -> d
             db.add(EvidenceFinding(owner_id=owner.id, key=f.key, **fields))
             done["findings"]["created"].append(f.key)
         else:
-            for name, value in fields.items():
-                setattr(row, name, value)
-            row.updated_at = now
-            done["findings"]["updated"].append(f.key)
+            # An edit marks the published texts citing it for review (narrative drift),
+            # so a save that changes nothing leaves updated_at alone.
+            if _differs(row, fields):
+                for name, value in fields.items():
+                    setattr(row, name, value)
+                row.updated_at = now
+                done["findings"]["updated"].append(f.key)
+            else:
+                done["findings"].setdefault("unchanged", []).append(f.key)
             if row.archived:
                 done["archived"].append(f.key)
     await db.flush()

@@ -1,6 +1,6 @@
 # Desk research, triangulation and narrative in dashboards — Plan
 
-Status: **steps 1–3 done** (2026-10-19), on branches `evidence-1` to `evidence-3` here (`dash-evidence-1` to `dash-evidence-3` in kobo-mcp), each from the one before; step 0 (a manual dry run in Claude Desktop) is still to do. `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets".
+Status: **steps 1–4 done** (2026-10-19), on branches `evidence-1` to `evidence-4` here (`dash-evidence-1` to `dash-evidence-4` in kobo-mcp), each from the one before; step 0 (a manual dry run in Claude Desktop) is still to do. `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets".
 
 Progress:
 - **Step 1: done** (2026-10-19).
@@ -59,6 +59,20 @@ Progress:
     - **Publishing also refuses a placeholder with no value now,** besides the problems.
     - **Citation numbers are per page,** in order of first use, as planned; a `references` block covers the page, not the dashboard.
   - **Not done:** an MCP round trip against a live kobo-dash with a polled project (the unit tests mock kobo-dash's side, and kobo-dash's tests call its real API). Step 6's acceptance run covers it.
+- **Step 4: done** (2026-10-19), on branch `evidence-4` and `dash-evidence-4`. Live numbers with review flags, as planned (open question 1 left as the default).
+  - kobo-dash:
+    - `narrative.drift`: a share that moves 5 points or more, another number 20% or more (any move from 0), a label or date that changes, or a value gone or new. The thresholds are settings (`DRIFT_PCT_POINTS`, `DRIFT_RELATIVE`).
+    - `views.review`: those reasons, plus each cited finding edited after the publication, with the responses then and now. A publication's snapshot now keeps `{values, responses}`; a narrative's payload carries `responses`, the submissions `base` keeps.
+    - **Computed when a page or listing is built, not by the poller:** it is cached with the payload per data version, so it never disagrees with what viewers see.
+    - Where it shows: `get_dashboard` (`narratives_needing_review`), `get_narrative_context`, `GET …/narratives` and the owner's page payloads (`publication.review`); the admin dashboard list ("1 published text needs review") and the Narratives card (the reasons, and Publish again, which takes today's numbers as the new reference).
+    - Viewers see the text live with "Written on 19 Oct 2026 with 10 responses; there are now 13", never the reasons. Or, with **"Hide published texts that need review"** (the Narratives card, or `hide_stale_narratives` in `PATCH …/settings`), not at all; open pages refetch when it changes.
+    - **Saving a record unchanged no longer counts as an edit:** `save` leaves `updated_at` alone and lists the key under `unchanged`.
+  - kobo-mcp: `set_dashboard_settings(hide_stale_narratives)`; `get_dashboard`'s description says what to do with `narratives_needing_review`; a homepage line.
+  - **Tests:** kobo-dash 560 pass with the browser tests (`tests/test_drift.py`: the rules, moves below and past the thresholds, an edited finding, hiding, the admin pages; the browser test now sees the note arrive in an open tab). kobo-mcp 913 pass.
+  - **Acceptance: passed live on kf, 2026-10-19** (`tests/live/test_live_drift.py`): a narrative published on a throwaway project with swim at 50.0% of 2 needs review after two more submissions bring it to 25.0% of 4, and its viewers' payload carries 2 responses then and 4 now.
+  - **Changed from the design while building:**
+    - **Drift reasons follow the text's order:** Postgres's JSONB doesn't keep a snapshot's key order, so they follow today's values instead.
+    - **An edited source alone doesn't flag a text;** an edited finding does.
 
 ## What ven-eq-rna did, and what carries over
 

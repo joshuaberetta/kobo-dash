@@ -95,6 +95,9 @@ def build_app() -> Starlette:
         Route("/admin/d/{slug}/restore", admin.restore, methods=["POST"]),
         Route("/admin/d/{slug}/narratives/publish", admin.publish_narrative, methods=["POST"]),
         Route("/admin/d/{slug}/narratives/withdraw", admin.withdraw_narrative, methods=["POST"]),
+        Route(
+            "/admin/d/{slug}/narratives/hide-stale", admin.hide_stale_narratives, methods=["POST"]
+        ),
         Route("/admin/d/{slug}/layout", editor.shell, methods=["GET"]),
         Route("/admin/api/d/{slug}/layout", editor.load, methods=["GET"]),
         Route("/admin/api/d/{slug}/layout", editor.save, methods=["PUT"]),

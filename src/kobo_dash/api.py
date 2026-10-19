@@ -97,6 +97,8 @@ async def _details(s: AsyncSession, d, project) -> dict[str, Any]:
     out = dashboards.summary(d, project)
     out["effective_access"] = access.effective(d)
     out["spec_revision"] = d.spec_revision_id
+    out["narratives_needing_review"] = await publishing.needing_review(s, d)
+    out["hide_stale_narratives"] = bool((d.settings or {}).get("hide_stale_narratives"))
     out["boundaries"] = [
         {"key": b.key, "code_property": b.code_property, "areas": b.features}
         for b in await boundaries.layers(s, d)
@@ -412,6 +414,12 @@ async def patch_settings(request: Request) -> JSONResponse:
                 d.refresh_seconds = value
                 if project is not None and value:
                     await dashboards.request_refresh(s, project, force=True)
+            if "hide_stale_narratives" in body:
+                hide = body["hide_stale_narratives"]
+                if not isinstance(hide, bool):
+                    return _error(400, "hide_stale_narratives is true or false.")
+                d.settings = {**(d.settings or {}), "hide_stale_narratives": hide}
+                await publishing.announce(s, d)
             if "access" in body:
                 await access.set_access(s, d, str(body["access"]))
                 if d.access == "password" and not d.password_hash:

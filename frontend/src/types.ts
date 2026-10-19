@@ -171,8 +171,12 @@ export type NarrativePayload = {
   describes: "all";
   /** Owner views: a draft, with its publication state. Viewers: false. */
   draft?: boolean;
-  publication?: { state: "draft" | "published" | "changed"; published_at?: string };
+  publication?: { state: "draft" | "published" | "changed"; published_at?: string;
+    review?: { needs_review: boolean; reasons: string[] } };
   published_at?: string;
+  /** Viewers: the published text needs review, so it carries when it was written. */
+  review?: { published_at: string; responses_then: number | null; responses_now: number | null };
+  responses?: number;
   /** False when a references block on the page lists the sources instead. */
   sources_below?: boolean;
 };

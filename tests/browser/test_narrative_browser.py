@@ -205,5 +205,17 @@ async def test_publishing_reaches_open_tabs(server, kobo):  # noqa: F811
             await views.save_spec(s, d, edited, "mcp")
         await page.wait_for_timeout(1500)  # the layout event, and its refetch
         await expect(story).to_contain_text("is the most common sport")
+
+        # New answers move swim past 5 points: the open tab updates, with a note.
+        for _ in range(3):
+            kobo.add(**{"g/sport": "golf", "region": "north"})
+        await poller.poll(pid)
+        await expect(story.locator(".narrative-written")).to_contain_text(
+            "with 10 responses; there are now 13.", timeout=10_000
+        )
+        await expect(story.locator(".narrative-value")).to_have_text(["Swimming", "41.7%", "12"])
+        await page.locator(".figure", has=story).screenshot(
+            path=str(SHOTS / "narrative-review.png")
+        )
         await browser.close()
     assert errors == []

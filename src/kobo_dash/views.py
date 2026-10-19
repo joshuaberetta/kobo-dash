@@ -18,10 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from kobo_dash import boundaries, calc, engine, evidence, geo, house, narrative
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
+from kobo_dash.config import get_settings
 from kobo_dash.models import (
     Boundary,
     Dashboard,
+    EvidenceFinding,
     FormVersion,
+    NarrativeCitation,
     NarrativePublication,
     Owner,
     Project,
@@ -257,13 +260,22 @@ async def page(
                 # Drafts for the owner; for viewers, the active publication or nothing.
                 pub = active.get(w.id)
                 if owner_view:
-                    state = await publication_state(s, pub, w)
+                    state = await publication_state(s, pub, w, d, project)
                     payload = {**one(w), "draft": True, "publication": state}
                 elif pub is not None:
                     got = await published_payload(s, d, project, pub, language)
                     if got is None:
                         continue
+                    checked = await review(s, pub, got)
+                    if checked["needs_review"] and (d.settings or {}).get("hide_stale_narratives"):
+                        continue
                     payload = {**got, "draft": False, "published_at": _iso(pub.published_at)}
+                    if checked["needs_review"]:
+                        # Viewers get the note, not the reasons.
+                        payload["review"] = {
+                            k: checked[k]
+                            for k in ("published_at", "responses_then", "responses_now")
+                        }
                 else:
                     continue
             elif w.type == "custom":
@@ -338,19 +350,66 @@ async def published_widget(s: AsyncSession, pub: NarrativePublication) -> Any:
 
 
 async def publication_state(
-    s: AsyncSession, pub: NarrativePublication | None, w: specs.Narrative
+    s: AsyncSession,
+    pub: NarrativePublication | None,
+    w: specs.Narrative,
+    d: Dashboard | None = None,
+    project: Project | None = None,
 ) -> dict[str, Any]:
     """draft (never published), published (viewers see this text), or changed (viewers
-    see the text as last published, not this draft)."""
+    see the text as last published, not this draft). With `d` and `project`, also
+    whether the published text needs review (`review`)."""
     if pub is None:
         return {"state": "draft"}
     then = await published_widget(s, pub)
     same = then is not None and then.model_dump(mode="json") == w.model_dump(mode="json")
-    return {
+    out = {
         "state": "published" if same else "changed",
         "published_at": _iso(pub.published_at),
         "published_by": pub.published_by,
         "published_revision": pub.spec_revision_id,
+    }
+    if d is not None and project is not None:
+        got = await published_payload(s, d, project, pub, None)
+        if got is not None:
+            out["review"] = await review(s, pub, got)
+    return out
+
+
+def _then(pub: NarrativePublication) -> tuple[dict[str, Any], int | None]:
+    snap = pub.snapshot or {}
+    if "values" in snap:
+        return snap["values"], snap.get("responses")
+    return snap, None  # the shape before responses were kept
+
+
+async def review(
+    s: AsyncSession, pub: NarrativePublication, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """Whether a published text needs a person to read it again (secondary-evidence-
+    plan.md, "Drift"): its numbers moved past the thresholds, or a finding it cites was
+    edited since it was published."""
+    cfg = get_settings()
+    values, responses = _then(pub)
+    reasons = narrative.drift(values, payload["values"], cfg.drift_pct_points, cfg.drift_relative)
+    edited = list(
+        await s.scalars(
+            select(EvidenceFinding.key)
+            .join(NarrativeCitation, NarrativeCitation.finding_id == EvidenceFinding.id)
+            .where(
+                NarrativeCitation.publication_id == pub.id,
+                EvidenceFinding.updated_at > pub.published_at,
+            )
+            .order_by(EvidenceFinding.key)
+        )
+    )
+    reasons += [f"[[{k}]] was edited after this was published." for k in edited]
+    return {
+        "needs_review": bool(reasons),
+        "reasons": reasons,
+        "published_at": _iso(pub.published_at),
+        "responses_then": responses,
+        "responses_now": payload.get("responses"),
     }
 
 
@@ -498,7 +557,7 @@ async def narrative_context(
                         "page": p.id,
                         "kind": w.kind,
                         "title": w.title,
-                        **await publication_state(s, active.get(w.id), w),
+                        **await publication_state(s, active.get(w.id), w, d, project),
                         "body": w.body,
                         "values": [v.id for v in w.values],
                         "placeholders": {

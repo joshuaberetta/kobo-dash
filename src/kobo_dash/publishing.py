@@ -15,8 +15,8 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kobo_dash import engine, narrative, views
 from kobo_dash import form as forms
-from kobo_dash import narrative, views
 from kobo_dash import spec as specs
 from kobo_dash.models import (
     Dashboard,
@@ -115,12 +115,17 @@ async def listing(s: AsyncSession, d: Dashboard, language: str | None = None) ->
                         "page": p.id,
                         "title": payload.get("title"),
                         "kind": w.kind,
-                        **await views.publication_state(s, active.get(w.id), w),
+                        **await views.publication_state(s, active.get(w.id), w, d, project),
                         "problems": mine,
                         "preview": preview_text(payload),
                     }
                 )
     return {"revision": rev_id, "data_version": project.data_version, "narratives": out}
+
+
+async def announce(s: AsyncSession, d: Dashboard) -> None:
+    """What viewers see of the narratives changed: open pages refetch."""
+    await _notify(s, d)
 
 
 async def _notify(s: AsyncSession, d: Dashboard) -> None:
@@ -200,8 +205,11 @@ async def publish(
             widget_id=n.id,
             spec_revision_id=rev_id,
             snapshot={
-                k: {"value": v.get("value"), "n": v.get("n"), "kind": v.get("kind")}
-                for k, v in resolved[n.id].items()
+                "values": {
+                    k: {"value": v.get("value"), "n": v.get("n"), "kind": v.get("kind")}
+                    for k, v in resolved[n.id].items()
+                },
+                "responses": len(engine.select_rows(data, spec, f, None, [])),
             },
             data_version=project.data_version,
             published_by=by,
@@ -227,3 +235,19 @@ async def withdraw(s: AsyncSession, d: Dashboard, widgets: Any) -> dict[str, Any
         active[x].withdrawn_at = now
     await _notify(s, d)
     return {"withdrawn": list(dict.fromkeys(widgets))}
+
+
+async def needing_review(s: AsyncSession, d: Dashboard) -> list[dict[str, Any]]:
+    """The dashboard's published texts that need review, with why."""
+    project = await s.get(Project, d.project_id) if d.project_id else None
+    if project is None:
+        return []
+    out = []
+    for wid, pub in sorted((await views.publications(s, d.id)).items()):
+        got = await views.published_payload(s, d, project, pub, None)
+        if got is None:
+            continue
+        checked = await views.review(s, pub, got)
+        if checked["needs_review"]:
+            out.append({"id": wid, "title": got.get("title"), **checked})
+    return out

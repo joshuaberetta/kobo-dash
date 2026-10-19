@@ -64,6 +64,13 @@ export function Source({ c, id }: { c: Citation; id: string }) {
   );
 }
 
+function written(r: NonNullable<NarrativePayload["review"]>): string {
+  const day = new Date(r.published_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  if (r.responses_then === null || r.responses_now === null) return `Written on ${day}; the numbers have changed since.`;
+  const then = r.responses_then.toLocaleString(), now = r.responses_now.toLocaleString();
+  return `Written on ${day} with ${then} responses; there are now ${now}.`;
+}
+
 export function Narrative({ w, filters }: { w: NarrativePayload; filters?: FilterValues }) {
   const picks = usePicks();
   const filtered = picks.length > 0 || Object.values(filters ?? {}).some(active);
@@ -108,6 +115,12 @@ export function Narrative({ w, filters }: { w: NarrativePayload; filters?: Filte
               title={STATE_TIP[w.publication?.state ?? "draft"]}>{STATE[w.publication?.state ?? "draft"]}</span>
           )}
         </div>
+        {w.publication?.review?.needs_review && (
+          <p className="narrative-review" title={w.publication.review.reasons.join("\n")}>
+            Needs review: {w.publication.review.reasons.join(" ")}
+          </p>
+        )}
+        {w.review && <p className="narrative-written">{written(w.review)}</p>}
         {filtered && <p className="narrative-filtered">This text describes all responses, not the filtered view.</p>}
         <Markdown text={w.body} token={token} />
         {w.sources_below !== false && sources.length > 0 && (

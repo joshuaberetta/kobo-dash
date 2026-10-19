@@ -192,7 +192,8 @@ def resolve(
 ) -> dict[str, dict[str, Any]]:
     """The value of every placeholder in a narrative's body (any language), keyed by
     path. An unknown path, or one whose answer isn't in the data, has value None."""
-    wanted = {t for _, text in bodies(n.body) for t in tokens(text)}
+    # In order of first use, so drift's reasons read in the text's order.
+    wanted = list(dict.fromkeys(t for _, text in bodies(n.body) for t in tokens(text)))
     out: dict[str, dict[str, Any]] = {}
     if any(t.startswith(f"{VALUES}.") for t in wanted):
         out.update(own_values(n, rows, spec, form))
@@ -214,6 +215,8 @@ def payload(
     the keys it cites in order of first use (views.page adds what they are)."""
     body = engine.text_for(n.body, language) or ""
     return {
+        # The submissions it describes: every one `base` keeps.
+        "responses": len(engine.select_rows(rows, spec, form, None, [])),
         "id": n.id,
         "type": "narrative",
         "title": engine.text_for(n.title, language),
@@ -429,3 +432,49 @@ def references(cited: list[dict[str, Any]]) -> list[dict[str, Any]]:
             {k: c[k] for k in ("n", "key", "claim", "quote", "locator", "citable")}
         )
     return list(out.values())
+
+
+def _shown(value: Any, kind: str | None) -> str:
+    if value is None:
+        return "no value"
+    if kind == "pct" and isinstance(value, int | float):
+        return f"{value:.1f}%"
+    if isinstance(value, float):
+        return f"{value:,.2f}".rstrip("0").rstrip(".")
+    if isinstance(value, int):
+        return f"{value:,}"
+    return str(value)
+
+
+def drift(
+    then: dict[str, dict[str, Any]],
+    now: dict[str, dict[str, Any]],
+    pct_points: float,
+    relative: float,
+) -> list[str]:
+    """How a published text's placeholders moved since it was published, as reasons to
+    read it again: a share by `pct_points` or more, another number by `relative` or
+    more, a label (a most common answer) that changed, or a value gone or new."""
+    reasons = []
+    # In the text's order: today's values are; a JSONB snapshot's keys are not.
+    for path in [*(p for p in now if p in then), *(p for p in then if p not in now)]:
+        old = then[path]
+        a, b = old.get("value"), (now.get(path) or {}).get("value")
+        kind = old.get("kind")
+        if a == b:
+            continue
+        moved = False
+        if a is None or b is None:
+            moved = True
+        elif isinstance(a, int | float) and isinstance(b, int | float):
+            if kind == "pct":
+                moved = abs(b - a) >= pct_points
+            else:
+                moved = a == 0 or abs(b - a) / abs(a) >= relative
+        else:
+            moved = True  # labels and dates: any change
+        if moved:
+            reasons.append(
+                f"{{{{{path}}}}} was {_shown(a, kind)} when published, now {_shown(b, kind)}."
+            )
+    return reasons

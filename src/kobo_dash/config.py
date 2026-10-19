@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     poll_tick: float = 5.0
     poll_parallel: int = 4
     refresh_now_seconds: int = 60
+    # A published narrative needs review when a share moves this many points, or another
+    # number by this fraction (secondary-evidence-plan.md, "Drift").
+    drift_pct_points: float = 5.0
+    drift_relative: float = 0.2
     # Viewer side (plan, "Viewer access", "Live updates in open browsers").
     # Header with the caller's IP behind a proxy (DO: do-connecting-ip); empty = socket peer.
     client_ip_header: str = ""

@@ -162,7 +162,17 @@ def _account(cred, csrf: str) -> str:
 </section>"""
 
 
-def _dashboard_card(d, p, csrf: str) -> str:
+def _stale_note(d, stale: int) -> str:
+    if not stale:
+        return ""
+    texts = "text needs" if stale == 1 else "texts need"
+    return (
+        f"<div class='status status-warn'><a href='/admin/d/{esc(d.slug)}#narratives'>"
+        f"{stale} published {texts} review</a>: their numbers moved, or a source changed.</div>"
+    )
+
+
+def _dashboard_card(d, p, csrf: str, stale: int = 0) -> str:
     slug = esc(d.slug)
     view = (
         f"<a class='btn' href='{esc(dashboards.view_url(d))}' target='_blank' "
@@ -175,6 +185,7 @@ def _dashboard_card(d, p, csrf: str) -> str:
     <a class="dash-card-title" href="/admin/d/{slug}">{esc(d.title)}</a>
     <div class="meta">{_badge(d)}{_status(p)}</div>
     <div class="hint">Project {esc(d.asset_uid)}</div>
+    {_stale_note(d, stale)}
   </div>
   <div class="dash-card-actions">
     <a class="btn primary" href="/admin/d/{slug}/layout">Edit layout</a>
@@ -197,11 +208,12 @@ async def home(request: Request, *, error: str = "", notice: str = "") -> Respon
                 await dashboards.owned(s, owner.id, d.slug)
                 for d in await dashboards.for_owner(s, owner.id)
             ]
+            stale = {d.id: len(await publishing.needing_review(s, d)) for d, _ in items}
             n_sources, n_findings = await evidence.counts(s, owner.id)
     except _NotSignedIn:
         return _to_login()
     csrf = esc(_csrf(request))
-    rows = "".join(_dashboard_card(d, p, csrf) for d, p in items)
+    rows = "".join(_dashboard_card(d, p, csrf, stale.get(d.id, 0)) for d, p in items)
     listing = (
         f"<ul class='dash-list'>{rows}</ul>"
         if rows
@@ -306,7 +318,9 @@ STORY_STATES = {
 }
 
 
-def _narratives(stories: list[dict], revision: int | None, a: str, h: str) -> str:
+def _narratives(
+    stories: list[dict], revision: int | None, a: str, h: str, hide: bool = False
+) -> str:
     """The narratives in the layout: how each reads now, its problems, publish and
     withdraw (secondary-evidence-plan.md, "Publication")."""
     if not stories:
@@ -318,6 +332,15 @@ def _narratives(stories: list[dict], revision: int | None, a: str, h: str) -> st
     out = []
     for n in stories:
         label, badge = STORY_STATES[n["state"]]
+        rev = n.get("review") or {}
+        stale = (
+            "<div class='review'><span class='badge badge-password'>Needs review</span>"
+            "<ul>" + "".join(f"<li>{esc(x)}</li>" for x in rev["reasons"]) + "</ul>"
+            "<p class='hint'>Read it again: publish it again if it still holds (that keeps "
+            "today's numbers as its new reference), change it, or withdraw it.</p></div>"
+            if rev.get("needs_review")
+            else ""
+        )
         when = (
             f" · {esc(n['published_at'][:16].replace('T', ' '))} UTC"
             if n.get("published_at")
@@ -335,8 +358,8 @@ def _narratives(stories: list[dict], revision: int | None, a: str, h: str) -> st
             f"<form method='post' action='{a}/narratives/publish'>{h}{widget}"
             f"<input type='hidden' name='revision' value='{revision}'>"
             "<button class='btn primary small' type='submit'>"
-            f"{'Publish again' if n['state'] == 'changed' else 'Publish'}</button></form>"
-            if not n["problems"] and n["state"] != "published"
+            f"{'Publish' if n['state'] == 'draft' else 'Publish again'}</button></form>"
+            if not n["problems"] and (n["state"] != "published" or rev.get("needs_review"))
             else ""
         )
         withdraw = (
@@ -352,6 +375,7 @@ def _narratives(stories: list[dict], revision: int | None, a: str, h: str) -> st
     <span class="{badge}">{esc(label)}</span></div>
   <div class="meta"><code>{esc(n["id"])}</code><span class="sep">·</span>page
     {esc(n["page"])}{when}</div>
+  {stale}
   {problems}
   <pre class="preview">{esc(n["preview"])}</pre>
   <div class="form-actions">{publish}{withdraw}</div>
@@ -362,7 +386,15 @@ def _narratives(stories: list[dict], revision: int | None, a: str, h: str) -> st
         "that text, with its numbers kept up to date, until you publish it again or withdraw "
         "it. Your assistant can publish too, after showing you this preview.</p>"
     )
-    return hint + "".join(out)
+    hiding = (
+        f"<form method='post' action='{a}/narratives/hide-stale' class='field-row'>{h}"
+        f"<label class='check'><input type='checkbox' name='hide' value='1'"
+        f"{' checked' if hide else ''}> Hide published texts that need review from viewers"
+        "</label><button class='btn small' type='submit'>Save</button></form>"
+        "<p class='hint'>Otherwise viewers see them with a note saying when they were "
+        "written and how many responses there were then.</p>"
+    )
+    return hint + "".join(out) + hiding
 
 
 def _messages(error: str, notice: str) -> str:
@@ -610,7 +642,7 @@ async def dashboard_page(
 
 <section class="card" id="narratives">
 <h2>Narratives</h2>
-{_narratives(stories, story_rev, a, h)}
+{_narratives(stories, story_rev, a, h, bool(conf.get("hide_stale_narratives")))}
 </section>
 
 <section class="card" id="access">
@@ -1240,5 +1272,19 @@ async def withdraw_narrative(request: Request) -> Response:
         except publishing.PublishProblem as exc:
             raise settings.SettingProblem(str(exc)) from None
         return f"Withdrew {widget}: viewers no longer see it. Its draft is still in the layout."
+
+    return await _dashboard_form(request, apply)
+
+
+async def hide_stale_narratives(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        hide = form.get("hide") == "1"
+        d.settings = {**(d.settings or {}), "hide_stale_narratives": hide}
+        await publishing.announce(s, d)
+        return (
+            "Published texts that need review are hidden from viewers."
+            if hide
+            else "Published texts that need review are shown, with a note."
+        )
 
     return await _dashboard_form(request, apply)

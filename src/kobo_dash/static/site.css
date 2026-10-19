@@ -220,3 +220,5 @@ ul.findings li { display: flex; gap: 1rem; justify-content: space-between; align
 .story pre.preview { white-space: pre-wrap; font: inherit; font-size: 0.875rem; margin: 0.5rem 0;
   padding: 0.6rem 0.75rem; background: #f6f7f9; border-radius: 6px; }
 .story ul.problems { margin: 0.4rem 0; padding-left: 1.2rem; font-size: 0.85rem; }
+.story .review ul { margin: 0.35rem 0; padding-left: 1.2rem; font-size: 0.85rem; }
+.story .review .hint { margin: 0.2rem 0 0.4rem; }
