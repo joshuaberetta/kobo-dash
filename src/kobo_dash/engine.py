@@ -238,8 +238,66 @@ def _envelope(w: Any, language: str | None, **body: Any) -> dict[str, Any]:
     note = text_for(getattr(w, "note", None), language)
     if note:
         out["note"] = note
+    tooltip = getattr(w, "tooltip", None)
+    if tooltip is not None:
+        out["tooltip"] = _tooltip(tooltip, language)
     out.update(body)
     return out
+
+
+_PERCENT_OPS = ("pct_of_respondents", "pct_of_answers")
+
+
+def _tooltip(t: specs.Tooltip, language: str | None) -> dict[str, Any]:
+    """The spec's tooltip in the viewer's language; tips.ts lays it out."""
+    out: dict[str, Any] = {}
+    if t.show is not None:
+        out["show"] = t.show
+    if t.labels:
+        out["labels"] = {k: text_for(v, language) for k, v in t.labels.items()}
+    if t.extra:
+        out["extra"] = [
+            {
+                "id": x.id,
+                "label": text_for(x.label, language),
+                "decimals": x.decimals,
+                "percent": x.measure.op in _PERCENT_OPS
+                or (x.measure.op == "ratio" and x.measure.percent),
+            }
+            for x in t.extra
+        ]
+    caption = text_for(t.caption, language)
+    if caption:
+        out["caption"] = caption
+    if t.off:
+        out["off"] = True
+    return out
+
+
+Tip = Callable[[list[Row], bool], dict[str, Any]]
+
+
+def tips(w: Any, form: forms.Form, min_n: int | None) -> Tip | None:
+    """A mark's extra tooltip values from its own submissions, or None when the widget
+    has none (so no builder groups rows for nothing). A suppressed mark hides them
+    all; an extra over fewer than min_n answers within the mark is hidden on its own."""
+    tooltip = getattr(w, "tooltip", None)
+    if tooltip is None or not tooltip.extra:
+        return None
+
+    def tip(rows: list[Row], hidden: bool = False) -> dict[str, Any]:
+        values: dict[str, Any] = {}
+        hide: list[str] = []
+        for x in tooltip.extra:
+            got = None if hidden else measure(x.measure, rows, form)
+            if got is None or (min_n and got["n"] < min_n):
+                values[x.id] = None
+                hide.append(x.id)
+            else:
+                values[x.id] = got["value"]
+        return {"tip": values, **({"tip_hidden": hide} if hide else {})}
+
+    return tip
 
 
 def _pct(count: int, total: int) -> float | None:
@@ -252,6 +310,7 @@ def _hide(entry: dict[str, Any], min_n: int | None) -> dict[str, Any]:
     return entry
 
 
+TIP_KEYS = ("tip", "tip_hidden")
 MISSING = "__missing__"  # the category of no answer, with options.missing_label
 
 
@@ -262,17 +321,25 @@ def categories(
     options: specs.BarOptions,
     min_n: int | None,
     language: str | None = None,
+    tip: Tip | None = None,
 ) -> dict[str, Any]:
     labels = _choices(form, xpath)
     in_form = bool(labels)
     answered_rows = [r for r in rows if answered(raw(r, xpath))]
     counts: Counter[str] = Counter()
+    members: dict[str, list[Row]] = {}
     for r in answered_rows:
-        counts.update(_key(form, xpath, raw(r, xpath)))
+        keys = _key(form, xpath, raw(r, xpath))
+        counts.update(keys)
+        if tip is not None:
+            for k in keys:
+                members.setdefault(k, []).append(r)
     if options.missing_label is not None and len(rows) > len(answered_rows):
         # No answer as a category of its own, last in the form's order.
         labels[MISSING] = text_for(options.missing_label, language) or "No answer"
         counts[MISSING] = len(rows) - len(answered_rows)
+        if tip is not None:
+            members[MISSING] = [r for r in rows if not answered(raw(r, xpath))]
         answered_rows = rows
     total = len(answered_rows)
     order = list(labels) + [n for n in counts if n not in labels]
@@ -309,6 +376,9 @@ def categories(
         )
         for n in shown
     ]
+    if tip is not None:
+        for c in cats:
+            c.update(tip(members.get(c["name"], []), bool(c.get("suppressed"))))
     q = form.get(xpath)
     single = q is None or q.kind != forms.SELECT_MULTIPLE
     return {
@@ -331,7 +401,8 @@ def bar(
     language: str | None,
     min_n: int | None,
 ) -> dict[str, Any]:
-    body = categories(rows, w.field, form, w.options, min_n, language)
+    tip = tips(w, form, min_n)
+    body = categories(rows, w.field, form, w.options, min_n, language, tip)
     if min_n and body["n"] < min_n:
         return _envelope(
             w,
@@ -357,7 +428,7 @@ def bar(
         body["series"] = []
         per = {}
         for g in series:
-            got = categories(groups[g], w.field, form, specs.BarOptions(top=None), min_n)
+            got = categories(groups[g], w.field, form, specs.BarOptions(top=None), min_n, tip=tip)
             per[g] = {c["name"]: c for c in got["categories"]}
             slot = list(by_labels).index(g) if g in by_labels else len(by_labels) + order.index(g)
             body["series"].append(
@@ -366,6 +437,7 @@ def bar(
         for cat in body["categories"]:
             cat["segments"] = [
                 {k: per[g].get(cat["name"], {}).get(k) for k in ("count", "pct", "suppressed")}
+                | {k: per[g][cat["name"]][k] for k in TIP_KEYS if k in per[g].get(cat["name"], {})}
                 | {"name": g}
                 for g in series
             ]
@@ -374,22 +446,17 @@ def bar(
     return _envelope(w, language, **body)
 
 
-def kpi(
-    w: specs.Kpi, rows: list[Row], form: forms.Form, language: str | None, min_n: int | None
-) -> dict[str, Any]:
-    m = w.measure
-    goal = {"target": w.target} if w.target is not None else {}
+def measure(m: specs.Measure, rows: list[Row], form: forms.Form) -> dict[str, Any]:
+    """A measure over `rows`: its value, its n, and what else it says (a KPI's body,
+    and a tooltip's extra values)."""
     if m.field is None:
-        n, value = len(rows), len(rows)
-        return _envelope(
-            w,
-            language,
-            measure=m.op,
-            value=value,
-            n=n,
-            denominator={"kind": "submissions", "value": n},
-            **goal,
-        )
+        n = len(rows)
+        return {
+            "measure": m.op,
+            "value": n,
+            "n": n,
+            "denominator": {"kind": "submissions", "value": n},
+        }
     if m.op == "ratio":
         assert m.denominator is not None
         pairs = [
@@ -399,17 +466,13 @@ def kpi(
         ]
         below = sum(b for _, b in pairs)
         ratio = sum(a for a, _ in pairs) / below * (100 if m.percent else 1) if below else None
-        out = {
+        return {
             "measure": m.op,
             "value": round(ratio, 4) if ratio is not None else None,
             "percent": m.percent,
             "n": len(pairs),
             "denominator": {"kind": "respondents", "value": len(pairs)},
-            **goal,
         }
-        if min_n and len(pairs) < min_n:
-            out.update(value=None, suppressed=True)
-        return _envelope(w, language, **out)
     values = [raw(r, m.field) for r in rows if answered(raw(r, m.field))]
     n = len(values)
     value: Any = None
@@ -463,15 +526,23 @@ def kpi(
                     "max": lambda: max(nums),
                 }[m.op]()
     kind = "answers" if m.op == "pct_of_answers" else "respondents"
-    out = {
+    return {
         "measure": m.op,
         "value": value,
         "n": n,
         **extra,
         "denominator": {"kind": kind, "value": extra.get("answers", n)},
-        **goal,
     }
-    if min_n and n < min_n:
+
+
+def kpi(
+    w: specs.Kpi, rows: list[Row], form: forms.Form, language: str | None, min_n: int | None
+) -> dict[str, Any]:
+    out = measure(w.measure, rows, form)
+    if w.target is not None:
+        out["target"] = w.target
+    # A count of every submission is never hidden: it is the dashboard's own size.
+    if w.measure.field is not None and min_n and out["n"] < min_n:
         out.update(value=None, suppressed=True)
     return _envelope(w, language, **out)
 
@@ -480,7 +551,8 @@ def histogram(
     w: specs.Histogram, rows: list[Row], form: forms.Form, language: str | None, min_n: int | None
 ) -> dict[str, Any]:
     values = [raw(r, w.field) for r in rows if answered(raw(r, w.field))]
-    nums = [x for x in (number(v) for v in values) if x is not None]
+    pairs = [(x, r) for x, r in ((number(raw(r, w.field)), r) for r in rows) if x is not None]
+    nums = [x for x, _ in pairs]
     body: dict[str, Any] = {
         "n": len(nums),
         "not_numeric": len(values) - len(nums),
@@ -499,13 +571,20 @@ def histogram(
         width = (hi - lo) / k or 1.0
         edges = [(lo + i * width, lo + (i + 1) * width) for i in range(k)]
     counts = [0] * len(edges)
-    for x in nums:
+    members: list[list[Row]] = [[] for _ in edges]
+    for x, r in pairs:
         # The last bin includes its upper edge.
-        counts[min(int((x - lo) / width), len(edges) - 1)] += 1
+        i = min(int((x - lo) / width), len(edges) - 1)
+        counts[i] += 1
+        members[i].append(r)
     body["bins"] = [
         _hide({"from": a, "to": b, "count": c, "pct": _pct(c, len(nums))}, min_n)
         for (a, b), c in zip(edges, counts, strict=True)
     ]
+    tip = tips(w, form, min_n)
+    if tip is not None:
+        for b, group in zip(body["bins"], members, strict=True):
+            b.update(tip(group, bool(b.get("suppressed"))))
     body["stats"] = {
         "min": lo,
         "max": hi,
@@ -533,11 +612,15 @@ def timeline(
     w: specs.Timeline, rows: list[Row], form: forms.Form, language: str | None, min_n: int | None
 ) -> dict[str, Any]:
     period = w.options.period
+    tip = tips(w, form, min_n)
     counts: Counter[date] = Counter()
+    members: dict[date, list[Row]] = {}
     for r in rows:
         d = day(raw(r, w.field))
         if d:
             counts[_period(d, period)] += 1
+            if tip is not None:
+                members.setdefault(_period(d, period), []).append(r)
     n = sum(counts.values())
     points: list[dict[str, Any]] = []
     if counts:
@@ -549,6 +632,8 @@ def timeline(
                 point["cumulative"] = running
             if min_n and 0 < point["count"] < min_n:
                 point.update(count=None, suppressed=True)
+            if tip is not None:  # the period's own submissions, never the running total
+                point.update(tip(members.get(current, []), bool(point.get("suppressed"))))
             points.append(point)
             current = _step(current, period)
     return _envelope(
@@ -711,6 +796,7 @@ def matrix(
 ) -> dict[str, Any]:
     scale = scale_order(form, w.fields[0], w.options.order) or []
     labels = _choices(form, w.fields[0])
+    tip = tips(w, form, min_n)
     out_rows = []
     for xpath in w.fields:
         q = form.get(xpath)
@@ -729,6 +815,10 @@ def matrix(
             )
             for c in scale
         ]
+        if tip is not None:
+            for seg in segments:
+                group = [r for r in rows if str(raw(r, xpath)) == seg["name"]]
+                seg.update(tip(group, bool(seg.get("suppressed"))))
         out_rows.append(
             {
                 "field": xpath,
@@ -815,7 +905,9 @@ def geo_map(
     """Points grouped into cells of `precision` decimal places, with counts: a map of
     where answers came from without placing any one respondent exactly."""
     p = w.options.precision
+    tip = tips(w, form, min_n)
     cells: Counter[tuple[float, float]] = Counter()
+    members: dict[tuple[float, float], list[Row]] = {}
     invalid = 0
     for r in rows:
         v = raw(r, w.field)
@@ -825,11 +917,16 @@ def geo_map(
         if pt is None:
             invalid += 1
             continue
-        cells[(round(pt[0], p), round(pt[1], p))] += 1
+        cell_ = (round(pt[0], p), round(pt[1], p))
+        cells[cell_] += 1
+        if tip is not None:
+            members.setdefault(cell_, []).append(r)
     n = sum(cells.values())
     small = {k for k, c in cells.items() if min_n and c < min_n}
     points = [
-        {"lat": la, "lon": lo, "count": c} for (la, lo), c in cells.items() if (la, lo) not in small
+        {"lat": la, "lon": lo, "count": c, **(tip(members[(la, lo)], False) if tip else {})}
+        for (la, lo), c in cells.items()
+        if (la, lo) not in small
     ]
     box = None
     if points:
@@ -861,6 +958,7 @@ def choropleth(
     values = [str(raw(r, w.field)) for r in rows if answered(raw(r, w.field))]
     tally = Counter(values)
     total = len(values)
+    tip = tips(w, form, min_n)
     areas = [
         _hide(
             {"code": code, "label": labels.get(code, code), "count": c, "pct": _pct(c, total)},
@@ -868,6 +966,13 @@ def choropleth(
         )
         for code, c in tally.items()
     ]
+    if tip is not None:
+        members: dict[str, list[Row]] = {}
+        for r in rows:
+            if answered(raw(r, w.field)):
+                members.setdefault(str(raw(r, w.field)), []).append(r)
+        for a in areas:
+            a.update(tip(members[a["code"]], bool(a.get("suppressed"))))
     return _envelope(
         w,
         language,

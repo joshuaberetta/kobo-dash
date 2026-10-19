@@ -246,6 +246,10 @@ svg.chart .seg-arc { stroke: var(--surface-1); stroke-width: 2; }
 .tooltip strong { display: block; font-size: 0.95rem; }
 .tooltip .linekey { display: inline-block; width: 12px; height: 2px; vertical-align: middle;
   margin-right: 0.35rem; }
+/* A spec's tooltip (tips.ts): the mark, then value-first rows, then a caption. */
+.tooltip .tip-head { color: var(--text-secondary); margin-bottom: 0.15rem; }
+.tooltip.tip-rows .tip-row strong { display: inline; }
+.tooltip .tip-caption { color: var(--text-muted); font-size: 0.75rem; margin-top: 0.25rem; }
 
 /* -- tables ---------------------------------------------------------------- */
 .table-tools { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }

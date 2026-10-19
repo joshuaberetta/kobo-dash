@@ -66,7 +66,8 @@ class Exposure:
 def exposure(spec: specs.Spec, form: forms.Form) -> list[Exposure]:
     """Fields whose answers reach viewers as they were written, not as counts: table
     columns, free-text answers in bars (their top values), free-text select filters
-    (their values become the choices), and the enumerator's username."""
+    (their values become the choices), the enumerator's username, and tooltip values
+    per map cell or as a free-text mode."""
     found: dict[str, Exposure] = {}
 
     def add(xpath: str, where: str) -> None:
@@ -95,6 +96,18 @@ def exposure(spec: specs.Spec, form: forms.Form) -> list[Exposure]:
             # Grouped to about 10 m or finer: close to where each person was.
             add(w.field, f"map {w.title or w.id} (precision {w.options.precision})")
             found[w.field].sensitive = True
+    for w in spec.widgets():
+        # Tooltip extras: a free-text mode is an answer as written, and a value per map
+        # cell can be one person's answer at their location (tooltips-plan, decision 5).
+        tooltip = getattr(w, "tooltip", None)
+        for x in tooltip.extra if tooltip else []:
+            q = form.get(x.measure.field) if x.measure.field else None
+            if q is None:
+                continue
+            if w.type == "map" or (x.measure.op == "mode" and q.kind == forms.TEXT):
+                add(q.xpath, f"tooltip on {w.title or w.id}")
+                if w.type == "map" and w.options.precision >= 4:
+                    found[q.xpath].sensitive = True
     return list(found.values())
 
 

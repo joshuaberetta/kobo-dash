@@ -6,7 +6,8 @@ import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { useCross } from "../cross";
 import { num, pct, seriesColor } from "../format";
-import type { BarPayload } from "../types";
+import { categoryTip, tipCells, tipFor, tipHead, who } from "../tips";
+import type { BarPayload, Category } from "../types";
 import { ordinal } from "./colors";
 import { useChanged } from "./useChanged";
 
@@ -30,9 +31,28 @@ export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
   const stackMax = Math.max(1, ...w.categories.map((c) => c.count ?? 0));
   const segMetric = (g: { count: number | null; pct: number | null }) => (usePct ? g.pct ?? 0 : g.count ?? 0);
   const groupMax = Math.max(1e-9, ...w.categories.flatMap((c) => (c.segments ?? []).map(segMetric)));
-  const head = ["Answer", "Count", "%", ...series.flatMap((s) => [`${s.label} count`, `${s.label} %`])];
+  const t = w.tooltip;
+  const head = ["Answer", "Count", "%", ...series.flatMap((s) => [`${s.label} count`, `${s.label} %`]),
+    ...tipHead(t), ...series.flatMap((s) => tipHead(t, `${s.label}: `))];
   const rows = w.categories.map((c) => [c.label, c.count, c.pct,
-    ...(c.segments ?? []).flatMap((g) => [g.count, g.pct])]);
+    ...(c.segments ?? []).flatMap((g) => [g.count, g.pct]),
+    ...tipCells(t, c), ...(c.segments ?? []).flatMap((g) => tipCells(t, g))]);
+  const segTip = (c: Category, i: number) => {
+    const g = c.segments![i];
+    const s = series[i];
+    const color = seriesColor(s?.slot);
+    const v = value(g.count, g.pct, opts.label);
+    const shown = (text: string) => (g.count === null ? "hidden" : text);
+    return tipFor(t, {
+      usual: { value: v, label: `${c.label} · ${s?.label}`, color }, heading: `${c.label} · ${s?.label}`, color, mark: g,
+      rows: {
+        value: { value: v, label: "" },
+        count: { value: shown(num(g.count)), label: who(w.denominator) },
+        pct: { value: shown(pct(g.pct)), label: `of ${s?.label}` },
+        base: { value: num(s?.n), label: `answered in ${s?.label}` },
+      },
+    });
+  };
   const multi = w.denominator?.kind === "respondents" && w.categories.reduce((a, c) => a + (c.pct ?? 0), 0) > 100.5;
 
   return (
@@ -64,7 +84,7 @@ export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
                   <div className="bar-fill stack" style={{ width: `${((c.count ?? 0) / stackMax) * 85}%` }}>
                     {(c.segments ?? []).map((g, i) => (
                       <div key={g.name} className="seg mark" style={{ width: `${((g.count ?? 0) / Math.max(1, c.count ?? 0)) * 100}%`, background: seriesColor(series[i]?.slot) }}
-                        {...tipTarget(tip, value(g.count, g.pct, opts.label), `${c.label} · ${series[i]?.label}`, seriesColor(series[i]?.slot))} />
+                        {...tipTarget(tip, segTip(c, i))} />
                     ))}
                   </div>
                   <span className={`bar-value${flash ? " changed" : ""}`}>{num(c.count)}</span>
@@ -74,7 +94,7 @@ export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
                   {(c.segments ?? []).map((g, i) => (
                     <div className="bar-track" key={g.name}>
                       <div className="bar-fill mark" style={{ width: `${(segMetric(g) / groupMax) * 80}%`, background: seriesColor(series[i]?.slot) }}
-                        {...tipTarget(tip, value(g.count, g.pct, opts.label), `${c.label} · ${series[i]?.label}`, seriesColor(series[i]?.slot))} />
+                        {...tipTarget(tip, segTip(c, i))} />
                       <span className="bar-value">{value(g.count, g.pct, opts.label)}</span>
                     </div>
                   ))}
@@ -82,7 +102,7 @@ export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
               ) : (
                 <div className="bar-track">
                   <div className="bar-fill mark" style={{ width: `${(metric(c) / max) * 80}%`, ...(w.levels ? { background: ordinal(w.categories.indexOf(c), w.levels) } : {}) }}
-                    {...tipTarget(tip, value(c.count, c.pct, opts.label), c.label)} />
+                    {...tipTarget(tip, categoryTip(w, c, value(c.count, c.pct, opts.label)))} />
                   <span className={`bar-value${flash ? " changed" : ""}`}>{value(c.count, c.pct, opts.label)}</span>
                 </div>
               )}

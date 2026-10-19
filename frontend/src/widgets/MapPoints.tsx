@@ -6,6 +6,7 @@ import { fetchBoundary, type Feature } from "../api";
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { num } from "../format";
+import { tipCells, tipFor, tipHead } from "../tips";
 import type { Basemap, MapPayload } from "../types";
 import { boxOf, fit, union } from "./geo";
 import { MapFrame } from "./MapFrame";
@@ -25,9 +26,18 @@ export function MapPoints({ w, basemap }: { w: MapPayload; basemap: Basemap | nu
   const maxZoom = tiles?.max_zoom ?? 17;
   const box = union(w.bounds, boxOf(layer));
   const max = Math.max(1, ...w.points.map((p) => p.count));
+  // Coordinates are the heading when shown; without them, the count leads.
+  const pointTip = (p: MapPayload["points"][number]) => {
+    const t = tipFor(w.tooltip, {
+      usual: { value: num(p.count), label: `${p.lat}, ${p.lon}` }, heading: `${p.lat}, ${p.lon}`, mark: p,
+      rows: { count: { value: num(p.count), label: "submissions" } },
+    });
+    return w.tooltip?.show && !w.tooltip.show.includes("coords") ? { ...t, heading: "" } : t;
+  };
   return (
     <Figure title={w.title} note={w.note}
-      table={{ head: ["Latitude", "Longitude", "Count"], rows: w.points.map((p) => [p.lat, p.lon, p.count]) }}
+      table={{ head: ["Latitude", "Longitude", "Count", ...tipHead(w.tooltip)],
+        rows: w.points.map((p) => [p.lat, p.lon, p.count, ...tipCells(w.tooltip, p)]) }}
       details={<dl><dt>Grouping</dt><dd>Points rounded to {w.precision} decimal places (about {NEAR[w.precision]}).</dd>
         {!!w.invalid && <><dt>Unreadable</dt><dd>{w.invalid} locations</dd></>}
         {!!w.hidden && <><dt>Hidden</dt><dd>{w.hidden} in cells smaller than the minimum group size</dd></>}
@@ -43,7 +53,7 @@ export function MapPoints({ w, basemap }: { w: MapPayload; basemap: Basemap | nu
                 const [x, y] = view.project(p.lon, p.lat);
                 const r = 5 + 10 * Math.sqrt(p.count / max);
                 return <circle key={`${p.lat},${p.lon}`} className="bubble mark" cx={x} cy={y} r={r}
-                  {...tipTarget(tip, num(p.count), `${p.lat}, ${p.lon}`)} />;
+                  {...tipTarget(tip, pointTip(p))} />;
               })}
             </MapFrame>
           );
