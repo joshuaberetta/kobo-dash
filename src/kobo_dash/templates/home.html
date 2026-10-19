@@ -113,6 +113,7 @@
   <li><q>Group ages into under 18, 18–34, 35–59 and 60 or more, and chart them by sex.</q><small><code>update_dashboard</code></small></li>
   <li><q>Which county is each submission's location in? Chart them, and shade a map of Kenya's counties.</q><small><code>fetch_dashboard_boundaries</code>, <code>update_dashboard</code></small></li>
   <li><q>Add a number for interviews done, with a target of 500, and the average interview length in minutes.</q><small><code>update_dashboard</code></small></li>
+  <li><q>When someone hovers over a district, show the average household size and the share of households headed by a woman.</q><small><code>update_dashboard</code></small></li>
   <li><q>Only count approved submissions, and hide groups smaller than 5.</q><small><code>update_dashboard</code></small></li>
   <li><q>Give the dashboard the ocean style, always in dark mode.</q><small><code>update_dashboard</code></small></li>
   <li><q>Make it public, but first tell me what it shows as written.</q><small><code>get_dashboard</code>, <code>set_dashboard_settings</code></small></li>
@@ -142,6 +143,7 @@
     <tr><td>Custom HTML</td><td>Your own design, in a sandbox, fed with the numbers of the widgets it names and the page's colours, so it can match the style.</td></tr>
   </tbody>
 </table></div>
+<p><strong>Tooltips:</strong> hovering a bar, slice, tile, area or dot shows its numbers. You can choose which ones, and in what order, rename them (“households” instead of “respondents”), or turn the tooltip off. You can also add up to 4 values worked out from that mark's own submissions, such as the average age of those who chose an answer or the share of women in each district. The extra values are also columns in the chart's Table tab, and groups smaller than the minimum group size are hidden.</p>
 <p>Any widget can have its own conditions (only adults, only the north) and a minimum group size. A dashboard can have several pages, shown as tabs, and its own title, logo, <a href="#styles">style</a>, light or dark mode, accent colour and default language. Viewers can switch between the form's languages.</p>
 </section>
 
@@ -189,6 +191,7 @@
 <ul>
   <li><strong>Move</strong> a widget by dragging its handle beside another, or between rows for a row of its own. Up to 6 widgets share a row; rows move up and down.</li>
   <li><strong>Add, duplicate, delete</strong> widgets, or change one's type, keeping what still fits. The panel offers the questions that fit each widget.</li>
+  <li><strong>Tooltip</strong>, in a chart's panel: its usual line or chosen rows, extra values, a caption, or none. Hover the chart to see it.</li>
   <li><strong>Pages, filters and calculated fields</strong> are in the panel when no widget is selected. Calculated fields start from templates: validation status, number bands, choices counted, interview length, the area of a location.</li>
   <li><strong>Undo and redo</strong> while you work. Nothing changes for viewers until you <strong>Save</strong>, and each save can be undone from History.</li>
   <li>If your assistant changed the layout while you were editing, Save says so instead of overwriting its change.</li>
@@ -242,7 +245,7 @@
 <section id="exposure">
 <h2>What viewers see</h2>
 <p>Charts, numbers, tiles and area maps show counts and summaries, worked out on this site. Viewers' browsers never get the submissions themselves, only the numbers each widget needs.</p>
-<p>Some widgets do show answers as written: table columns, charts and filters of free-text questions, point maps grouped to about 10 m or finer, and usernames. The settings page lists them under <strong>Answers shown as written</strong>, and the assistant mentions them before making a dashboard public. Check that list, and the minimum group size, before you share.</p>
+<p>Some widgets do show answers as written: table columns, charts and filters of free-text questions, point maps grouped to about 10 m or finer, usernames, and tooltip values on point maps or giving the most common free-text answer. The settings page lists them under <strong>Answers shown as written</strong>, and the assistant mentions them before making a dashboard public. Check that list, and the minimum group size, before you share.</p>
 </section>
 
 <section id="tools">
