@@ -485,6 +485,14 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
     - Custom HTML isn't previewed in the editor: a draft's HTML has no saved frame URL, and an inline frame would run under the editor's CSP. A placeholder says to open the dashboard after saving.
   - **Tests:** 165 unit tests (`tests/test_editor.py`: load, draft preview and problems, draft table paging, save and its 409, CSRF, signed out). `tests/browser/test_editor_browser.py` signs in with a session cookie signed as Starlette signs it, then drags, undoes and redoes, adds and edits a bar chart, deletes a widget, adds a page, saves, and checks the revision; it screenshots the admin pages and the editor.
 
+- **Calculated fields, tiles and targets** (2026-10-19, user's request). Branch `calculated` here, `dash-calculated` in kobo-mcp.
+  - **`spec.calculated`**: values derived per submission, typed (never formulas), used anywhere a question is as `calc:<id>` (widgets, `by`, filters, conditions). Kinds: `cases` (the first case whose conditions hold, else `otherwise`: e.g. approved / on hold / not validated, or regions from districts), `bands` (number ranges), `sum`, `difference`, `ratio` (`percent`), `count_selected`, `duration` (start → end in minutes, hours or days; date-times without a zone are UTC). Each may use the ones before it.
+  - **How** (`calc.py`): they become questions of the form (cases and bands as select_ones whose choices are their categories, in order; the rest numbers) and values of the rows, so the engine needs no other change. Rows with them are cached per (project, data_version, definitions); the shared row cache is never changed. `spec.check` reports bad sources (missing, in a repeat, the wrong type, a calculated field not defined before).
+  - **`tiles`** widget: one KPI-style tile per answer (a bar's numbers, big). **`missing_label`** on bar, donut and tiles counts no answer as a last category (e.g. "Not validated" for `_validation_status`). **KPI `target`** shows progress towards it; **`ratio` measure**: sum of `field` over sum of `denominator`, on submissions with both.
+  - **MCP:** `update_dashboard`'s `set` takes `calculated`, and SPEC_HELP explains all of this, plus the metadata fields (`_validation_status` and its values) and the condition ops, which it didn't before.
+  - **Editor:** tiles, target, ratio and missing label in the panel; "Calculated fields" in the page panel, added from templates (validation status, bands, choices counted, interview length, a ratio) and edited as JSON; calculated fields appear in the pickers under "Calculated" as soon as they're added.
+  - **Tests:** `tests/test_calc.py` (values, tiles, bands with a filter, missing label, ratio and target, problems, refusals), an editor API test, a browser test that builds validation tiles and a target in the editor; kobo-mcp `test_set_calculated_fields_and_tiles`.
+
 ## Later
 
 - `preview_dashboard` as an MCP App.
@@ -493,7 +501,7 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
 - LLM figure captions grounded on the payload numbers, shown only after the owner reviews them (ven-eq-rna `FigureCaption`).
 - Scheduled email digests through the relay.
 - Private Kobo instances (out of scope for now, per the decision table).
-- Weights, and calculated fields in the spec.
+- Weights. (Calculated fields: done, see "Built after the steps"; more kinds as needed.)
 - Full repeat support.
 - A photo gallery from attachments.
 
