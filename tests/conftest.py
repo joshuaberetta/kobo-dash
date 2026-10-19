@@ -88,9 +88,12 @@ async def database():
 
 @pytest.fixture(autouse=True)
 async def clean(database):
-    from kobo_dash import db
+    from kobo_dash import db, views
 
     yield
+    # Ids restart with the tables below, so cached rows keyed by them would be another
+    # test's.
+    views.clear_caches()
     async with db.engine().begin() as c:
         await c.execute(
             text(

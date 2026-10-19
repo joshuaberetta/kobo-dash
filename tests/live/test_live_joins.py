@@ -87,6 +87,9 @@ async def test_live_joins(linked):
         _, problems = await views.save_spec(s, d, spec, "mcp")
         assert problems == []
         got = await views.data(s, d, (await views.current_spec(s, d))[0], None)
+    assert all("hh_id" in r for r in got.rows["households"]), [
+        sorted(r) for r in got.rows["households"]
+    ]
     rows = {r["hh_id"]: r for r in got.rows["households"]}
     assert {k: (r.get("reg:target"), r["m:size"], r["m:under5"]) for k, r in rows.items()} == {
         "HH01": ("yes", 2, 1),
