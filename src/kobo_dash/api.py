@@ -24,6 +24,7 @@ from kobo_dash import (
     engine,
     owners,
     settings,
+    tables,
     views,
 )
 from kobo_dash import spec as specs
@@ -51,9 +52,9 @@ async def _caller(request: Request, s: AsyncSession) -> tuple[assertions.Caller,
     return caller, await owners.upsert(s, caller)
 
 
-async def _json(request: Request) -> dict[str, Any]:
+async def _json(request: Request, limit: int = MAX_BODY) -> dict[str, Any]:
     raw = await request.body()
-    if len(raw) > MAX_BODY:
+    if len(raw) > limit:
         raise dashboards.InvalidRequest("The request is too large.")
     try:
         value = json.loads(raw or b"{}")
@@ -448,13 +449,16 @@ async def add_source(request: Request) -> JSONResponse:
         async with db.session() as s:
             caller, owner = await _caller(request, s)
             d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
-            asset_uid = str(body.get("asset_uid", ""))
-            if caller.claims.get("asset") != asset_uid:
-                return _error(403, "The assertion doesn't cover this project.")
+            alias = str(body.get("alias", "")).strip()
             try:
-                source = await dashboards.add_source(
-                    s, d, owner, asset_uid, str(body.get("alias", "")).strip()
-                )
+                if body.get("table") is not None:
+                    # A table of the owner's own library: no Kobo check needed.
+                    source = await dashboards.add_table(s, d, owner, str(body["table"]), alias)
+                else:
+                    asset_uid = str(body.get("asset_uid", ""))
+                    if caller.claims.get("asset") != asset_uid:
+                        return _error(403, "The assertion doesn't cover this project.")
+                    source = await dashboards.add_source(s, d, owner, asset_uid, alias)
             except dashboards.InvalidRequest as exc:
                 return _error(400, str(exc))
             out = dashboards.summary(d, dashboards.main(d))
@@ -478,7 +482,7 @@ async def remove_source(request: Request) -> JSONResponse:
                 gone = await dashboards.remove_source(s, d, request.path_params["alias"])
             except dashboards.InvalidRequest as exc:
                 return _error(400, str(exc))
-            cache = await settings.purge_unused(s, gone.id)
+            cache = bool(gone.project_id) and await settings.purge_unused(s, gone.project_id)
             out = dashboards.summary(d, dashboards.main(d))
             out["removed"] = request.path_params["alias"]
             out["cache_deleted"] = cache
@@ -512,3 +516,72 @@ async def preview_dataset(request: Request) -> JSONResponse:
         return _error(401, str(exc))
     except dashboards.InvalidRequest as exc:
         return _error(404, str(exc))
+
+
+# -- tables (tables.py): the owner's library, for kobo-mcp's put_dashboard_table -------
+
+MAX_TABLE_BODY = 1_200_000  # MAX_AGENT_ROWS rows of about 1 MB, as JSON
+
+
+async def list_tables(request: Request) -> JSONResponse:
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            found = await tables.library(s, owner.id)
+            return _ok({"tables": [tables.summary(t) for t in found]})
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+
+
+async def get_table(request: Request) -> JSONResponse:
+    """A table's columns, its first rows (the owner's own data, for their agent) and
+    the dashboards that read it."""
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            t = await tables.get(s, owner.id, request.path_params["key"])
+            first = [r for _, r in (await tables.rows(s, t))[:10]]
+            return _ok(
+                {**tables.summary(t), "sample": first, "read_by": await tables.readers(s, t)}
+            )
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except tables.TableProblem as exc:
+        return _error(404, str(exc))
+
+
+async def put_table(request: Request) -> JSONResponse:
+    """Create or replace a table from {name?, columns, rows} (at most MAX_AGENT_ROWS
+    rows: larger tables are uploaded in the admin page)."""
+    try:
+        body = await _json(request, MAX_TABLE_BODY)
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            columns, data = tables.declared(body.get("columns"), body.get("rows"))
+            t = await tables.put(
+                s,
+                owner,
+                request.path_params["key"],
+                str(body.get("name") or "")[:200],
+                columns,
+                data,
+            )
+            return _ok(tables.summary(t))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except (dashboards.InvalidRequest, tables.TableProblem) as exc:
+        return _error(400, str(exc))
+
+
+async def patch_table_columns(request: Request) -> JSONResponse:
+    try:
+        body = await _json(request)
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            t = await tables.get(s, owner.id, request.path_params["key"])
+            t = await tables.set_columns(s, t, body.get("columns"))
+            return _ok(tables.summary(t))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except (dashboards.InvalidRequest, tables.TableProblem) as exc:
+        return _error(400, str(exc))

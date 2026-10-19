@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kobo_dash import boundaries, calc, dashboards, datasets, engine, geo, house
+from kobo_dash import boundaries, calc, dashboards, datasets, engine, geo, house, tables
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
 from kobo_dash.models import (
@@ -28,6 +28,7 @@ from kobo_dash.models import (
     Project,
     SpecRevision,
     Submission,
+    Table,
 )
 
 LAYOUT_CHANNEL = "dash_layout"
@@ -166,10 +167,14 @@ async def check(
     checked."""
     found: dict[str, forms.Form] = {}
     for x in d.sources:
+        if x.table is not None:
+            found[x.alias] = tables.form(x.table)
+            continue
         content = await form_content(s, x.project)
         if content is not None:
             found[x.alias] = forms.build(content, spec.language)
-    aliases = [x.alias for x in d.sources]
+    first = dashboards.main_alias(d)
+    aliases = [first, *(x.alias for x in d.sources if x.alias != first)]
     return datasets.check(spec, aliases, found, await boundaries.keys(s, d))
 
 
@@ -210,13 +215,16 @@ async def data(
     """Build the datasets the spec uses (or `only` these), and what they read. Each is
     cached per its definition and the versions of what it reads; its form per
     language."""
-    sources = {x.alias: x.project for x in d.sources}
+    sources: dict[str, Project | Table] = {
+        x.alias: x.project or x.table  # type: ignore[misc]
+        for x in d.sources
+    }
     if not sources:
         raise NotReady("This dashboard has no project.")
     found, area_versions = await areas(s, d, spec)
-    out = Data({}, {}, [[x.alias, x.project_id, x.project.data_version] for x in d.sources])
+    out = Data({}, {}, [_version_of(x) for x in d.sources])
     # What lookups and rollups read, as built (in the spec's language) and by language.
-    ctx = _Context({}, {}, {}, d.sources[0].alias)
+    ctx = _Context({}, {}, {}, dashboards.main_alias(d) or "")
     for ds in used(spec, only):
         defn = spec.definition(ds)
         if defn is None:
@@ -258,15 +266,34 @@ class _Context:
         return {x: self.built[x] for x in uses}
 
 
+def _version_of(x: Any) -> list[Any]:
+    if x.table is not None:
+        return [x.alias, "table", x.table_id, x.table.version]
+    return [x.alias, x.project_id, x.project.data_version]
+
+
+async def table_rows(s: AsyncSession, t: Table) -> list[engine.Row]:
+    """A table's rows, typed by its columns, cached per version."""
+    key = ("table", t.id, t.version)
+    if key in _rows:
+        return _rows.get_or(key, list)
+    typed = tables.typed(t, await tables.rows(s, t))
+    return _rows.get_or(key, lambda: typed)
+
+
 async def _inputs(
     s: AsyncSession,
     defn: specs.DatasetDef,
-    read: list[Project],
+    read: list[Project | Table],
     language: str | None,
     with_rows: bool,
 ) -> dict[str, datasets.Input]:
     got = {}
     for i, p in zip(defn.from_, read, strict=True):
+        if isinstance(p, Table):
+            data = await table_rows(s, p) if with_rows else None
+            got[i.source] = datasets.Input(i.source, tables.form(p), data)
+            continue
         try:
             f = await form(s, p, language)
         except NotReady:
@@ -279,7 +306,7 @@ async def _inputs(
 async def _explicit(
     s: AsyncSession,
     defn: specs.DatasetDef,
-    sources: dict[str, Project],
+    sources: dict[str, Project | Table],
     spec: specs.Spec,
     language: str | None,
     found: calc.Areas,
@@ -296,7 +323,12 @@ async def _explicit(
         raise NotReady(
             f"Dataset {defn.id} reads {total} rows; datasets read up to {datasets.MAX_INPUT_ROWS}."
         )
-    versions = [[p.id, p.data_version, p.deployed_version_id] for p in read]
+    versions = [
+        ["table", p.id, p.version]
+        if isinstance(p, Table)
+        else [p.id, p.data_version, p.deployed_version_id]
+        for p in read
+    ]
     uses = defn.uses()
     key = _key(
         defn.model_dump(mode="json", by_alias=True),
@@ -440,7 +472,7 @@ async def page(
         "theme": house.payload(spec.theme),
         "cross_filter": spec.cross_filter,
         "owner": owner_name,
-        "data_version": dashboards.data_version(every),
+        "data_version": dashboards.data_version(every, dashboards.tables(d)),
         "spec_revision": rev_id,
         "as_of": stamp.isoformat() if (stamp := dashboards.as_of(every)) else None,
         "status": dashboards.status(every),

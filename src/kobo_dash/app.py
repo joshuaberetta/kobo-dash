@@ -12,7 +12,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from kobo_dash import admin, api, db, editor, login, pages, viewer
+from kobo_dash import admin, api, db, editor, login, pages, tables_admin, viewer
 from kobo_dash.assertions import check_public_key
 from kobo_dash.config import get_settings
 from kobo_dash.crypto import keyring
@@ -54,6 +54,10 @@ def build_app() -> Starlette:
         Route("/api/dashboards/{slug}", api.get_dashboard, methods=["GET"]),
         Route("/api/dashboards/{slug}", api.delete_dashboard, methods=["DELETE"]),
         Route("/api/me", api.me, methods=["GET"]),
+        Route("/api/tables", api.list_tables, methods=["GET"]),
+        Route("/api/tables/{key}", api.get_table, methods=["GET"]),
+        Route("/api/tables/{key}", api.put_table, methods=["PUT"]),
+        Route("/api/tables/{key}/columns", api.patch_table_columns, methods=["PATCH"]),
         Route("/api/dashboards/{slug}/revisions", api.list_revisions, methods=["GET"]),
         Route(
             "/api/dashboards/{slug}/revisions/{revision}/restore",
@@ -78,6 +82,11 @@ def build_app() -> Starlette:
         Route("/admin/d/{slug}/logo/remove", admin.remove_logo, methods=["POST"]),
         Route("/admin/d/{slug}/restore", admin.restore, methods=["POST"]),
         Route("/admin/d/{slug}/sources/remove", admin.remove_source, methods=["POST"]),
+        Route("/admin/d/{slug}/sources/table", tables_admin.add_to_dashboard, methods=["POST"]),
+        Route("/admin/tables", tables_admin.upload, methods=["POST"]),
+        Route("/admin/tables/{key}", tables_admin.show, methods=["GET"]),
+        Route("/admin/tables/{key}/columns", tables_admin.set_columns, methods=["POST"]),
+        Route("/admin/tables/{key}/delete", tables_admin.delete, methods=["POST"]),
         Route("/admin/d/{slug}/layout", editor.shell, methods=["GET"]),
         Route("/admin/api/d/{slug}/layout", editor.load, methods=["GET"]),
         Route("/admin/api/d/{slug}/layout", editor.save, methods=["PUT"]),

@@ -69,8 +69,18 @@ def exposure(spec: specs.Spec, form: forms.Form | dict[str, forms.Form] | None) 
     columns, free-text answers in bars (their top values), free-text select filters
     (their values become the choices), the enumerator's username, and tooltip values
     per map cell or as a free-text mode. `form`: main's, or each dataset's; a field
-    on a dataset other than the spec's is named with it (`dataset.field`)."""
+    on a dataset other than the spec's is named with it (`dataset.field`). Flagged
+    besides: an uploaded table's columns (the owner's own data) and join keys (ids are
+    personal data more often than not)."""
     found: dict[tuple[str, str], Exposure] = {}
+    keys = {
+        x
+        for d in spec.datasets
+        for st in [*d.steps, *(st for i in d.from_ for st in i.steps)]
+        if st.op in ("lookup", "rollup")
+        for pair in st.on
+        for x in (pair.field, pair.other)
+    }
 
     def form_of(dataset: str) -> forms.Form | None:
         return form.get(dataset) if isinstance(form, dict) else form
@@ -82,7 +92,8 @@ def exposure(spec: specs.Spec, form: forms.Form | dict[str, forms.Form] | None) 
         sensitive = (
             sensitive
             or xpath == "_submitted_by"
-            or (q is not None and q.kind in (forms.TEXT, forms.GEO))
+            or xpath in keys
+            or (q is not None and (q.kind in (forms.TEXT, forms.GEO) or q.origin == "table"))
         )
         name = xpath if dataset == spec.dataset else f"{dataset}.{xpath}"
         if (dataset, xpath) not in found:
@@ -292,7 +303,7 @@ async def delete_dashboard(s: AsyncSession, d: Dashboard) -> bool:
         text("SELECT pg_notify(:c, :m)"),
         {"c": access.ACCESS_CHANNEL, "m": f"{d.id}:{d.password_version}:{OFFLINE}"},
     )
-    project_ids = [x.project_id for x in d.sources]
+    project_ids = [x.project_id for x in d.sources if x.project_id]
     d.spec_revision_id = None
     await s.flush()
     await s.execute(delete(SpecRevision).where(SpecRevision.dashboard_id == d.id))

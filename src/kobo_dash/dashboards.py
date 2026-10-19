@@ -23,6 +23,7 @@ from kobo_dash.models import (
     DashboardSource,
     Owner,
     Project,
+    Table,
 )
 
 SLUG_BYTES = 8
@@ -58,12 +59,20 @@ def _iso(value: datetime | None) -> str | None:
 
 
 def main(d: Dashboard) -> Project | None:
-    """The project widgets read: the first source's (until datasets, plans/datasets-plan.md)."""
-    return d.sources[0].project if d.sources else None
+    """The implicit `main` dataset's project: the first project source's."""
+    return next((x.project for x in d.sources if x.project is not None), None)
+
+
+def main_alias(d: Dashboard) -> str | None:
+    return next((x.alias for x in d.sources if x.project is not None), None)
 
 
 def projects(d: Dashboard) -> list[Project]:
-    return [x.project for x in d.sources]
+    return [x.project for x in d.sources if x.project is not None]
+
+
+def tables(d: Dashboard) -> list[Table]:
+    return [x.table for x in d.sources if x.table is not None]
 
 
 # The state a dashboard shows is its worst project's: lower ranks first.
@@ -75,10 +84,11 @@ _RANK = {
 }
 
 
-def data_version(found: list[Project]) -> int:
-    """One number for the data of all the projects: each only goes up, so their sum
-    changes whenever any of them does (and is the version itself for one project)."""
-    return sum(p.data_version for p in found)
+def data_version(found: list[Project], read: list[Table] = ()) -> int:  # type: ignore[assignment]
+    """One number for the data of all the projects and tables: each version only goes
+    up, so their sum changes whenever any of them does (and is the version itself for
+    one project)."""
+    return sum(p.data_version for p in found) + sum(t.version for t in read)
 
 
 def worst(states: list[str]) -> str | None:
@@ -127,15 +137,21 @@ def summary(d: Dashboard, project: Project | None = None) -> dict[str, Any]:
         "view_url": view_url(d),
         "admin_url": admin_url(d),
         "created_at": _iso(d.created_at),
-        "sources": [{"alias": x.alias, "asset_uid": x.project.asset_uid} for x in d.sources],
+        "sources": [_source(x, False) for x in d.sources],
     }
     if project is not None:
         out["data"] = _data(project)
-        out["sources"] = [
-            {"alias": x.alias, "asset_uid": x.project.asset_uid, **_data(x.project)}
-            for x in d.sources
-        ]
+        out["sources"] = [_source(x, True) for x in d.sources]
     return out
+
+
+def _source(x: DashboardSource, full: bool) -> dict[str, Any]:
+    if x.table is not None:
+        t = x.table
+        return {"alias": x.alias, "table": t.key, "rows": t.row_count, "version": t.version}
+    assert x.project is not None
+    out: dict[str, Any] = {"alias": x.alias, "asset_uid": x.project.asset_uid}
+    return {**out, **_data(x.project)} if full else out
 
 
 async def _project(db: AsyncSession, owner: Owner, asset_uid: str) -> Project:
@@ -175,6 +191,14 @@ async def add_source(db: AsyncSession, d: Dashboard, owner: Owner, asset_uid: st
     """Another of the owner's projects for the dashboard to read, polled from now on."""
     if not ASSET_UID.match(asset_uid):
         raise InvalidRequest("asset_uid doesn't look like a Kobo project uid.")
+    if any(x.project and x.project.asset_uid == asset_uid for x in d.sources):
+        raise InvalidRequest("The dashboard already reads that project.")
+    _room(d, alias)
+    project = await _project(db, owner, asset_uid)
+    return await _append(db, d, DashboardSource(alias=alias, project=project))
+
+
+def _room(d: Dashboard, alias: str) -> None:
     if not ALIAS.match(alias):
         raise InvalidRequest(
             "An alias is up to 40 lower-case letters, digits and underscores, starting "
@@ -182,29 +206,40 @@ async def add_source(db: AsyncSession, d: Dashboard, owner: Owner, asset_uid: st
         )
     if any(x.alias == alias for x in d.sources):
         raise InvalidRequest(f"The dashboard already has a source {alias!r}.")
-    if any(x.project.asset_uid == asset_uid for x in d.sources):
-        raise InvalidRequest("The dashboard already reads that project.")
     if len(d.sources) >= MAX_SOURCES:
         raise InvalidRequest(f"A dashboard reads at most {MAX_SOURCES} sources.")
-    project = await _project(db, owner, asset_uid)
-    position = max((x.position for x in d.sources), default=-1) + 1
-    source = DashboardSource(alias=alias, project=project, position=position)
+
+
+async def _append(db: AsyncSession, d: Dashboard, source: DashboardSource) -> DashboardSource:
+    source.position = max((x.position for x in d.sources), default=-1) + 1
     d.sources.append(source)
     await db.flush()
     return source
 
 
-async def remove_source(db: AsyncSession, d: Dashboard, alias: str) -> Project:
-    """Stop reading a source. Its project's cache goes too when nothing else reads it
-    (settings.purge_unused). The last source can't go: delete the dashboard instead."""
+async def add_table(db: AsyncSession, d: Dashboard, owner: Owner, key: str, alias: str):
+    """A table from the owner's library for the dashboard to read."""
+    table = await db.scalar(select(Table).where(Table.owner_id == owner.id, Table.key == key))
+    if table is None:
+        raise InvalidRequest(f"You have no table {key!r}; upload it first.")
+    if any(x.table_id == table.id for x in d.sources):
+        raise InvalidRequest("The dashboard already reads that table.")
+    _room(d, alias)
+    return await _append(db, d, DashboardSource(alias=alias, table=table))
+
+
+async def remove_source(db: AsyncSession, d: Dashboard, alias: str) -> DashboardSource:
+    """Stop reading a source. A project's cache goes too when nothing else reads it
+    (settings.purge_unused); a table stays in the library. The last project can't go:
+    delete the dashboard instead."""
     source = next((x for x in d.sources if x.alias == alias), None)
     if source is None:
         raise InvalidRequest(f"The dashboard has no source {alias!r}.")
-    if len(d.sources) == 1:
+    if source.project is not None and len(projects(d)) == 1:
         raise InvalidRequest("A dashboard reads at least one project; delete it instead.")
     d.sources.remove(source)
     await db.flush()
-    return source.project
+    return source
 
 
 async def for_owner(db: AsyncSession, owner_id: int) -> list[Dashboard]:

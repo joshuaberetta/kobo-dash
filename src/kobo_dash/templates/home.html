@@ -260,6 +260,10 @@
     <tr><td><code>list_dashboards</code></td><td>Your dashboards, with their links and access.</td></tr>
     <tr><td><code>add_dashboard_source</code> <span class="tag tag--write">Changes</span></td><td>Add another project you own or manage to a dashboard, such as a later round: shares it view-only with your dashboard account first. Combine them with a dataset (see <code>preview_dataset</code>).</td></tr>
     <tr><td><code>preview_dataset</code></td><td>Try combining a dashboard's projects, such as rounds of one survey, or households linked to a registry by their id and to their members in a repeat group, and see what it finds (rows per round, codes that didn't match, duplicates merged, the share of ids that matched) before saving it.</td></tr>
+    <tr><td><code>put_dashboard_table</code> <span class="tag tag--write">Changes</span></td><td>Store a small table the assistant wrote (targets per district, a code list) in your library. Lists of people are better uploaded under <strong>Tables</strong> in the admin page, so they don't pass through the chat.</td></tr>
+    <tr><td><code>set_table_columns</code> <span class="tag tag--write">Changes</span></td><td>Fix a table's column kinds, labels or choice labels.</td></tr>
+    <tr><td><code>list_dashboard_tables</code></td><td>Your tables, with their columns and first rows.</td></tr>
+    <tr><td><code>add_dashboard_table</code> <span class="tag tag--write">Changes</span></td><td>Let a dashboard read one of your tables, to show it or join it to a project.</td></tr>
     <tr><td><code>remove_dashboard_source</code> <span class="tag tag--write">Changes</span></td><td>Stop a dashboard reading one of its projects. Nothing in KoboToolbox changes.</td></tr>
     <tr><td><code>update_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Add, change, move or remove widgets, pages, filters and calculated fields; set the style.</td></tr>
     <tr><td><code>set_dashboard_settings</code> <span class="tag tag--write">Changes</span></td><td>Make it public, password-protected or offline; how often it checks for new data.</td></tr>

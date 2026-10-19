@@ -94,9 +94,9 @@ async def clean(database):
     async with db.engine().begin() as c:
         await c.execute(
             text(
-                "TRUNCATE boundaries, spec_revisions, dashboard_sources, poll_runs, submissions, "
-                "form_versions, "
-                "dashboards, projects, kobo_credentials, owners, used_assertions "
+                "TRUNCATE boundaries, spec_revisions, dashboard_sources, table_rows, tables, "
+                "poll_runs, submissions, form_versions, dashboards, projects, "
+                "kobo_credentials, owners, used_assertions "
                 "RESTART IDENTITY"
             )
         )

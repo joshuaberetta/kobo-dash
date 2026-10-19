@@ -67,7 +67,9 @@ def downgrade() -> None:
     op.drop_column("projects", "not_manager_since")
     op.drop_constraint("projects_server_asset_uid_owner_id_key", "projects", type_="unique")
     # Fails if two owners now have rows for one project; delete one first.
-    op.create_unique_constraint("projects_server_asset_uid_key", "projects", ["server", "asset_uid"])
+    op.create_unique_constraint(
+        "projects_server_asset_uid_key", "projects", ["server", "asset_uid"]
+    )
 
     op.add_column("dashboards", sa.Column("asset_uid", sa.String(length=64), nullable=True))
     op.add_column("dashboards", sa.Column("project_id", sa.BigInteger(), nullable=True))

@@ -38,12 +38,21 @@ class Stream:
     projects: dict[int, tuple[int, str]]
     ip: str
     queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(QUEUE))
+    # The dashboard's uploaded tables and their versions, which count in data_version.
+    tables: dict[int, int] = field(default_factory=dict)
 
     def heard(self, project_id: int, data_version: int, status: str) -> dict[str, Any]:
         self.projects[project_id] = (data_version, status)
+        return self._event()
+
+    def heard_table(self, table_id: int, version: int) -> dict[str, Any]:
+        self.tables[table_id] = version
+        return self._event()
+
+    def _event(self) -> dict[str, Any]:
         return {
             "event": "data",
-            "data_version": sum(v for v, _ in self.projects.values()),
+            "data_version": sum(v for v, _ in self.projects.values()) + sum(self.tables.values()),
             "status": _worst([st for _, st in self.projects.values()]),
         }
 
@@ -51,6 +60,7 @@ class Stream:
 class Broker:
     def __init__(self) -> None:
         self.by_project: dict[int, set[Stream]] = defaultdict(set)
+        self.by_table: dict[int, set[Stream]] = defaultdict(set)
         self.by_dashboard: dict[int, set[Stream]] = defaultdict(set)
         self.per_ip: dict[str, int] = defaultdict(int)
         self.count = 0
@@ -63,11 +73,19 @@ class Broker:
         s = get_settings()
         return self.count >= s.max_streams or self.per_ip[ip] >= s.max_streams_per_ip
 
-    def open(self, dashboard_id: int, projects: dict[int, tuple[int, str]], ip: str) -> Stream:
-        stream = Stream(dashboard_id, dict(projects), ip)
+    def open(
+        self,
+        dashboard_id: int,
+        projects: dict[int, tuple[int, str]],
+        ip: str,
+        tables: dict[int, int] | None = None,
+    ) -> Stream:
+        stream = Stream(dashboard_id, dict(projects), ip, tables=dict(tables or {}))
         self.by_dashboard[dashboard_id].add(stream)
         for project_id in projects:
             self.by_project[project_id].add(stream)
+        for table_id in stream.tables:
+            self.by_table[table_id].add(stream)
         self.per_ip[ip] += 1
         self.count += 1
         return stream
@@ -76,6 +94,8 @@ class Broker:
         self.by_dashboard[stream.dashboard_id].discard(stream)
         for project_id in stream.projects:
             self.by_project[project_id].discard(stream)
+        for table_id in stream.tables:
+            self.by_table[table_id].discard(stream)
         self.per_ip[stream.ip] -= 1
         if self.per_ip[stream.ip] <= 0:
             del self.per_ip[stream.ip]
@@ -89,6 +109,15 @@ class Broker:
 
     def dispatch(self, channel: str, payload: str) -> None:
         parts = payload.split(":")
+        if channel == DATA_CHANNEL and parts[0] == "table" and len(parts) == 3:
+            # An uploaded table's new version (tables.py): "table:<id>:<version>".
+            try:
+                table_id, version = int(parts[1]), int(parts[2])
+            except ValueError:
+                return
+            for stream in list(self.by_table.get(table_id, set())):
+                self._put({stream}, stream.heard_table(table_id, version))
+            return
         try:
             key = int(parts[0])
         except (ValueError, IndexError):

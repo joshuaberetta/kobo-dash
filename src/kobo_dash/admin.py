@@ -23,6 +23,7 @@ from kobo_dash import (
     house,
     owners,
     settings,
+    tables,
     views,
 )
 from kobo_dash.login import owner_id
@@ -197,8 +198,11 @@ async def home(request: Request, *, error: str = "", notice: str = "") -> Respon
                 await dashboards.owned(s, owner.id, d.slug)
                 for d in await dashboards.for_owner(s, owner.id)
             ]
+            library = await tables.library(s, owner.id)
     except _NotSignedIn:
         return _to_login()
+    from kobo_dash import tables_admin  # it uses this module's helpers
+
     csrf = esc(_csrf(request))
     rows = "".join(_dashboard_card(d, p, csrf) for d, p in items)
     listing = (
@@ -215,7 +219,8 @@ async def home(request: Request, *, error: str = "", notice: str = "") -> Respon
     body = f"""
 {_messages(error, notice)}
 {listing}
-{_account(cred, csrf)}"""
+{_account(cred, csrf)}
+{tables_admin.card(library, csrf)}"""
     return page("Dashboards", body, 400 if error else 200, account=_bar(owner), heading=heading)
 
 
@@ -275,23 +280,41 @@ def _layers(layers: list, a: str, h: str) -> str:
     return f"<ul class='rows'>{out}</ul>" if out else none
 
 
+def _source_line(x) -> str:
+    if x.table is not None:
+        t = x.table
+        return (
+            f"table <a href='/admin/tables/{esc(t.key)}'>{esc(t.name)}</a> "
+            f"<span class='hint'>{t.row_count} rows, version {t.version}</span>"
+        )
+    return (
+        f"{esc(x.project.name or 'Not read yet')} "
+        f"<span class='hint'>{esc(x.project.asset_uid)}</span>"
+        f"<div class='meta'>{_status(x.project)}</div>"
+    )
+
+
 def _projects_line(d) -> str:
-    names = [esc(x.project.name or x.project.asset_uid) for x in d.sources]
+    names = [
+        esc(x.project.name or x.project.asset_uid) if x.project else esc(f"table {x.table.key}")
+        for x in d.sources
+    ]
     return ("Project " if len(names) == 1 else "Projects: ") + ", ".join(names)
 
 
-def _sources(d, a: str, h: str) -> str:
-    """Each project the dashboard reads, with its state; all but the last can go."""
-    removable = len(d.sources) > 1
+def _sources(d, a: str, h: str, library: list) -> str:
+    """Each project and table the dashboard reads, with its state; all but the last
+    project can go."""
+    from kobo_dash import tables_admin
+
+    projects = len(dashboards.projects(d))
     out = "".join(
-        f"<li><div><b>{esc(x.alias)}</b> {esc(x.project.name or 'Not read yet')} "
-        f"<span class='hint'>{esc(x.project.asset_uid)}</span>"
-        f"<div class='meta'>{_status(x.project)}</div></div>"
+        f"<li><div><b>{esc(x.alias)}</b> {_source_line(x)}</div>"
         + (
             f"<form method='post' action='{a}/sources/remove'>{h}"
             f"<input type='hidden' name='alias' value='{esc(x.alias)}'>"
             "<button class='btn small' type='submit'>Remove</button></form>"
-            if removable
+            if x.table is not None or projects > 1
             else ""
         )
         + "</li>"
@@ -304,6 +327,7 @@ def _sources(d, a: str, h: str) -> str:
 assistant: it shares the project with your dashboard account first. Widgets read the
 first project unless the layout combines projects into a dataset (rounds appended,
 questions matched up). Removing one never changes anything in KoboToolbox.</p>
+{tables_admin.add_form(library, d, h, a)}
 </section>"""
 
 
@@ -348,6 +372,7 @@ async def dashboard_page(
                 except views.NotReady:
                     f = None
             checked = (await views.check(s, d, spec))[1] if spec is not None else {}
+            library = await tables.library(s, owner.id)
             revs = await settings.revisions(s, d)
             layers = await boundaries.layers(s, d)
     except _NotSignedIn:
@@ -610,7 +635,7 @@ async def dashboard_page(
 </form>
 </section>
 
-{_sources(d, a, h)}
+{_sources(d, a, h, library)}
 
 <section class="card" id="presentation">
 <h2>Presentation and data</h2>
@@ -901,7 +926,8 @@ async def remove_source(request: Request) -> Response:
             gone = await dashboards.remove_source(s, d, alias)
         except dashboards.InvalidRequest as exc:
             raise settings.SettingProblem(str(exc)) from None
-        await settings.purge_unused(s, gone.id)
+        if gone.project_id:
+            await settings.purge_unused(s, gone.project_id)
         return f"Removed {alias}. Nothing in KoboToolbox changed."
 
     return await _dashboard_form(request, apply)
@@ -926,14 +952,14 @@ async def delete(request: Request) -> Response:
     async def apply(s, d, p, form):
         token = str(form.get("confirm", ""))
         if not token:
-            mine = {x.project_id for x in d.sources}
+            mine = {x.project_id for x in d.sources if x.project_id}
             shared = {
                 x.project_id
                 for other in await dashboards.for_owner(s, d.owner_id)
                 if other.id != d.id
                 for x in other.sources
             }
-            going = [x.project for x in d.sources if x.project_id not in shared]
+            going = [x.project for x in d.sources if x.project and x.project_id not in shared]
             cache = (
                 "the cached copy of "
                 + ", ".join(

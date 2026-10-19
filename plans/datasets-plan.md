@@ -1,6 +1,6 @@
 # Several sources in one dashboard: joins, rounds and uploaded tables — Plan
 
-Status: **steps 1–3 of 6 done** (2026-10-19), each on a branch from the one before: `sources`, `datasets` and `joins` here, and `dash-sources`, `dash-datasets` and `dash-joins` in kobo-mcp. `dashboards-plan.md` points here from "Later".
+Status: **steps 1–4 of 6 done** (2026-10-19), each on a branch from the one before: `sources`, `datasets`, `joins` and `tables` here, and `dash-sources`, `dash-datasets`, `dash-joins` and `dash-tables` in kobo-mcp. `dashboards-plan.md` points here from "Later".
 
 Progress:
 - **Step 1, sources: done** (2026-10-19).
@@ -80,6 +80,31 @@ Progress:
     - **Keys:** numbers and text match when they read the same (12, 12.0 and "12"). Text is otherwise compared exactly, so `normalize` both sides first.
     - **Rollup with no matching rows:** `count` and `any` give 0, the rest no value, and `all` no value (not a vacuous yes).
     - **Lookup with duplicates refused:** those rows get no values and are counted as `ambiguous`, not `unmatched`.
+- **Step 4, uploaded tables: done** (2026-10-19).
+  - Built:
+    - `tables` and `table_rows` (migration `0008`, which also lets a source be a table: `dashboard_sources.table_id`, with a check that a source is a project or a table).
+    - `tables.py`: decoding, the separator sniffed, column ids, kinds inferred, `merge` on re-upload, `typed`, `put`, `declared` (an agent's table), `set_columns`, and `remove` behind the refusal.
+    - `tables_admin.py`: the Tables card on the admin home (upload), a table's page (columns' labels, kinds and date formats; first rows; replace; delete), and "Add a table" under a dashboard's Projects.
+    - The API: `GET /api/tables`, `GET` and `PUT /api/tables/{key}`, `PATCH /api/tables/{key}/columns`, and `POST …/sources` with `{table, alias}` (the owner's own library, so no project assertion).
+    - Tables as dataset inputs (`views.table_rows`, cached per version). A table's version counts in the page's `data_version`. `dash_updates` carries `table:<id>:<version>`, and streams subscribe to their tables.
+    - Exposure flags for table columns (`Question.origin`) and join keys.
+    - kobo-mcp: `put_dashboard_table`, `set_table_columns`, `list_dashboard_tables`, `add_dashboard_table`.
+  - **Tests:** kobo-dash has 516 unit tests (`test_tables.py`) and 11 browser tests (`tests/browser/test_tables_browser.py`, whose screenshots of the table page and the Projects card were checked). kobo-mcp has 910.
+  - **Acceptance: passed, 2026-10-19.**
+    - A Kobo semicolon export (all quoted, CRLF, labels as headers) and a BOM'd UTF-8 file with accents, dd/mm/yyyy dates and leading-zero codes are read with the right kinds. A cp1252 file is refused with "save it as CSV UTF-8", in the parser and in the admin page.
+    - **Replacing a table updates an open tab:** in Chromium, a KPI on a table-backed dataset went from 2 to 3 sites, and the total target from 30 to 75, with no reload.
+    - **A targets table written by the agent** (`PUT /api/tables/targets`) is looked up by area code in a dataset over the survey. The choropleth's tooltip shows each area's target (N1 10, S1 4), and the report lists XX as unmatched.
+  - **Changed from the design, or settled, while building:**
+    - **`add_dashboard_table` is its own tool,** not `add_dashboard_source(table=…)`: making `uid` optional would have broken that tool's positional arguments, and one tool per kind of source is clearer for an agent.
+    - **`main` is always the first project source,** and a dashboard keeps at least one project.
+    - **Rows are stored as written and read typed** by the columns' kinds (`typed`, cached per version), so changing a kind needs no re-upload. A value that doesn't fit its kind is left out. A row's `_id` is its line number, so datasets give table rows a `_row` as they do submissions.
+    - **Inference details:**
+      - values with leading zeros ("007") make a column text, since they are ids, not numbers;
+      - headers starting with `_` lose it (`_submission_time` → `submission_time`), since those names are dataset metadata;
+      - `select_one` is chosen only when values repeat.
+    - **Re-uploading keeps what the owner set** (kind, label, date format, choice labels) for columns the table already had.
+    - **Choice labels are set through `set_table_columns`.** The admin page edits labels, kinds and date formats only; a choice-labels editor can come with step 6's editor work.
+    - **No delete through MCP:** a table is deleted only in the admin page, and only once no dashboard reads it.
 
 Asked for (2026-10-19):
 - a dashboard can draw on **more than one Kobo project**;

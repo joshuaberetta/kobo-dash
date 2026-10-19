@@ -164,21 +164,55 @@ class Project(Base):
     created_at: Mapped[datetime] = _now()
 
 
+class Table(Base):
+    """A table the owner uploaded (tables.py), in their library: any of their
+    dashboards can read it as a source. `columns`: [{id, label, kind, choices?}]."""
+
+    __tablename__ = "tables"
+    __table_args__ = (UniqueConstraint("owner_id", "key"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
+    key: Mapped[str] = mapped_column(String(40))
+    name: Mapped[str] = mapped_column(Text)
+    columns: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    # Bumped by every upload (the rows) and column change: caches and open pages follow.
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
+    row_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
+class TableRow(Base):
+    """One row of a table, by its place (n, from 1); replaced whole on each upload."""
+
+    __tablename__ = "table_rows"
+
+    table_id: Mapped[int] = mapped_column(ForeignKey("tables.id"), primary_key=True)
+    n: Mapped[int] = mapped_column(Integer, primary_key=True)
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
 class DashboardSource(Base):
     """What a dashboard reads, by an alias the spec can name: one of its owner's Kobo
-    projects (plans/datasets-plan.md, "Sources"). The first, by position, is `main`,
-    the one widgets read until datasets exist."""
+    projects, or a table from their library (plans/datasets-plan.md, "Sources"). The
+    first, by position, is `main`, always a project."""
 
     __tablename__ = "dashboard_sources"
-    __table_args__ = (UniqueConstraint("dashboard_id", "alias"),)
+    __table_args__ = (
+        UniqueConstraint("dashboard_id", "alias"),
+        CheckConstraint("(project_id IS NULL) <> (table_id IS NULL)", name="one_source"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     dashboard_id: Mapped[int] = mapped_column(ForeignKey("dashboards.id"), index=True)
     alias: Mapped[str] = mapped_column(String(40))
-    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    table_id: Mapped[int | None] = mapped_column(ForeignKey("tables.id"), index=True)
     position: Mapped[int] = mapped_column(Integer, server_default="0")
     created_at: Mapped[datetime] = _now()
-    project: Mapped[Project] = relationship(lazy="selectin")
+    project: Mapped[Project | None] = relationship(lazy="selectin")
+    table: Mapped[Table | None] = relationship(lazy="selectin")
 
 
 class FormVersion(Base):
