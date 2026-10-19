@@ -1,7 +1,5 @@
 """Viewer access (access.py, viewer.py), the owner's access controls, and the broker."""
 
-import re
-
 import pytest
 from sqlalchemy import select
 
@@ -152,7 +150,7 @@ async def test_admin_access_and_password_forms(client, kobo, dash):
         data={"csrf": csrf, "password": "a fine one", "confirm": "a fine one"},
     )
     assert "Password saved" in resp.text and "a fine one" not in resp.text
-    assert re.search(r"now <b>password</b>", resp.text)
+    assert "badge badge-password" in resp.text
     bad = await client.post(f"/admin/d/{dash}/access", data={"csrf": "x", "access": "public"})
     assert bad.status_code == 400
 

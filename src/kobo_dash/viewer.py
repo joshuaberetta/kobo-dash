@@ -85,7 +85,8 @@ def _plain(title: str, body: str, status: int) -> HTMLResponse:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>{esc(title)}</title>
 <link rel="stylesheet" href="/static/site.css"></head>
-<body><main><h1>{esc(title)}</h1>{body}</main></body></html>"""
+<body class="plain"><main class="narrow"><div class="card">
+<h1>{esc(title)}</h1>{body}</div></main></body></html>"""
     return HTMLResponse(html, status_code=status, headers=_headers())
 
 
@@ -100,7 +101,8 @@ def _password_page(d: Dashboard, error: str = "", status: int = 200) -> HTMLResp
   <label for="pw">Password</label>
   <input id="pw" name="password" type="password" autocomplete="current-password" required
          maxlength="{access.MAX_PASSWORD}" autofocus>
-  <button type="submit">View the dashboard</button>
+  <div class="form-actions">
+    <button class="btn primary" type="submit">View the dashboard</button></div>
 </form>"""
     return _plain(d.title, body, status)
 

@@ -1,7 +1,8 @@
 """The owner's admin pages: the dashboard list, Kobo access (the dashboard account), and
 each dashboard's settings (plan, "Owner admin"; the logic is in settings.py).
 
-Forms carry a CSRF token tied to the session. Pages have no scripts.
+Forms carry a CSRF token tied to the session. These pages have no scripts; the layout
+editor (editor.py) is the one admin page that runs the frontend app.
 """
 
 import hmac
@@ -74,14 +75,35 @@ async def _owner(request: Request, s: AsyncSession) -> Owner:
     return owner
 
 
+STATUS_TONES = {OK: "ok", WAITING: "idle", FAILING: "warn", TOO_LARGE: "warn"}
+ACCESS_BADGES = {"public": "Public", "password": "Password", "offline": "Offline"}
+
+
+def _badge(d) -> str:
+    mode = access.effective(d)
+    return f"<span class='badge badge-{esc(mode)}'>{esc(ACCESS_BADGES.get(mode, mode))}</span>"
+
+
 def _status(project: Project | None) -> str:
     if project is None:
         return ""
     label = STATUS_LABELS.get(project.status, project.status)
+    tone = STATUS_TONES.get(project.status, "bad")
     detail = f" — {esc(project.last_error)}" if project.last_error and project.status != OK else ""
     return (
-        f"<div class='hint'>{esc(label)}{detail}. {project.row_count} submissions, last "
-        f"updated {esc(_when(project.last_ok_at))}.</div>"
+        f"<span class='status status-{tone}'>{esc(label)}{detail}</span>"
+        f"<span class='sep'>·</span>{project.row_count} submissions"
+        f"<span class='sep'>·</span>updated {esc(_when(project.last_ok_at))}"
+    )
+
+
+def _bar(owner: Owner) -> str:
+    """The app bar's right-hand side: who is signed in, and signing out."""
+    return (
+        f"<div class='account'><span class='who'><b>{esc(owner.username)}</b>"
+        f"<small>{esc(owner.server.removeprefix('https://'))}</small></span>"
+        "<form method='post' action='/auth/logout'>"
+        "<button class='btn ghost' type='submit'>Sign out</button></form></div>"
     )
 
 
@@ -94,29 +116,62 @@ def _account(cred, csrf: str) -> str:
         )
         remove = ""
     else:
-        problem = f" <span class='error'>{esc(cred.last_error)}</span>" if cred.last_error else ""
+        problem = f"<p class='error'>{esc(cred.last_error)}</p>" if cred.last_error else ""
         current = (
-            f"<p>Dashboard account: <b>{esc(cred.username)}</b>, last used "
-            f"{esc(_when(cred.last_used_at))}.{problem}</p>"
+            "<div class='kv'><span>Dashboard account</span>"
+            f"<b>{esc(cred.username)}</b></div>"
+            "<div class='kv'><span>Last used</span>"
+            f"{esc(_when(cred.last_used_at))}</div>{problem}"
         )
         remove = (
-            "<form method='post' action='/admin/kobo-access'>"
+            "<form method='post' action='/admin/kobo-access' class='danger-row'>"
             f"<input type='hidden' name='csrf' value='{csrf}'>"
-            "<button type='submit' name='action' value='remove'>"
-            "Remove the dashboard account</button></form>"
+            "<button class='btn danger' type='submit' name='action' value='remove'>"
+            "Remove the dashboard account</button>"
+            "<span class='hint'>Its dashboards stop updating.</span></form>"
         )
-    return f"""{current}
+    return f"""<section class="card">
+<h2>Kobo access</h2>
+{current}
 <form method="post" action="/admin/kobo-access">
   <input type="hidden" name="csrf" value="{csrf}">
   <label for="token">{"Replace the" if cred else "The"} dashboard account's API token</label>
-  <input id="token" name="token" type="password" autocomplete="off" spellcheck="false"
-         maxlength="{credentials.MAX_TOKEN}" required>
+  <div class="field-row">
+    <input id="token" name="token" type="password" autocomplete="off" spellcheck="false"
+           maxlength="{credentials.MAX_TOKEN}" required>
+    <button class="btn primary" type="submit" name="action" value="save">Save</button>
+  </div>
   <div class="hint">Sign in to KoboToolbox as the dashboard account (not your own) and copy
   its token from Account Settings → Security. It is stored encrypted and used only to read
   the projects you share with that account.</div>
-  <button type="submit" name="action" value="save">Save</button>
 </form>
-{remove}"""
+{remove}
+</section>"""
+
+
+def _dashboard_card(d, p, csrf: str) -> str:
+    slug = esc(d.slug)
+    view = (
+        f"<a class='btn' href='{esc(dashboards.view_url(d))}' target='_blank' "
+        "rel='noopener'>Open ↗</a>"
+        if access.effective(d) != "offline"
+        else ""
+    )
+    return f"""<li class="dash-card">
+  <div class="dash-card-main">
+    <a class="dash-card-title" href="/admin/d/{slug}">{esc(d.title)}</a>
+    <div class="meta">{_badge(d)}{_status(p)}</div>
+    <div class="hint">Project {esc(d.asset_uid)}</div>
+  </div>
+  <div class="dash-card-actions">
+    <a class="btn primary" href="/admin/d/{slug}/layout">Edit layout</a>
+    <a class="btn" href="/admin/d/{slug}">Settings</a>
+    {view}
+    <form method="post" action="/admin/d/{slug}/refresh">
+      <input type="hidden" name="csrf" value="{csrf}">
+      <button class="btn" type="submit">Refresh now</button></form>
+  </div>
+</li>"""
 
 
 async def home(request: Request, *, error: str = "", notice: str = "") -> Response:
@@ -132,32 +187,23 @@ async def home(request: Request, *, error: str = "", notice: str = "") -> Respon
     except _NotSignedIn:
         return _to_login()
     csrf = esc(_csrf(request))
-    rows = "".join(
-        f"<li><b><a href='/admin/d/{esc(d.slug)}'>{esc(d.title)}</a></b> "
-        f"<span class='hint'>project {esc(d.asset_uid)} · {esc(access.effective(d))}</span>"
-        f"{_status(p)}"
-        f"<form method='post' action='/admin/d/{esc(d.slug)}/refresh'>"
-        f"<input type='hidden' name='csrf' value='{csrf}'>"
-        "<button type='submit'>Refresh now</button></form></li>"
-        for d, p in items
-    )
+    rows = "".join(_dashboard_card(d, p, csrf) for d, p in items)
     listing = (
-        f"<ul>{rows}</ul>"
+        f"<ul class='dash-list'>{rows}</ul>"
         if rows
-        else "<p>None yet. Ask your AI assistant to make one with the KoboToolbox connector.</p>"
+        else "<div class='card empty'><p><b>No dashboards yet.</b></p><p>Ask your AI "
+        "assistant to make one with the KoboToolbox connector, e.g. “make me a dashboard "
+        "of my survey”.</p></div>"
     )
-    messages = (f'<p class="error">{esc(error)}</p>' if error else "") + (
-        f'<p class="notice">{esc(notice)}</p>' if notice else ""
-    )
+    count = f"{len(items)} dashboard{'s' if len(items) != 1 else ''}" if items else ""
+    heading = f"""<div class="page-head"><div><h1>Your dashboards</h1>
+<p class="sub">Live dashboards from your KoboToolbox projects{f" · {count}" if count else ""}.
+</p></div></div>"""
     body = f"""
-<p>Signed in as <b>{esc(owner.username)}</b> on {esc(owner.server)}.</p>
-<form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
-{messages}
-<h2>Your dashboards</h2>
+{_messages(error, notice)}
 {listing}
-<h2>Kobo access</h2>
 {_account(cred, csrf)}"""
-    return page("Dashboards", body, 400 if error else 200)
+    return page("Dashboards", body, 400 if error else 200, account=_bar(owner), heading=heading)
 
 
 async def kobo_access(request: Request) -> Response:
@@ -198,33 +244,44 @@ async def refresh(request: Request) -> Response:
 
 
 ACCESS_LABELS = {
-    "offline": "Offline — nobody can open it",
-    "public": "Public — anyone with the link",
-    "password": "Password — anyone with the link and the password",
+    "offline": ("Offline", "Nobody can open it."),
+    "public": ("Public", "Anyone with the link."),
+    "password": ("Password", "Anyone with the link and the password."),
 }
 
 
 def _layers(layers: list, a: str, h: str) -> str:
     out = "".join(
-        f"<p><b>{esc(b.key)}</b> <span class='hint'>{b.features} areas, codes from "
-        f"{esc(b.code_property)}</span> "
-        f"<form class='inline' method='post' action='{a}/boundaries/remove'>{h}"
+        f"<li><div><b>{esc(b.key)}</b> <span class='hint'>{b.features} areas, codes from "
+        f"{esc(b.code_property)}</span></div>"
+        f"<form method='post' action='{a}/boundaries/remove'>{h}"
         f"<input type='hidden' name='key' value='{esc(b.key)}'>"
-        "<button type='submit'>Remove</button></form></p>"
+        "<button class='btn small' type='submit'>Remove</button></form></li>"
         for b in layers
     )
     none = "<p class='hint'>None yet. Upload area boundaries to shade a map by an answer.</p>"
-    return out or none
+    return f"<ul class='rows'>{out}</ul>" if out else none
 
 
 def _messages(error: str, notice: str) -> str:
-    return (f'<p class="error">{esc(error)}</p>' if error else "") + (
-        f'<p class="notice">{esc(notice)}</p>' if notice else ""
+    return (f'<p class="flash error">{esc(error)}</p>' if error else "") + (
+        f'<p class="flash notice">{esc(notice)}</p>' if notice else ""
     )
 
 
 def _hidden(csrf: str) -> str:
     return f'<input type="hidden" name="csrf" value="{csrf}">'
+
+
+SECTIONS = (
+    ("layout", "Layout"),
+    ("access", "Who can see it"),
+    ("updates", "Updates"),
+    ("presentation", "Presentation and data"),
+    ("branding", "Logo and map layers"),
+    ("history", "History"),
+    ("delete", "Delete"),
+)
 
 
 async def dashboard_page(
@@ -236,9 +293,9 @@ async def dashboard_page(
             owner = await _owner(request, s)
             d, p = await dashboards.owned(s, owner.id, slug or request.path_params["slug"])
             try:
-                spec, _ = await views.current_spec(s, d)
+                spec, current = await views.current_spec(s, d)
             except views.NotReady:
-                spec = None
+                spec, current = None, None
             f = None
             if spec is not None and p is not None:
                 try:
@@ -256,9 +313,10 @@ async def dashboard_page(
     a = f"/admin/d/{esc(d.slug)}"
     view = dashboards.view_url(d)
     access_opts = "".join(
-        f"<label class='check'><input type='radio' name='access' value='{m}'"
-        f"{' checked' if d.access == m else ''}> {esc(label)}</label>"
-        for m, label in ACCESS_LABELS.items()
+        f"<label class='option'><input type='radio' name='access' value='{m}'"
+        f"{' checked' if d.access == m else ''}><span><b>{esc(name)}</b>"
+        f"<small>{esc(desc)}</small></span></label>"
+        for m, (name, desc) in ACCESS_LABELS.items()
     )
     warn = ""
     if d.access == "password" and not d.password_hash:
@@ -269,11 +327,28 @@ async def dashboard_page(
     )
     conf = d.settings or {}
 
+    # The layout at a glance, with the way into the editor.
+    if spec is None:
+        layout_summary = "<p>No layout yet. Build one here, or ask your assistant to design it.</p>"
+    else:
+        n_widgets = len(spec.widgets())
+        n_pages = len(spec.pages)
+        edited = (
+            f" Last changed {esc(_when(current.created_at))} by "
+            f"{'you, here' if current.author == 'admin' else 'your assistant'}."
+            if current
+            else ""
+        )
+        layout_summary = (
+            f"<p>{n_widgets} widget{'s' if n_widgets != 1 else ''}"
+            f"{f' on {n_pages} pages' if n_pages > 1 else ''}.{edited}</p>"
+        )
+
     # Presentation and data: from the spec, once there is one.
     if spec is None:
         present = (
-            "<p class='hint'>These come once the layout exists: ask your assistant "
-            "to design it.</p>"
+            "<p class='hint'>These come once the layout exists: build it in the layout editor, "
+            "or ask your assistant to design it.</p>"
         )
         exposed = ""
     else:
@@ -294,28 +369,33 @@ async def dashboard_page(
   <label for="title">Title</label>
   <input id="title" name="title" type="text" required maxlength="{dashboards.MAX_TITLE}"
          value="{esc(d.title)}">
-  <label for="language">Default language</label>
-  <select id="language" name="language">{lang_opts}</select>
-  <label for="preset">Theme</label>
-  <select id="preset" name="preset">{theme_opts}</select>
-  <label for="accent">Accent colour (header and links; charts keep their palette)</label>
-  <input id="accent" name="accent" type="text" pattern="#[0-9a-fA-F]{{6}}" placeholder="#2a78d6"
-         value="{esc(spec.theme.accent or "")}">
-  <label for="min_n">Hide groups smaller than</label>
-  <input id="min_n" name="min_n" type="text" inputmode="numeric" placeholder="off"
-         value="{esc(spec.min_n or "")}">
-  <div class="hint">Small groups can identify people; 5 is a common choice for public
-  dashboards.</div>
+  <div class="grid2">
+    <div><label for="language">Default language</label>
+    <select id="language" name="language">{lang_opts}</select></div>
+    <div><label for="preset">Theme</label>
+    <select id="preset" name="preset">{theme_opts}</select></div>
+  </div>
+  <div class="grid2">
+    <div><label for="accent">Accent colour</label>
+    <input id="accent" name="accent" type="text" pattern="#[0-9a-fA-F]{{6}}"
+           placeholder="#2a78d6" value="{esc(spec.theme.accent or "")}">
+    <div class="hint">Header and links; charts keep their palette.</div></div>
+    <div><label for="min_n">Hide groups smaller than</label>
+    <input id="min_n" name="min_n" type="text" inputmode="numeric" placeholder="off"
+           value="{esc(spec.min_n or "")}">
+    <div class="hint">Small groups can identify people; 5 is a common choice for public
+    dashboards.</div></div>
+  </div>
   <label class="check"><input type="checkbox" name="approved_only" value="1"
     {" checked" if settings.approved_only(spec) else ""}> Only approved submissions</label>
-  <button type="submit">Save</button>
+  <div class="form-actions"><button class="btn primary" type="submit">Save</button></div>
 </form>"""
         items = settings.exposure(spec, f) if f else []
         if items:
-            flag = " <span class=error>free text or identifying</span>"
+            flag = " <span class='badge badge-bad'>free text or identifying</span>"
             rows_ = "".join(
-                f"<li><b>{esc(e.label)}</b> "
-                f"<span class='hint'>{esc(e.field)} · {esc(e.where)}</span>"
+                f"<li><div><b>{esc(e.label)}</b> "
+                f"<span class='hint'>{esc(e.field)} · {esc(e.where)}</span></div>"
                 f"{flag if e.sensitive else ''}</li>"
                 for e in items
             )
@@ -325,45 +405,78 @@ async def dashboard_page(
                 if settings.is_public(d) and any(e.sensitive for e in items)
                 else ""
             )
-            exposed = f"<h3>Answers shown as written</h3>{caution}<ul>{rows_}</ul>"
+            exposed = (
+                f"<div class='subsection'><h3>Answers shown as written</h3>{caution}"
+                f"<ul class='rows'>{rows_}</ul></div>"
+            )
         else:
-            exposed = "<p class='hint'>Only counts and summaries leave the server.</p>"
+            exposed = "<p class='hint subsection'>Only counts and summaries leave the server.</p>"
 
     logo = settings.logo_url(d)
     logo_html = (
-        f"<p><img src='{esc(logo)}' alt='Logo' height='40'></p>"
+        f"<div class='logo-row'><img src='{esc(logo)}' alt='Logo' height='40'>"
         f"<form method='post' action='{a}/logo/remove'>{h}"
-        "<button type='submit'>Remove the logo</button></form>"
+        "<button class='btn small' type='submit'>Remove the logo</button></form></div>"
         if logo
         else ""
     )
     history = (
         "".join(
-            f"<li>#{r.id} · {esc(_when(r.created_at))} · {esc(r.author)}"
-            f"{' · ' + esc(r.note) if r.note else ''}"
+            f"<li><div><b>#{r.id}</b> <span class='hint'>{esc(_when(r.created_at))} · "
+            f"{'you' if r.author == 'admin' else 'assistant'}</span>"
+            f"{' · ' + esc(r.note) if r.note else ''}</div>"
             + (
-                " <b>(current)</b>"
+                "<span class='badge badge-public'>current</span>"
                 if r.id == d.spec_revision_id
-                else f"<form class='inline' method='post' action='{a}/restore'>{h}"
+                else f"<form method='post' action='{a}/restore'>{h}"
                 f"<input type='hidden' name='revision' value='{r.id}'>"
-                "<button type='submit'>Restore</button></form>"
+                "<button class='btn small' type='submit'>Restore</button></form>"
             )
             + "</li>"
             for r in revs
         )
         or "<li class='hint'>No layout saved yet.</li>"
     )
+    toc = "".join(
+        f"<a href='#{k}'{' class=danger' if k == 'delete' else ''}>{esc(label)}</a>"
+        for k, label in SECTIONS
+    )
+    view_link = (
+        f"<a class='btn' href='{esc(view)}' target='_blank' rel='noopener'>Open ↗</a>"
+        if access.effective(d) != "offline"
+        else ""
+    )
+    heading = f"""<p class="crumbs"><a href="/admin">← All dashboards</a></p>
+<div class="page-head">
+  <div>
+    <h1>{esc(d.title)}</h1>
+    <div class="meta">{_badge(d)}{_status(p)}</div>
+    <p class="link">Link: <a href="{esc(view)}">{esc(view)}</a></p>
+  </div>
+  <div class="actions">{view_link}
+    <a class="btn primary" href="{a}/layout">Edit layout</a></div>
+</div>"""
     body = f"""
-<p><a href="/admin">← All dashboards</a></p>
 {_messages(error, notice)}
-<p>Link: <a href="{esc(view)}">{esc(view)}</a> · now <b>{esc(access.effective(d))}</b></p>
-{_status(p)}
+<div class="settings">
+<nav class="toc" aria-label="Sections">{toc}</nav>
+<div class="sections">
+<section class="card" id="layout">
+  <div class="card-head"><h2>Layout</h2>
+    <a class="btn primary" href="{a}/layout">Edit layout</a></div>
+  {layout_summary}
+  <p class="hint">Drag widgets around, add or remove them, add pages and filters, with a
+  live preview. Changes reach viewers when you save, and History can undo them.</p>
+</section>
+
+<section class="card" id="access">
 <h2>Who can see it</h2>
 <form method="post" action="{a}/access">{h}
-  {access_opts}
+  <div class="options">{access_opts}</div>
   {warn}
-  <button type="submit">Save access</button>
+  <div class="form-actions"><button class="btn primary" type="submit">Save access</button></div>
 </form>
+<div class="subsection">
 <h3>Password</h3>
 <p class="hint">{
         "A password is set. Setting a new one signs every viewer out."
@@ -371,64 +484,111 @@ async def dashboard_page(
         else "No password yet."
     }</p>
 <form method="post" action="{a}/password">{h}
-  <label for="pw">New password</label>
-  <input id="pw" name="password" type="password" autocomplete="new-password" required
-         minlength="{access.MIN_PASSWORD}" maxlength="{access.MAX_PASSWORD}">
-  <label for="pw2">Repeat it</label>
-  <input id="pw2" name="confirm" type="password" autocomplete="new-password" required
-         minlength="{access.MIN_PASSWORD}" maxlength="{access.MAX_PASSWORD}">
-  <button type="submit">{"Change" if d.password_hash else "Set"} password</button>
+  <div class="grid2">
+    <div><label for="pw">New password</label>
+    <input id="pw" name="password" type="password" autocomplete="new-password" required
+           minlength="{access.MIN_PASSWORD}" maxlength="{access.MAX_PASSWORD}"></div>
+    <div><label for="pw2">Repeat it</label>
+    <input id="pw2" name="confirm" type="password" autocomplete="new-password" required
+           minlength="{access.MIN_PASSWORD}" maxlength="{access.MAX_PASSWORD}"></div>
+  </div>
+  <div class="form-actions"><button class="btn" type="submit">{
+        "Change" if d.password_hash else "Set"
+    } password</button></div>
 </form>
+</div>
+<div class="subsection">
 <h3>The link</h3>
 <form method="post" action="{a}/link">{h}
   <label class="check"><input type="checkbox" name="allow_indexing" value="1"
     {
         " checked" if conf.get("allow_indexing") else ""
     }> Let search engines list it (public only)</label>
-  <label for="embed">Sites that may embed it (https origins, one per line)</label>
-  <textarea id="embed" name="embed_origins" rows="3">{
+  <label for="embed">Sites that may embed it</label>
+  <textarea id="embed" name="embed_origins" rows="3" placeholder="https://example.org">{
         esc(chr(10).join(conf.get("embed_origins", [])))
     }</textarea>
-  <button type="submit">Save</button>
+  <div class="hint">https origins, one per line.</div>
+  <div class="form-actions"><button class="btn" type="submit">Save</button></div>
 </form>
-<form method="post" action="{a}/new-link">{h}
-  <button type="submit">Make a new link</button>
+<form method="post" action="{a}/new-link" class="danger-row">{h}
+  <button class="btn" type="submit">Make a new link</button>
   <span class="hint">The current link stops working at once, for everyone.</span>
 </form>
+</div>
+</section>
+
+<section class="card" id="updates">
 <h2>Updates</h2>
 <form method="post" action="{a}/refresh-interval">{h}
   <label for="every">Check KoboToolbox for new data</label>
-  <select id="every" name="refresh_seconds">{refresh_opts}</select>
-  <button type="submit">Save</button>
+  <div class="field-row">
+    <select id="every" name="refresh_seconds">{refresh_opts}</select>
+    <button class="btn" type="submit">Save</button>
+  </div>
 </form>
-<form method="post" action="{a}/refresh">{h}<button type="submit">Refresh now</button></form>
+<form method="post" action="{a}/refresh" class="danger-row">{h}
+  <button class="btn" type="submit">Refresh now</button>
+  <span class="hint">Open dashboards update by themselves.</span>
+</form>
+</section>
+
+<section class="card" id="presentation">
 <h2>Presentation and data</h2>
 {present}
 {exposed}
+</section>
+
+<section class="card" id="branding">
+<h2>Logo and map layers</h2>
 <h3>Logo</h3>
 {logo_html}
 <form method="post" action="{a}/logo" enctype="multipart/form-data">{h}
-  <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required>
-  <button type="submit">Upload</button> <span class="hint">PNG, JPEG or WebP, under 200 KB.</span>
+  <div class="field-row">
+    <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required>
+    <button class="btn" type="submit">Upload</button>
+  </div>
+  <div class="hint">PNG, JPEG or WebP, under 200 KB.</div>
 </form>
+<div class="subsection">
 <h3>Map layers</h3>
 {_layers(layers, a, h)}
 <form method="post" action="{a}/boundaries" enctype="multipart/form-data">{h}
-  <label for="bkey">Layer key (used in the layout, e.g. districts)</label>
-  <input id="bkey" name="key" type="text" required pattern="[A-Za-z0-9_-]{{1,40}}">
-  <label for="bprop">Property with the codes your choices use (e.g. ADM2_PCODE)</label>
-  <input id="bprop" name="code_property" type="text" required>
-  <input type="file" name="file" accept=".geojson,.json,application/geo+json" required>
-  <button type="submit">Upload</button> <span class="hint">GeoJSON polygons, under 3 MB.</span>
+  <div class="grid2">
+    <div><label for="bkey">Layer key</label>
+    <input id="bkey" name="key" type="text" required pattern="[A-Za-z0-9_-]{{1,40}}"
+           placeholder="districts"></div>
+    <div><label for="bprop">Property with your choices' codes</label>
+    <input id="bprop" name="code_property" type="text" required placeholder="ADM2_PCODE"></div>
+  </div>
+  <div class="field-row">
+    <input type="file" name="file" accept=".geojson,.json,application/geo+json" required>
+    <button class="btn" type="submit">Upload</button>
+  </div>
+  <div class="hint">GeoJSON polygons, under 3 MB.</div>
 </form>
+</div>
+</section>
+
+<section class="card" id="history">
 <h2>History</h2>
-<ul class="history">{history}</ul>
+<p class="hint">Every layout change, from here or from your assistant. Restoring makes a
+new revision, so it can be undone too.</p>
+<ul class="rows">{history}</ul>
+</section>
+
+<section class="card card-danger" id="delete">
 <h2>Delete</h2>
-<form method="post" action="{a}/delete">{h}
-  <button type="submit">Delete this dashboard…</button>
+<form method="post" action="{a}/delete" class="danger-row">{h}
+  <button class="btn danger" type="submit">Delete this dashboard…</button>
   <span class="hint">You'll be asked to confirm. KoboToolbox data is never touched.</span>
-</form>"""
-    return page(d.title, body, 400 if error else 200)
+</form>
+</section>
+</div>
+</div>"""
+    return page(
+        d.title, body, 400 if error else 200, account=_bar(owner), wide=True, heading=heading
+    )
 
 
 async def _dashboard_form(request: Request, apply, *, max_upload: int = 0) -> Response:
@@ -612,16 +772,17 @@ async def delete(request: Request) -> Response:
                 if p is not None and not others
                 else "nothing else (another dashboard still uses the project's data)"
             )
-            body = f"""<p><a href="/admin/d/{esc(d.slug)}">← Back</a></p>
+            body = f"""<div class="card card-danger">
 <p>Delete <b>{esc(d.title)}</b>? Its link stops working at once, and its layout history
 goes. Also deleted: {esc(cache)}.</p>
 <p><b>Nothing in KoboToolbox is deleted.</b> To stop sharing the project with your
 dashboard account, unshare it in KoboToolbox.</p>
-<form method="post" action="/admin/d/{esc(d.slug)}/delete">
+<form method="post" action="/admin/d/{esc(d.slug)}/delete" class="danger-row">
   {_hidden(esc(_csrf(request)))}
   <input type="hidden" name="confirm" value="{esc(settings.delete_token(d))}">
-  <button type="submit">Yes, delete it</button>
-</form>"""
+  <button class="btn danger-solid" type="submit">Yes, delete it</button>
+  <a class="btn" href="/admin/d/{esc(d.slug)}">Cancel</a>
+</form></div>"""
             return page(f"Delete {d.title}?", body)
         if not settings.delete_token_ok(d, token):
             raise settings.SettingProblem(
@@ -636,8 +797,10 @@ dashboard account, unshare it in KoboToolbox.</p>
 
 
 async def landing(request: Request) -> Response:
-    body = """
-<p>Live dashboards from your KoboToolbox projects, designed through the KoboToolbox MCP
-connector and refreshed from Kobo by themselves.</p>
-<p><a href="/admin">Sign in as a project owner</a></p>"""
+    body = """<div class="card hero">
+<p class="lead">Live dashboards from your KoboToolbox projects: designed with your AI
+assistant through the KoboToolbox connector, fine-tuned here, and refreshed from Kobo by
+themselves.</p>
+<p><a class="btn primary" href="/admin">Sign in as a project owner</a></p>
+</div>"""
     return page("KoboToolbox Dashboards", body)
