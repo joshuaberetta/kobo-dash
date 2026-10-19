@@ -269,3 +269,36 @@ class EvidenceFinding(Base):
     archived: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
+
+
+class NarrativePublication(Base):
+    """A narrative as published: the spec revision it was published from (revisions never
+    change, so the text and the widgets it names keep their meaning), and its values
+    then, for drift. Viewers see the active one; a later draft doesn't change it."""
+
+    __tablename__ = "narrative_publications"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    dashboard_id: Mapped[int] = mapped_column(ForeignKey("dashboards.id"), index=True)
+    widget_id: Mapped[str] = mapped_column(String(40))
+    spec_revision_id: Mapped[int] = mapped_column(ForeignKey("spec_revisions.id"))
+    # Each placeholder's value and n at publish (secondary-evidence-plan.md, "Drift").
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
+    data_version: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    # "mcp" or "admin"
+    published_by: Mapped[str] = mapped_column(String(16))
+    published_at: Mapped[datetime] = _now()
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NarrativeCitation(Base):
+    """A finding a publication cites: what cites a finding, and what blocks its delete."""
+
+    __tablename__ = "narrative_citations"
+
+    publication_id: Mapped[int] = mapped_column(
+        ForeignKey("narrative_publications.id", ondelete="CASCADE"), primary_key=True
+    )
+    finding_id: Mapped[int] = mapped_column(
+        ForeignKey("evidence_findings.id", ondelete="RESTRICT"), primary_key=True, index=True
+    )

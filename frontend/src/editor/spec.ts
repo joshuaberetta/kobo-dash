@@ -47,6 +47,7 @@ export const TYPES: TypeInfo[] = [
   { type: "choropleth", label: "Area map", blurb: "Areas shaded by an answer.", kinds: [SO, TEXT] },
   { type: "text", label: "Text", blurb: "A heading or a note, in Markdown." },
   { type: "narrative", label: "Narrative", blurb: "Text with live numbers and cited sources." },
+  { type: "references", label: "Sources", blurb: "The sources this page's narratives cite." },
   { type: "custom", label: "Custom HTML", blurb: "Your own HTML, in a sandbox." },
 ];
 /** Each chart's built-in tooltip rows, in their default order, with their names in
@@ -197,7 +198,7 @@ export function newWidget(type: string, fields: Field[], layers: Layer[], taken:
   const t = typeInfo(type);
   const w: WidgetSpec = { id: keep?.id ?? freshId(taken, "w"), type };
   if (keep?.title !== undefined) w.title = keep.title;
-  const base = !["text", "custom", "narrative"].includes(type);
+  const base = !["text", "custom", "narrative", "references"].includes(type);
   if (base && keep) for (const k of ["note", "min_n", "where"]) if (keep[k] !== undefined) w[k] = keep[k];
   const tooltip = keepTooltip(keep?.tooltip, type);
   if (tooltip) w.tooltip = tooltip;
@@ -234,6 +235,9 @@ export function newWidget(type: string, fields: Field[], layers: Layer[], taken:
       break;
     case "text":
       w.markdown = keep?.markdown ?? "## A heading\n\nWrite something here.";
+      break;
+    case "references":
+      if (w.title === undefined) w.title = "Sources";
       break;
     case "narrative":
       w.kind = keep?.kind ?? "synthesis";

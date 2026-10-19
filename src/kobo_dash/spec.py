@@ -394,6 +394,15 @@ class Narrative(Strict):
         return self
 
 
+class References(Strict):
+    """The sources the page's narratives cite, each with the findings cited from it and
+    their numbers. With one on the page, narratives don't list sources under the text."""
+
+    id: Id
+    type: Literal["references"]
+    title: Text | None = None
+
+
 Widget = Annotated[
     Kpi
     | Bar
@@ -408,7 +417,8 @@ Widget = Annotated[
     | Choropleth
     | Custom
     | TextBlock
-    | Narrative,
+    | Narrative
+    | References,
     Field(discriminator="type"),
 ]
 
@@ -564,9 +574,13 @@ class Spec(Strict):
                 missing = [u for u in w.uses if u not in seen or u == w.id]
                 if missing:
                     raise ValueError(f"widget {w.id!r} uses unknown widgets: {missing}")
-                drafts = [u for u in w.uses if (u2 := self.widget(u)) and u2.type == "narrative"]
-                if drafts:
-                    raise ValueError(f"widget {w.id!r} can't use narratives: {drafts}")
+                prose = [
+                    u
+                    for u in w.uses
+                    if (u2 := self.widget(u)) and u2.type in ("narrative", "references")
+                ]
+                if prose:
+                    raise ValueError(f"widget {w.id!r} can't use narratives or references: {prose}")
         return self
 
     def widgets(self) -> list[Any]:

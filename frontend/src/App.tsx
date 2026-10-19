@@ -60,7 +60,8 @@ export function App() {
     return () => clearInterval(t);
   }, []);
 
-  const known = page ? { data_version: page.data_version, spec_revision: page.spec_revision, status } : null;
+  const known = page ? { data_version: page.data_version, spec_revision: page.spec_revision, status,
+    narrative_version: page.narrative_version ?? 0 } : null;
   const live = useLive(known, () => void load(), setStatus);
 
   if (!page) {

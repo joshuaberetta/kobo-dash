@@ -213,3 +213,10 @@ ul.findings li { display: flex; gap: 1rem; justify-content: space-between; align
   font-size: 0.75rem; font-weight: 600; text-transform: uppercase; }
 .finding blockquote { margin: 0.3rem 0 0.4rem; padding: 0.1rem 0 0.1rem 0.75rem;
   border-left: 3px solid var(--line); color: var(--muted); font-size: 0.875rem; font-style: italic; }
+
+/* -- narratives on the settings page --------------------------------------------- */
+.story { padding: 0.75rem 0; border-top: 1px solid var(--line); }
+.story h3 { margin: 0; font-size: 1rem; }
+.story pre.preview { white-space: pre-wrap; font: inherit; font-size: 0.875rem; margin: 0.5rem 0;
+  padding: 0.6rem 0.75rem; background: #f6f7f9; border-radius: 6px; }
+.story ul.problems { margin: 0.4rem 0; padding-left: 1.2rem; font-size: 0.85rem; }

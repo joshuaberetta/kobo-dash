@@ -22,6 +22,7 @@ from kobo_dash.models import (
     Boundary,
     Dashboard,
     FormVersion,
+    NarrativePublication,
     Owner,
     Project,
     SpecRevision,
@@ -64,7 +65,7 @@ class NotReady(Exception):
 
 
 def clear_caches() -> None:
-    for cache in (_rows, _calculated, _indexes, _forms, _payloads):
+    for cache in (_rows, _calculated, _indexes, _forms, _payloads, _revision_specs):
         cache.clear()
 
 
@@ -246,42 +247,39 @@ async def page(
             key, lambda: engine.compute(w, data, spec, f, filters, language, picked)
         )
 
-    widgets = []
-    shown = [[w for w in row.widgets if owner_view or w.type != "narrative"] for row in chosen.rows]
-    on_page = [w for ws in shown for w in ws if w.type == "narrative"]
-    library = (
-        await evidence.index(
-            s, d.owner_id, {k for w in on_page for k in narrative.cited_keys_of(w)}
-        )
-        if on_page
-        else {}
-    )
-    numbers: dict[str, int] = {}  # citation numbers, in order of first use on the page
-    for row_widgets in shown:
-        if not row_widgets:
-            continue
+    widgets: list[list[dict[str, Any]]] = []
+    has_story = any(w.type == "narrative" for r in chosen.rows for w in r.widgets)
+    active = await publications(s, d.id) if has_story else {}
+    for row in chosen.rows:
         out_row = []
-        for w in row_widgets:
-            payload = one(w)
+        for w in row.widgets:
             if w.type == "narrative":
-                payload = {
-                    **payload,
-                    "draft": True,
-                    "citations": [
-                        narrative.citation(k, library.get(k), numbers, language)
-                        for k in payload["cites"]
-                    ],
-                }
-            if w.type == "custom":
+                # Drafts for the owner; for viewers, the active publication or nothing.
+                pub = active.get(w.id)
+                if owner_view:
+                    state = await publication_state(s, pub, w)
+                    payload = {**one(w), "draft": True, "publication": state}
+                elif pub is not None:
+                    got = await published_payload(s, d, project, pub, language)
+                    if got is None:
+                        continue
+                    payload = {**got, "draft": False, "published_at": _iso(pub.published_at)}
+                else:
+                    continue
+            elif w.type == "custom":
                 # The frame's URL changes with the spec revision, so a new HTML reloads it;
                 # its data is the payloads it uses (tables: their first page).
                 payload = {
-                    **payload,
+                    **one(w),
                     "frame": f"/frame/{d.slug}/{w.id}?r={rev_id}" if rev_id else None,
                     "data": {u: one(spec.widget(u)) for u in w.uses},
                 }
+            else:
+                payload = one(w)
             out_row.append(payload)
-        widgets.append(out_row)
+        if out_row:
+            widgets.append(out_row)
+    await _cite(s, d, widgets, language)
     return {
         "title": engine.text_for(spec.title, language) or d.title,
         "language": f.language,
@@ -295,9 +293,107 @@ async def page(
         "owner": owner_name,
         "data_version": project.data_version,
         "spec_revision": rev_id,
+        "narrative_version": narrative_version(d),
         "as_of": project.last_ok_at.isoformat() if project.last_ok_at else None,
         "status": project.status,
     }
+
+
+# -- narratives as published (secondary-evidence-plan.md, "Publication") ---------------
+
+# Specs parsed per revision id: a revision never changes.
+_revision_specs: Lru = Lru(64)
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def narrative_version(d: Dashboard) -> int:
+    """Bumped on every publish and withdraw, so a polling viewer sees the change."""
+    return int((d.settings or {}).get("narrative_version", 0))
+
+
+async def publications(s: AsyncSession, dashboard_id: int) -> dict[str, NarrativePublication]:
+    """The active publication of each narrative, by widget id."""
+    found = await s.scalars(
+        select(NarrativePublication).where(
+            NarrativePublication.dashboard_id == dashboard_id,
+            NarrativePublication.withdrawn_at.is_(None),
+        )
+    )
+    return {p.widget_id: p for p in found}
+
+
+async def revision_spec(s: AsyncSession, revision_id: int) -> specs.Spec:
+    if revision_id not in _revision_specs:
+        raw = await s.scalar(select(SpecRevision.spec).where(SpecRevision.id == revision_id))
+        _revision_specs.get_or(revision_id, lambda: specs.parse(raw))
+    return _revision_specs.get_or(revision_id, lambda: None)
+
+
+async def published_widget(s: AsyncSession, pub: NarrativePublication) -> Any:
+    w = (await revision_spec(s, pub.spec_revision_id)).widget(pub.widget_id)
+    return w if w is not None and w.type == "narrative" else None
+
+
+async def publication_state(
+    s: AsyncSession, pub: NarrativePublication | None, w: specs.Narrative
+) -> dict[str, Any]:
+    """draft (never published), published (viewers see this text), or changed (viewers
+    see the text as last published, not this draft)."""
+    if pub is None:
+        return {"state": "draft"}
+    then = await published_widget(s, pub)
+    same = then is not None and then.model_dump(mode="json") == w.model_dump(mode="json")
+    return {
+        "state": "published" if same else "changed",
+        "published_at": _iso(pub.published_at),
+        "published_by": pub.published_by,
+        "published_revision": pub.spec_revision_id,
+    }
+
+
+async def published_payload(
+    s: AsyncSession,
+    d: Dashboard,
+    project: Project,
+    pub: NarrativePublication,
+    language: str | None,
+) -> dict[str, Any] | None:
+    """A publication's payload: its text and placeholders as in the revision it was
+    published from, computed on today's data."""
+    then = await revision_spec(s, pub.spec_revision_id)
+    w = await published_widget(s, pub)
+    if w is None:
+        return None
+    f, data = await computed(s, d, project, then, language)
+    key = _key(project.data_version, ["published", pub.id], f.language)
+    return _payloads.get_or(key, lambda: engine.compute(w, data, then, f, None, f.language))
+
+
+async def _cite(
+    s: AsyncSession, d: Dashboard, rows: list[list[dict[str, Any]]], language: str | None
+) -> None:
+    """Number the page's citations in order of first use, fill them in from the
+    library, and give a references block the sources they come from."""
+    stories = [p for r in rows for p in r if p["type"] == "narrative"]
+    keys = {k for p in stories for k in p["cites"]}
+    library = await evidence.index(s, d.owner_id, keys) if keys else {}
+    numbers: dict[str, int] = {}
+    cited: list[dict[str, Any]] = []
+    has_references = any(p["type"] == "references" for r in rows for p in r)
+    for r in rows:
+        for i, p in enumerate(r):
+            if p["type"] != "narrative":
+                continue
+            found = [narrative.citation(k, library.get(k), numbers, language) for k in p["cites"]]
+            cited += found
+            r[i] = {**p, "citations": found, "sources_below": not has_references}
+    for r in rows:
+        for i, p in enumerate(r):
+            if p["type"] == "references":
+                r[i] = {**p, "sources": narrative.references(cited)}
 
 
 def _filter(fd: specs.FilterDef, f: forms.Form, data: list[engine.Row], language: str | None):
@@ -410,7 +506,7 @@ async def narrative_context(
                     }
                 )
                 continue
-            if w.type in ("text", "custom"):
+            if w.type in ("text", "custom", "references"):
                 continue
             found = narrative.widget_values(w, data, spec, f, f.language)
             entry: dict[str, Any] = {

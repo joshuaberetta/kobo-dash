@@ -21,7 +21,14 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kobo_dash.models import EvidenceFinding, EvidenceSource, Owner
+from kobo_dash.models import (
+    Dashboard,
+    EvidenceFinding,
+    EvidenceSource,
+    NarrativeCitation,
+    NarrativePublication,
+    Owner,
+)
 
 MAX_SOURCES = 500
 MAX_FINDINGS = 2000
@@ -476,6 +483,49 @@ async def index(
     }
 
 
+async def citing(db: AsyncSession, finding_ids: list[int]) -> dict[int, list[str]]:
+    """Which published texts cite each finding, as "<dashboard slug> (<widget>)"."""
+    if not finding_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(NarrativeCitation.finding_id, Dashboard.slug, NarrativePublication.widget_id)
+            .join(NarrativePublication, NarrativeCitation.publication_id == NarrativePublication.id)
+            .join(Dashboard, NarrativePublication.dashboard_id == Dashboard.id)
+            .where(
+                NarrativeCitation.finding_id.in_(finding_ids),
+                NarrativePublication.withdrawn_at.is_(None),
+            )
+        )
+    ).all()
+    out: dict[int, list[str]] = {}
+    for fid, slug, wid in rows:
+        out.setdefault(fid, []).append(f"{slug} ({wid})")
+    return out
+
+
+async def _refuse_cited(db: AsyncSession, findings: list[EvidenceFinding], doing: str) -> None:
+    """Published texts keep their citations: withdraw or republish them first."""
+    used = await citing(db, [f.id for f in findings])
+    if used:
+        keys = {f.id: f.key for f in findings}
+        raise EvidenceProblem(
+            f"Nothing was {doing}: published texts cite this evidence. Withdraw them, or "
+            "publish them again without it, first.",
+            [f"{keys[fid]} is cited by {', '.join(sorted(where))}" for fid, where in used.items()],
+        )
+
+
+async def _forget_withdrawn(db: AsyncSession, findings: list[EvidenceFinding]) -> None:
+    """Withdrawn publications' citations of findings about to be deleted."""
+    if findings:
+        await db.execute(
+            delete(NarrativeCitation).where(
+                NarrativeCitation.finding_id.in_([f.id for f in findings])
+            )
+        )
+
+
 async def set_archived(
     db: AsyncSession, owner_id: int, sources: Any, findings: Any, archived: bool
 ) -> dict[str, Any]:
@@ -506,6 +556,17 @@ async def set_archived(
     ]
     if missing:
         raise EvidenceProblem("Nothing was changed.", missing)
+    if archived:
+        affected = list(rows_f)
+        if rows_s:
+            affected += list(
+                await db.scalars(
+                    select(EvidenceFinding).where(
+                        EvidenceFinding.source_id.in_([r.id for r in rows_s])
+                    )
+                )
+            )
+        await _refuse_cited(db, affected, "archived")
     now = datetime.now(UTC)
     for row in (*rows_s, *rows_f):
         row.archived = archived
@@ -520,12 +581,17 @@ async def set_archived(
 
 async def delete_source(db: AsyncSession, owner_id: int, key: str) -> int:
     """Delete a source and its findings (admin page only); returns how many findings
-    went. Citations come in step 3, which refuses this while one is cited."""
+    went. Refused while a published text cites one of them."""
     row = await db.scalar(
         select(EvidenceSource).where(EvidenceSource.owner_id == owner_id, EvidenceSource.key == key)
     )
     if row is None:
         raise EvidenceProblem("No such source.")
+    findings = list(
+        await db.scalars(select(EvidenceFinding).where(EvidenceFinding.source_id == row.id))
+    )
+    await _refuse_cited(db, findings, "deleted")
+    await _forget_withdrawn(db, findings)
     gone = await db.execute(delete(EvidenceFinding).where(EvidenceFinding.source_id == row.id))
     await db.delete(row)
     return gone.rowcount or 0
@@ -539,6 +605,8 @@ async def delete_finding(db: AsyncSession, owner_id: int, key: str) -> None:
     )
     if row is None:
         raise EvidenceProblem("No such finding.")
+    await _refuse_cited(db, [row], "deleted")
+    await _forget_withdrawn(db, [row])
     await db.delete(row)
 
 

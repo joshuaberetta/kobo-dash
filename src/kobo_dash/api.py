@@ -23,6 +23,7 @@ from kobo_dash import (
     engine,
     evidence,
     owners,
+    publishing,
     settings,
     views,
 )
@@ -524,3 +525,66 @@ async def narrative_context(request: Request) -> JSONResponse:
         return _error(404, str(exc))
     except views.NotReady as exc:
         return _error(409, str(exc))
+
+
+async def list_narratives(request: Request) -> JSONResponse:
+    """Each narrative's state (draft, published, changed), its problems, and how it
+    reads now, in plain text: what the owner reviews before publishing."""
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            return _ok(await publishing.listing(s, d, request.query_params.get("language")))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+    except views.NotReady as exc:
+        return _error(409, str(exc))
+
+
+def _publish_error(exc: publishing.PublishProblem) -> JSONResponse:
+    body: dict[str, Any] = {"error": str(exc)}
+    if exc.problems:
+        body["problems"] = exc.problems
+    return JSONResponse(body, status_code=exc.status, headers=_HEADERS)
+
+
+async def publish_narratives(request: Request) -> JSONResponse:
+    """Publish, for kobo-mcp's publish_narrative once its confirmation gate has passed:
+    the assertion must carry `publish` equal to this slug. `revision` is the layout the
+    owner previewed; `widgets` (default all) the narratives to publish."""
+    slug = request.path_params["slug"]
+    try:
+        body = await _json(request)
+        async with db.session() as s:
+            caller, owner = await _caller(request, s)
+            if caller.claims.get("publish") != slug:
+                return _error(403, "This assertion doesn't approve publishing on this dashboard.")
+            d, _ = await dashboards.owned(s, owner.id, slug)
+            return _ok(
+                await publishing.publish(s, d, body.get("widgets"), body.get("revision"), "mcp")
+            )
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+    except views.NotReady as exc:
+        return _error(409, str(exc))
+    except publishing.PublishProblem as exc:
+        return _publish_error(exc)
+
+
+async def withdraw_narratives(request: Request) -> JSONResponse:
+    try:
+        body = await _json(request)
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            return _ok(await publishing.withdraw(s, d, body.get("widgets")))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+    except publishing.PublishProblem as exc:
+        return _publish_error(exc)

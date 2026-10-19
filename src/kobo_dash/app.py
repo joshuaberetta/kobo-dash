@@ -68,6 +68,15 @@ def build_app() -> Starlette:
         Route("/api/dashboards/{slug}/spec", api.put_spec, methods=["PUT"]),
         Route("/api/dashboards/{slug}/widgets", api.get_widgets, methods=["GET"]),
         Route("/api/dashboards/{slug}/narrative-context", api.narrative_context, methods=["GET"]),
+        Route("/api/dashboards/{slug}/narratives", api.list_narratives, methods=["GET"]),
+        Route(
+            "/api/dashboards/{slug}/narratives/publish", api.publish_narratives, methods=["POST"]
+        ),
+        Route(
+            "/api/dashboards/{slug}/narratives/withdraw",
+            api.withdraw_narratives,
+            methods=["POST"],
+        ),
         Route("/api/dashboards/{slug}/widgets/{widget}/rows", api.get_table_rows, methods=["GET"]),
         Route("/admin/kobo-access", admin.kobo_access, methods=["POST"]),
         Route("/admin/evidence", admin.evidence_page, methods=["GET"]),
@@ -84,6 +93,8 @@ def build_app() -> Starlette:
         Route("/admin/d/{slug}/logo", admin.upload_logo, methods=["POST"]),
         Route("/admin/d/{slug}/logo/remove", admin.remove_logo, methods=["POST"]),
         Route("/admin/d/{slug}/restore", admin.restore, methods=["POST"]),
+        Route("/admin/d/{slug}/narratives/publish", admin.publish_narrative, methods=["POST"]),
+        Route("/admin/d/{slug}/narratives/withdraw", admin.withdraw_narrative, methods=["POST"]),
         Route("/admin/d/{slug}/layout", editor.shell, methods=["GET"]),
         Route("/admin/api/d/{slug}/layout", editor.load, methods=["GET"]),
         Route("/admin/api/d/{slug}/layout", editor.save, methods=["PUT"]),

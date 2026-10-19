@@ -2,11 +2,25 @@
 // filled from the live data and each [[citation]] numbered, and the sources under it.
 // The Details tab is the data behind the text (ven-eq-rna's GroundingTable).
 import { Figure } from "../components/Figure";
+import { usePicks } from "../cross";
 import { Markdown, type TokenRender } from "../components/Markdown";
 import { num, pct } from "../format";
-import type { Citation, NarrativePayload, NarrativeValue } from "../types";
+import type { Citation, FilterValues, NarrativePayload, NarrativeValue } from "../types";
 
 const KIND = { primary: "Survey findings", secondary: "Secondary sources", synthesis: "Synthesis" };
+const STATE = { draft: "Draft", published: "Published", changed: "Changed since publishing" };
+const STATE_TIP = {
+  draft: "Only you see this until it is published",
+  published: "Viewers see this text",
+  changed: "Viewers see the text as last published, not this draft",
+};
+
+function active(v: unknown): boolean {
+  if (v === null || v === undefined || v === "") return false;
+  if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === "object") return Object.values(v as Record<string, unknown>).some(active);
+  return true;
+}
 
 export function shown(v: NarrativeValue | undefined): string {
   if (!v || v.value === null || v.value === undefined) return "—";
@@ -28,7 +42,7 @@ function safeUrl(url: string | undefined): string | undefined {
   return url && /^https:\/\//.test(url) ? url : undefined;
 }
 
-function Source({ c, id }: { c: Citation; id: string }) {
+export function Source({ c, id }: { c: Citation; id: string }) {
   if (c.missing || !c.source)
     return <li id={id} className="narrative-source missing"><span className="cite-n">{c.n}</span>
       {c.key}: not in the evidence library.</li>;
@@ -50,7 +64,9 @@ function Source({ c, id }: { c: Citation; id: string }) {
   );
 }
 
-export function Narrative({ w }: { w: NarrativePayload }) {
+export function Narrative({ w, filters }: { w: NarrativePayload; filters?: FilterValues }) {
+  const picks = usePicks();
+  const filtered = picks.length > 0 || Object.values(filters ?? {}).some(active);
   const byKey = new Map(w.citations.map((c) => [c.key, c]));
   const anchor = (c: Citation) => `cite-${w.id}-${c.n}`;
   const token: TokenRender = (kind, key, at) => {
@@ -87,10 +103,14 @@ export function Narrative({ w }: { w: NarrativePayload }) {
       <div className={`narrative narrative-${w.kind}`}>
         <div className="narrative-head">
           <span className="narrative-kind">{KIND[w.kind]}</span>
-          {w.draft && <span className="narrative-draft" title="Only you see this until it is published">Draft</span>}
+          {w.draft && (
+            <span className={`narrative-draft state-${w.publication?.state ?? "draft"}`}
+              title={STATE_TIP[w.publication?.state ?? "draft"]}>{STATE[w.publication?.state ?? "draft"]}</span>
+          )}
         </div>
+        {filtered && <p className="narrative-filtered">This text describes all responses, not the filtered view.</p>}
         <Markdown text={w.body} token={token} />
-        {sources.length > 0 && (
+        {w.sources_below !== false && sources.length > 0 && (
           <ol className="narrative-sources" aria-label="Sources">
             {sources.map((c) => <Source key={c.n} c={c} id={anchor(c)} />)}
           </ol>

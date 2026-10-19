@@ -217,7 +217,7 @@ export function Inspector(props: Props) {
   };
   const o = w.options ?? {};
   const info = typeInfo(w.type);
-  const base = !["text", "custom", "narrative"].includes(w.type);
+  const base = !["text", "custom", "narrative", "references"].includes(w.type);
   const field = fields.find((f) => f.xpath === w.field);
   const users = usedBy(props.spec, w.id);
 
@@ -359,7 +359,7 @@ export function Inspector(props: Props) {
           <Num label="Height (px)" value={w.height} min={100} max={3000} placeholder="400" onChange={(v) => set("height", v)} />
           <fieldset className="ed-field">
             <legend className="ed-label">Data it gets</legend>
-            {widgets(props.spec).filter((x) => x.id !== w.id && !["custom", "text", "narrative"].includes(x.type)).map((x) => (
+            {widgets(props.spec).filter((x) => x.id !== w.id && !["custom", "text", "narrative", "references"].includes(x.type)).map((x) => (
               <Check key={x.id} label={`${typeInfo(x.type).label}: ${typeof x.title === "string" ? x.title : x.id}`}
                 value={(w.uses ?? []).includes(x.id)}
                 onChange={(v) => set("uses", v ? [...(w.uses ?? []), x.id] : (w.uses ?? []).filter((u: string) => u !== x.id), false)} />

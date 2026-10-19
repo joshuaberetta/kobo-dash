@@ -236,6 +236,7 @@ async def _state(d: Dashboard) -> dict[str, Any]:
         "data_version": p.data_version if p else 0,
         "status": p.status if p else None,
         "spec_revision": d.spec_revision_id,
+        "narrative_version": views.narrative_version(d),
     }
 
 

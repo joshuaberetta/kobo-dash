@@ -752,6 +752,8 @@ def compute(
         return text(w, language)
     if w.type == "custom":
         return custom(w, language)
+    if w.type == "references":  # views.page fills in the sources
+        return {"id": w.id, "type": "references", "title": text_for(w.title, language)}
     if w.type == "narrative":
         # Over `base` alone: a narrative describes all the data, whatever is filtered.
         from kobo_dash import narrative

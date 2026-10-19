@@ -37,6 +37,7 @@ CITE = re.compile(r"\[\[\s*([^\[\]]*?)\s*\]\]")
 CITE_KEY = re.compile(r"^[a-z0-9][a-z0-9_]{0,59}$")
 VALUES = "v"
 BAR_LIKE = ("bar", "donut", "tiles")
+NO_NUMBERS = ("narrative", "references", "text", "custom")
 TOP = 3
 _W = r"[A-Za-z0-9_-]{1,40}"
 _NAME = r"[^\s{}.]+"
@@ -197,7 +198,7 @@ def resolve(
         out.update(own_values(n, rows, spec, form))
     for wid in sorted({t.split(".", 1)[0] for t in wanted} - {VALUES}):
         w = spec.widget(wid)
-        if w is not None and w.type not in ("narrative", "text", "custom"):
+        if w is not None and w.type not in NO_NUMBERS:
             out.update(widget_values(w, rows, spec, form, language))
     return {t: out.get(t) or {"value": None, "kind": "number", "missing": True} for t in wanted}
 
@@ -252,7 +253,7 @@ def path_problem(path: str, n: specs.Narrative, spec: specs.Spec, form: forms.Fo
     w = spec.widget(m["w"])
     if w is None:
         return f"{tok}: there is no widget {m['w']!r}."
-    if w.type in ("narrative", "text", "custom"):
+    if w.type in NO_NUMBERS:
         return f"{tok}: a {w.type} widget has no numbers."
     if m["value"] and w.type != "kpi":
         return f"{tok}: only a kpi has a .value."
@@ -412,3 +413,19 @@ def citation(
             k: src[k] for k in ("key", "kind", "title", "org", "published", "url", "accessed")
         },
     }
+
+
+def references(cited: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Citations grouped by source, in order of first citation; each finding once."""
+    out: dict[str, dict[str, Any]] = {}
+    seen: set[int] = set()
+    for c in cited:
+        if c.get("missing") or c["n"] in seen:
+            continue
+        seen.add(c["n"])
+        src = c["source"]
+        entry = out.setdefault(src["key"], {"source": src, "findings": []})
+        entry["findings"].append(
+            {k: c[k] for k in ("n", "key", "claim", "quote", "locator", "citable")}
+        )
+    return list(out.values())

@@ -169,7 +169,21 @@ export type NarrativePayload = {
   cites: string[];
   citations: Citation[];
   describes: "all";
+  /** Owner views: a draft, with its publication state. Viewers: false. */
   draft?: boolean;
+  publication?: { state: "draft" | "published" | "changed"; published_at?: string };
+  published_at?: string;
+  /** False when a references block on the page lists the sources instead. */
+  sources_below?: boolean;
+};
+
+/** A references block (views._cite): the page's cited sources, with their findings. */
+export type ReferencesPayload = {
+  id: string;
+  type: "references";
+  title?: string | null;
+  sources: { source: NonNullable<Citation["source"]>;
+    findings: { n: number; key: string; claim?: string | null; quote?: string; locator?: string | null; citable?: boolean }[] }[];
 };
 
 export type Widget =
@@ -184,7 +198,8 @@ export type Widget =
   | TimelinePayload
   | TablePayload
   | TextPayload
-  | NarrativePayload;
+  | NarrativePayload
+  | ReferencesPayload;
 
 export type Filter = {
   id: string;
@@ -204,6 +219,7 @@ export type PagePayload = {
   rows: Widget[][];
   data_version: number;
   spec_revision: number;
+  narrative_version?: number;
   as_of: string | null;
   status: string;
   theme?: Theme;

@@ -23,6 +23,7 @@ from kobo_dash import (
     evidence,
     house,
     owners,
+    publishing,
     settings,
     views,
 )
@@ -298,6 +299,72 @@ def _layers(layers: list, a: str, h: str) -> str:
     return f"<ul class='rows'>{out}</ul>" if out else none
 
 
+STORY_STATES = {
+    "draft": ("Draft", "badge"),
+    "published": ("Published", "badge badge-public"),
+    "changed": ("Changed since publishing", "badge badge-password"),
+}
+
+
+def _narratives(stories: list[dict], revision: int | None, a: str, h: str) -> str:
+    """The narratives in the layout: how each reads now, its problems, publish and
+    withdraw (secondary-evidence-plan.md, "Publication")."""
+    if not stories:
+        return (
+            "<p class='hint'>None yet. Ask your assistant to do a desk review and write a "
+            "narrative: text whose survey numbers come from the live data and whose other "
+            "figures cite the sources they come from.</p>"
+        )
+    out = []
+    for n in stories:
+        label, badge = STORY_STATES[n["state"]]
+        when = (
+            f" · {esc(n['published_at'][:16].replace('T', ' '))} UTC"
+            if n.get("published_at")
+            else ""
+        )
+        problems = (
+            "<ul class='error problems'>"
+            + "".join(f"<li>{esc(x)}</li>" for x in n["problems"])
+            + "</ul>"
+            if n["problems"]
+            else ""
+        )
+        widget = f"<input type='hidden' name='widget' value='{esc(n['id'])}'>"
+        publish = (
+            f"<form method='post' action='{a}/narratives/publish'>{h}{widget}"
+            f"<input type='hidden' name='revision' value='{revision}'>"
+            "<button class='btn primary small' type='submit'>"
+            f"{'Publish again' if n['state'] == 'changed' else 'Publish'}</button></form>"
+            if not n["problems"] and n["state"] != "published"
+            else ""
+        )
+        withdraw = (
+            f"<form method='post' action='{a}/narratives/withdraw'>{h}{widget}"
+            "<button class='btn small' type='submit'>Withdraw</button></form>"
+            if n["state"] != "draft"
+            else ""
+        )
+        title = esc(n["title"] or n["id"])
+        out.append(
+            f"""<div class="story">
+  <div class="card-head"><h3>{title}</h3>
+    <span class="{badge}">{esc(label)}</span></div>
+  <div class="meta"><code>{esc(n["id"])}</code><span class="sep">·</span>page
+    {esc(n["page"])}{when}</div>
+  {problems}
+  <pre class="preview">{esc(n["preview"])}</pre>
+  <div class="form-actions">{publish}{withdraw}</div>
+</div>"""
+        )
+    hint = (
+        "<p class='hint'>Viewers see a narrative only once it is published, and keep seeing "
+        "that text, with its numbers kept up to date, until you publish it again or withdraw "
+        "it. Your assistant can publish too, after showing you this preview.</p>"
+    )
+    return hint + "".join(out)
+
+
 def _messages(error: str, notice: str) -> str:
     return (f'<p class="flash error">{esc(error)}</p>' if error else "") + (
         f'<p class="flash notice">{esc(notice)}</p>' if notice else ""
@@ -310,6 +377,7 @@ def _hidden(csrf: str) -> str:
 
 SECTIONS = (
     ("layout", "Layout"),
+    ("narratives", "Narratives"),
     ("access", "Who can see it"),
     ("updates", "Updates"),
     ("presentation", "Presentation and data"),
@@ -339,6 +407,11 @@ async def dashboard_page(
                     f = None
             revs = await settings.revisions(s, d)
             layers = await boundaries.layers(s, d)
+            try:
+                stories = (await publishing.listing(s, d))["narratives"] if spec else []
+                story_rev = current.id if current else None
+            except views.NotReady:
+                stories, story_rev = [], None
     except _NotSignedIn:
         return _to_login()
     except dashboards.InvalidRequest:
@@ -533,6 +606,11 @@ async def dashboard_page(
   {layout_summary}
   <p class="hint">Drag widgets around, add or remove them, add pages and filters, with a
   live preview. Changes reach viewers when you save, and History can undo them.</p>
+</section>
+
+<section class="card" id="narratives">
+<h2>Narratives</h2>
+{_narratives(stories, story_rev, a, h)}
 </section>
 
 <section class="card" id="access">
@@ -1135,3 +1213,32 @@ async def evidence_delete(request: Request) -> Response:
         return f"Deleted {key}."
 
     return await _evidence_form(request, apply)
+
+
+async def publish_narrative(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        widget = str(form.get("widget", ""))
+        try:
+            revision = int(str(form.get("revision", "")))
+            await publishing.publish(s, d, [widget], revision, "admin")
+        except ValueError:
+            raise settings.SettingProblem("Reload the page and try again.") from None
+        except publishing.PublishProblem as exc:
+            raise settings.SettingProblem(" ".join([str(exc), *exc.problems])) from None
+        except views.NotReady as exc:
+            raise settings.SettingProblem(str(exc)) from None
+        return f"Published {widget}: viewers see it now."
+
+    return await _dashboard_form(request, apply)
+
+
+async def withdraw_narrative(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        widget = str(form.get("widget", ""))
+        try:
+            await publishing.withdraw(s, d, [widget])
+        except publishing.PublishProblem as exc:
+            raise settings.SettingProblem(str(exc)) from None
+        return f"Withdrew {widget}: viewers no longer see it. Its draft is still in the layout."
+
+    return await _dashboard_form(request, apply)

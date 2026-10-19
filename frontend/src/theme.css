@@ -396,3 +396,9 @@ svg.chart .area-shape.picked { stroke: var(--text-primary); stroke-width: 2; }
 .narrative-ref { display: block; }
 .narrative-ref a { color: var(--accent); }
 .narrative-details p { margin: 0 0 0.5rem; }
+.narrative-draft.state-published { border-style: solid; border-color: var(--series-6, var(--accent)); }
+.narrative-draft.state-changed { border-style: solid; border-color: var(--warning); }
+.narrative-filtered { margin: 0 0 0.4rem; font-size: 0.8rem; color: var(--text-muted); }
+.references { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; }
+.reference { margin-bottom: 0.75rem; }
+.reference .narrative-sources { border-top: 0; margin-top: 0.25rem; padding-top: 0; }

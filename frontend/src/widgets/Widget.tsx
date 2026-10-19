@@ -7,6 +7,7 @@ import { Custom } from "./Custom";
 import { MapPoints } from "./MapPoints";
 import { Matrix } from "./Matrix";
 import { Narrative } from "./Narrative";
+import { References } from "./References";
 import { Ranking } from "./Ranking";
 import { DataTable } from "./DataTable";
 import { Donut } from "./Donut";
@@ -61,6 +62,8 @@ export function Widget({ w, hero, dark, basemap, filters, language, dataVersion 
     case "custom":
       return <Custom w={w} dark={dark} />;
     case "narrative":
-      return <Narrative w={w} />;
+      return <Narrative w={w} filters={filters} />;
+    case "references":
+      return <References w={w} />;
   }
 }

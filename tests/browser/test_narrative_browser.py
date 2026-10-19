@@ -114,3 +114,96 @@ async def test_draft_narrative(server, kobo):  # noqa: F811
 
         await browser.close()
     assert errors == []
+
+
+async def test_publishing_reaches_open_tabs(server, kobo):  # noqa: F811
+    from kobo_dash import publishing
+
+    views.clear_caches()
+    kobo.load(CONTENT, rows())
+    o = await helpers.owner("bob")
+    await helpers.account(o)
+    d, pid = await helpers.dashboard(o)
+    await poller.poll(pid)
+    with_refs = {
+        **SPEC,
+        "filters": [{"id": "f1", "field": "region", "kind": "select"}],
+        "pages": [
+            {
+                "id": "p1",
+                "rows": [
+                    *SPEC["pages"][0]["rows"],
+                    {"widgets": [{"id": "refs", "type": "references", "title": "Sources"}]},
+                ],
+            }
+        ],
+    }
+    async with db.session() as s:
+        await evidence.save(s, o, [HNO], [PIN])
+        d = await s.get(Dashboard, d.id)
+        rev, problems = await views.save_spec(s, d, with_refs, "mcp")
+        assert problems == []
+        await access.set_access(s, d, "public")
+    slug = d.slug
+
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        page = await (
+            await browser.new_context(viewport={"width": 1280, "height": 1000})
+        ).new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        await page.goto(f"{server}/d/{slug}")
+        await expect(page.get_by_text("Main sport").first).to_be_visible()
+        await expect(page.locator(".narrative")).to_have_count(0)
+        await expect(page.locator(".references")).to_have_count(0)  # nothing cited yet
+        await expect(page.get_by_text("Nothing on this page cites a source yet.")).to_be_visible()
+
+        # Published: the open tab shows it by itself, with its citation and the sources.
+        async with db.session() as s:
+            d = await s.get(Dashboard, d.id)
+            await publishing.publish(s, d, None, rev.id, "mcp")
+        story = page.locator(".narrative")
+        await expect(story).to_be_visible(timeout=10_000)
+        await expect(story.locator(".narrative-draft")).to_have_count(0)
+        await expect(story.locator(".narrative-value")).to_have_text(["Swimming", "55.6%", "9"])
+        await expect(story.locator("sup.cite a")).to_have_text("1")
+        await expect(story.locator(".narrative-sources")).to_have_count(0)  # in the block below
+        refs = page.locator(".references")
+        await expect(refs).to_contain_text("OCHA")
+        await expect(refs.locator(".cite-n")).to_have_text(["1"])
+        await page.locator(".figure", has=story).screenshot(
+            path=str(SHOTS / "narrative-published.png")
+        )
+        await refs.screenshot(path=str(SHOTS / "narrative-references.png"))
+
+        # A filter leaves the text whole, and says so.
+        await page.get_by_role("button", name="Region: All").click()
+        await page.get_by_role("option", name="North").click()
+        await page.keyboard.press("Escape")
+        await expect(story.locator(".narrative-filtered")).to_be_visible()
+        await expect(story.locator(".narrative-value")).to_have_text(["Swimming", "55.6%", "9"])
+
+        # An edited draft doesn't reach viewers until it is published again.
+        edited = {**with_refs}
+        edited["pages"] = [
+            {
+                "id": "p1",
+                "rows": [
+                    with_refs["pages"][0]["rows"][0],
+                    {
+                        "widgets": [
+                            {**SPEC["pages"][0]["rows"][1]["widgets"][0], "body": "Changed."}
+                        ]
+                    },
+                    with_refs["pages"][0]["rows"][2],
+                ],
+            }
+        ]
+        async with db.session() as s:
+            d = await s.get(Dashboard, d.id)
+            await views.save_spec(s, d, edited, "mcp")
+        await page.wait_for_timeout(1500)  # the layout event, and its refetch
+        await expect(story).to_contain_text("is the most common sport")
+        await browser.close()
+    assert errors == []
