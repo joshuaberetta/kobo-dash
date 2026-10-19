@@ -515,9 +515,15 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
   - Colours are kobo.ngo tokens, from `house.json`. Every mix passes WCAG AA and the dataviz validator in both modes (`tests/test_house.py`).
   - The homepage has a Styles section (`#styles`), and kobo-mcp's homepage mentions them.
 
+- **Custom tooltips** (2026-10-19, user's request). Branch `tooltips` here, `dash-tooltips` in kobo-mcp. **The design and what was built are in `plans/tooltips-plan.md`.**
+  - Charts take `tooltip {show, labels, extra, caption, off}`: which built-in rows, in what order and under what names; up to 4 extra values per mark, which are KPI measures over that mark's own submissions (hidden under `min_n`, and also table-view columns); a caption; or no tooltip.
+  - Without a `tooltip`, nothing changes.
+  - `update_dashboard`'s `update_widget` merges it, and SPEC_HELP explains it. The editor has a Tooltip section in the widget panel.
+  - Map extras and free-text modes join "Answers shown as written".
+  - Found on the way: the viewer's tooltip had a transparent background since house styles. Fixed.
+
 ## Later
 
-- **Custom tooltips** (planned 2026-10-19): rows, extra per-mark values and a caption per chart, editable in the editor and through `update_dashboard`. **See `plans/tooltips-plan.md`.**
 - `preview_dashboard` as an MCP App.
 - A webhook accelerator for near-instant updates.
 - PDF and PNG export (ven-eq-rna's Typst report and server-side SVG charts).

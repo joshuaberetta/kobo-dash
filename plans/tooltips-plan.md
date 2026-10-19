@@ -1,6 +1,6 @@
 # Custom tooltips — Plan
 
-Status: **planned** (2026-10-19, user's request: "customise the hover tooltip information displayed in the dashboard … also controlled through the MCP"). Branch `tooltips` here, `dash-tooltips` in kobo-mcp. `dashboards-plan.md` points here from "Later".
+Status: **built** (2026-10-19, user's request: "customise the hover tooltip information displayed in the dashboard … also controlled through the MCP"). Branch `tooltips` here, `dash-tooltips` in kobo-mcp. `dashboards-plan.md` points here from "Built after the steps". The tables and sections below are the plan as written; where the build differs, "Changed while building" says how.
 
 The owner, or an agent through `update_dashboard`, can choose what a chart's tooltip shows:
 - which of the built-in values appear, and in what order;
@@ -69,8 +69,8 @@ Each chart widget (bar, donut, tiles, histogram, timeline, matrix, ranking, map,
 
 | Widget | `show` names (default first) |
 | --- | --- |
-| bar, donut, tiles | `value` (as `options.label`), `count`, `pct`, `base` ("of 412 respondents"; with `by`, the series' n), `series` |
-| histogram | `count`, `pct`, `range` |
+| bar, donut, tiles | `value` (as `options.label`), `count`, `pct`, `base` ("of 412 respondents"; with `by`, the series' n) |
+| histogram | `count`, `pct` |
 | timeline | `count`, `cumulative` |
 | matrix | `value`, `count`, `pct`, `base` |
 | ranking | `score`, `first` |
@@ -197,7 +197,34 @@ Each step ends with `uv run pytest`, `uv run ruff check` and the browser tests p
 - **Answers as written in a tooltip** (e.g. the names of the people in a map cell): that is a table, and it would make every chart an exposure.
 - **Extras on rankings** (decision 4), and **tooltips on KPIs and tables**, which show their values already.
 
-## Open questions
+## Open questions (resolved 2026-10-19)
 
-1. **Are extras worth step 2 now?** Rows and switches (step 1) are small. Extras are most of the work and the useful part ("average age per district"). The plan assumes both.
-2. **Should map extras need `min_n` on public dashboards** (refused without it), rather than only flagging them in the exposure list? The plan flags them, in line with the dashboards plan's decision not to enforce aggregates.
+The user asked for these to be settled "with your best judgement":
+
+1. **Extras were built now**, in the same branch as rows and switches. They are the useful part ("average age per district"), and the engine change is contained: `measure()` factored out of `kpi()`, plus a group of rows per mark, built only when a widget has extras.
+2. **Map extras are flagged, not refused.** That follows the dashboards plan's decision not to enforce aggregates: the exposure is made visible rather than forbidden. Every map extra is listed under "Answers shown as written", sensitive at precision 4 or finer, so the tool results warn about it on public dashboards. A dashboard without `min_n` gets no extra refusal.
+
+## Changed while building
+
+- **No `series` or `range` rows.** The heading already names the mark ("Swimming · North", "2–4"), so those rows only repeated it. The map's `coords` row is the heading: without it, the tooltip has none.
+- **`labels` was added**, to rename a built-in row (e.g. `count: "households"`). It is Text, so it can be translated. Its keys must be the widget's row names.
+- **Hidden extras are listed in `tip_hidden`**, not only sent as `null`. That way the viewer can tell "hidden by min_n" from "no value" (a mark with no numbers to average), and shows "hidden" or "—".
+- **`mode` arrives as the answer's label**, as a KPI's mode already does, so the payload has no `choice` map.
+- **Exposure doesn't depend on access.** `settings.exposure` doesn't know whether a dashboard is public, so map extras are always listed. The existing warnings already apply only to public dashboards.
+- **A count of every submission is never hidden by `min_n`** (the KPI's old behaviour, kept when `kpi()` moved onto `measure()`). An extra `count` is the mark's own count, so it isn't hidden either unless the mark is.
+- **The viewer's tooltip was outside `.viz-root`.** Since house styles, the theme's variables are set there, so the tooltip had a transparent background and the wrong colours in dark mode. `TooltipProvider` now sits inside it, as it already did in the editor. The browser test checks the background.
+- **Rows mode puts a real space between value and label.** A CSS margin isn't a space in `innerText`, so screen readers and copied text ran them together.
+- **The editor lists rows in the type's own order.** Ticking a row adds it in that order, and a renamed row gets a "… is called" box. Any other order can be set in the Advanced JSON. "Chosen rows" starts with every row except `value`. `TIP_ROWS` is duplicated in `editor/spec.ts`, and `test_the_editor_offers_the_same_rows` keeps the two in step.
+- **Tests:** `tests/test_tooltips.py` holds them all, rather than spreading them across `test_spec`, `test_widgets` and `test_settings`:
+  - the spec and its refusals, and `check()`;
+  - every builder: bars with select_multiple, the missing category and `by`, histogram, timeline, matrix, map and choropleth;
+  - min_n, filters and cross-filters, the language;
+  - exposure;
+  - the page API, and a custom frame's data;
+  - the editor's row names.
+
+  `tests/browser/test_tooltips_browser.py` covers:
+  - in the viewer: hover, focus, `aria-label`, the default line unchanged, `off`, and the table-view column;
+  - in the editor: building a tooltip in the panel, hovering it on the canvas, and saving.
+
+  kobo-mcp has `test_update_widget_sets_a_tooltip`.
