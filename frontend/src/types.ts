@@ -1,4 +1,5 @@
 // Payloads from kobo-dash's views.page / engine.py.
+import type { Theme } from "./house";
 
 export type Denominator = { kind: "respondents" | "submissions" | "answers"; value: number };
 
@@ -152,7 +153,7 @@ export type PagePayload = {
   spec_revision: number;
   as_of: string | null;
   status: string;
-  theme?: { preset?: string; accent?: string };
+  theme?: Theme;
   cross_filter?: boolean;
   owner?: string | null;
   logo?: string | null;

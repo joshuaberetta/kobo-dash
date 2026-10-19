@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from kobo_dash import form as forms
+from kobo_dash import house
 
 Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
 Xpath = Annotated[str, Field(min_length=1, max_length=300)]
@@ -22,10 +23,34 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def _one_of(names: tuple[str, ...]) -> Any:
+    return Literal[names]  # house.json's names, checked like any Literal
+
+
 class Theme(Strict):
-    preset: Literal["kobo", "plain", "dark"] = "kobo"
+    """A house style (house.py), any of its axes overridden, the mode and the owner's
+    accent. The old `preset` was the mode, and is read as one."""
+
+    style: _one_of(house.STYLE_NAMES) = "standard"  # type: ignore[valid-type]
+    mode: Literal["auto", "light", "dark"] = "auto"
+    palette: _one_of(tuple(house.AXES["palette"])) | None = None  # type: ignore[valid-type]
+    header: _one_of(tuple(house.AXES["header"])) | None = None  # type: ignore[valid-type]
+    type: _one_of(tuple(house.AXES["type"])) | None = None  # type: ignore[valid-type]
+    pills: _one_of(tuple(house.AXES["pills"])) | None = None  # type: ignore[valid-type]
+    series: _one_of(tuple(house.AXES["series"])) | None = None  # type: ignore[valid-type]
     accent: Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")] | None = None
     logo: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_preset(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "preset" in data:
+            data = dict(data)
+            preset = data.pop("preset")
+            if preset not in house.LEGACY_PRESETS:
+                raise ValueError(f"unknown theme preset {preset!r}; use `mode`")
+            data.setdefault("mode", house.LEGACY_PRESETS[preset])
+        return data
 
 
 class Condition(Strict):

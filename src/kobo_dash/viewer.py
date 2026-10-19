@@ -333,20 +333,26 @@ FRAME_CSP = (
 )
 FRAME_BRIDGE = """<style>
 :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #0b0b0b; }
-:root[data-theme="dark"] { color-scheme: dark; color: #f0efec; }
+  color: var(--text-primary, #0b0b0b); }
+:root[data-theme="dark"] { color-scheme: dark; color: var(--text-primary, #f0efec); }
 body { margin: 0; }
 </style>
 <script>
-// kobo-dash: the parent page posts {type: "dash:data", widgets: {id: payload}, theme}
-// here, on load, after every live update and when the theme changes. window.dash.data
-// holds the latest; listen with addEventListener("dash:data", e => e.detail).
-// <html data-theme> is "light" or "dark", matching the dashboard.
+// kobo-dash: the parent page posts {type: "dash:data", widgets: {id: payload}, theme,
+// style, vars} here, on load, after every live update and when the theme changes.
+// window.dash.data holds the latest; listen with addEventListener("dash:data", e => e.detail).
+// <html data-theme> is "light" or "dark" and <html data-style> the house style, matching
+// the dashboard; the page's colours are on :root as var(--accent), var(--series-1) to
+// var(--series-8), var(--text-primary), var(--surface-1) and so on.
 window.dash = {data: {}};
 addEventListener("message", function (e) {
   if (e.source !== parent || !e.data || e.data.type !== "dash:data") return;
   window.dash.data = e.data.widgets || {};
-  document.documentElement.dataset.theme = e.data.theme === "dark" ? "dark" : "light";
+  var root = document.documentElement;
+  root.dataset.theme = e.data.theme === "dark" ? "dark" : "light";
+  root.dataset.style = String(e.data.style || "standard");
+  var vars = e.data.vars || {};
+  for (var k in vars) if (/^--[a-z0-9-]+$/.test(k)) root.style.setProperty(k, String(vars[k]));
   dispatchEvent(new CustomEvent("dash:data", {detail: window.dash.data}));
 });
 parent.postMessage({type: "dash:ready"}, "*");

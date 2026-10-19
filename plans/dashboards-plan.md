@@ -249,7 +249,7 @@ Versioned JSON (`"schema": 1`), validated with pydantic on every write. Each wri
   "schema": 1,
   "title": {"English (en)": "Sports survey", "es": "Encuesta deportiva"},  // or plain text
   "language": "es",                      // default for viewers; they can switch
-  "theme": {"preset": "kobo", "accent": "#2f6fdf", "logo": null},
+  "theme": {"style": "classic", "mode": "auto", "accent": null},  // plans/themes-plan.md
   "filters": [                           // global, apply to every widget
     {"id": "f1", "field": "region", "kind": "select"},
     {"id": "f2", "field": "_submission_time", "kind": "date_range"}
@@ -508,6 +508,11 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
   - `$url` and `$mcp_url` are filled in from settings. Its CSP adds `font-src 'self'`; nothing loads from elsewhere; no scripts; cached 5 minutes.
   - Screenshots (`static/home/*.jpg`) come from the sample survey: `HOME_SHOTS=1 uv run pytest -m browser tests/browser/test_home_browser.py` retakes them. Retake them when the dashboards' look changes.
   - **Tests:** `test_homepage` (placeholders filled, every local asset and font served, every in-page link has a target) and a browser test (no requests elsewhere, fonts loaded, no failed requests).
+
+- **House styles** (2026-10-19, user's request: "like the house styles in hum-comms"). Branch `house-styles` here, `dash-house-styles` in kobo-mcp. **The design and what was built are in `plans/themes-plan.md`.**
+  - The owner picks a style in the Presentation card: `standard` (the old look, unchanged), `classic` (navy), `daylight` (pale blue), `ocean` (Kobo blue) or `lagoon` (dark teal). Mode (`auto | light | dark`) is a separate setting, and any axis (`palette`, `header`, `type`, `pills`, `series`) can be overridden.
+  - The old `theme.preset` is read as the mode.
+  - Colours are kobo.ngo tokens, from `house.json`. Every mix passes WCAG AA and the dataviz validator in both modes (`tests/test_house.py`).
 
 ## Later
 

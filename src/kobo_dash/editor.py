@@ -18,7 +18,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 
-from kobo_dash import access, admin, boundaries, calc, dashboards, db, engine, settings, views
+from kobo_dash import (
+    access,
+    admin,
+    boundaries,
+    calc,
+    dashboards,
+    db,
+    engine,
+    house,
+    settings,
+    views,
+)
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
 from kobo_dash.config import get_settings
@@ -199,6 +210,8 @@ async def load(request: Request) -> Response:
                 for b in layers
             ],
             "logo": settings.logo_url(d),
+            # The saved look: the editor previews in it, and doesn't change it.
+            "theme": house.payload(spec.theme if spec else specs.Theme()),
             "basemap": get_settings().basemap,
             "csrf": admin._csrf(request),
         },

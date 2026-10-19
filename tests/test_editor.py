@@ -145,3 +145,13 @@ async def test_preview_and_fields_with_calculated_fields(editor):
     fields = (await editor("GET", "/layout")).json()["fields"]
     status = next(f for f in fields if f["xpath"] == "calc:status")
     assert status["calculated"] and status["kind"] == "select_one"
+
+
+async def test_load_gives_the_saved_style(client, editor, dash):  # noqa: F811
+    assert editor.loaded["theme"]["style"] == "standard" and "vars" not in editor.loaded["theme"]
+    async with db.session() as s:
+        d = await s.scalar(select(Dashboard).where(Dashboard.slug == dash))
+        await views.save_spec(s, d, {**GOOD, "theme": {"style": "lagoon"}}, "mcp")
+    loaded = (await client.get(f"/admin/api/d/{dash}/layout")).json()
+    assert loaded["theme"]["type"] == "light"
+    assert loaded["theme"]["vars"]["light"]["--header-bg"] == "#14545a"

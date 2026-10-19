@@ -46,6 +46,8 @@ async def test_frame_only_as_an_iframe_and_sandboxed(client, dash):
     assert csp.startswith("sandbox allow-scripts;") and "connect-src 'none'" in csp
     assert "frame-ancestors 'self'" in csp
     assert "window.dash" in resp.text and "id='out'" in resp.text
+    # The house style's colours come with the data, as variables on :root.
+    assert "root.dataset.style" in resp.text and "root.style.setProperty" in resp.text
     assert (await client.get(f"/frame/{dash}/likert", headers=IFRAME)).status_code == 404
     # The viewer page may frame it.
     shell = await client.get(f"/d/{dash}")

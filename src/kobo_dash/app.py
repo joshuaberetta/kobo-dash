@@ -45,6 +45,7 @@ def build_app() -> Starlette:
         Route("/healthz", healthz),
         Route("/", pages.home),
         Route("/admin", admin.home),
+        Route("/house.css", admin.house_css),
         Route("/auth/login", login.login),
         Route(login.CALLBACK_PATH, login.callback),
         Route("/auth/logout", login.logout, methods=["POST"]),
