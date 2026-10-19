@@ -203,3 +203,23 @@ def test_refusals():
                 ]
             }
         )
+
+
+def test_disaggregating_bands_by_another_question():
+    """Age-groups-by-sex style: a bands field split by a select_one, as grouped bars."""
+    s = spec(
+        {
+            "id": "w",
+            "type": "bar",
+            "field": "calc:busy",
+            "by": "region",
+            "options": {"sort": "form"},
+        }
+    )
+    out = compute(s)
+    assert [x["label"] for x in out["series"]] == ["North", "South"]
+    under3 = out["categories"][0]
+    assert under3["label"] == "Under 3"
+    # North: hours 2, 1, 4, 2 (and "x"): under 3 is 3 of 4; South: 5, 3, 10, 3: none.
+    north, south = under3["segments"]
+    assert (north["count"], north["pct"]) == (3, 75.0) and south["count"] == 0
