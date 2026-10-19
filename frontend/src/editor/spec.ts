@@ -11,7 +11,7 @@ export type Spec = {
   schema: 1;
   pages: PageSpec[];
   filters?: FilterSpec[];
-  theme?: { preset?: string; accent?: string };
+  theme?: Record<string, unknown>; // set in the admin page, not here
   language?: string;
   [k: string]: any;
 };

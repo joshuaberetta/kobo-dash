@@ -14,7 +14,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from kobo_dash import access, boundaries, credentials, dashboards, db, owners, settings, views
+from kobo_dash import (
+    access,
+    boundaries,
+    credentials,
+    dashboards,
+    db,
+    house,
+    owners,
+    settings,
+    views,
+)
 from kobo_dash.login import owner_id
 from kobo_dash.models import (
     FAILING,
@@ -357,30 +367,61 @@ async def dashboard_page(
         lang_opts = "<option value=''>The form's default</option>" + "".join(
             f"<option{' selected' if spec.language == n else ''}>{esc(n)}</option>" for n in langs
         )
-        theme_opts = "".join(
-            f"<option value='{t}'{' selected' if spec.theme.preset == t else ''}>{label}</option>"
-            for t, label in (
-                ("kobo", "Light, dark when the viewer's device is"),
-                ("plain", "Always light"),
+        mode_opts = "".join(
+            f"<option value='{m}'{' selected' if spec.theme.mode == m else ''}>{label}</option>"
+            for m, label in (
+                ("auto", "Light, dark when the viewer's device is"),
+                ("light", "Always light"),
                 ("dark", "Always dark"),
             )
         )
+        style_cards = "".join(
+            f"<label class='option style-option'>"
+            f"<input type='radio' name='style' value='{n}'"
+            f"{' checked' if spec.theme.style == n else ''}>"
+            f"<span class='swatch sw-{n}' aria-hidden='true'><span class='sw-head'>"
+            f"<span class='sw-title'></span></span><span class='sw-card'><span class='sw-1'></span>"
+            f"<span class='sw-2'></span><span class='sw-3'></span></span></span>"
+            f"<span><b>{esc(st['label'])}</b><small>{esc(st['description'])}</small></span></label>"
+            for n, st in house.STYLES.items()
+        )
+        overrides = {a: getattr(spec.theme, a) for a in house.AXIS_NAMES}
+        axis_selects = "".join(
+            f"<div><label for='ax-{a}'>{AXIS_LABELS[a]}</label><select id='ax-{a}' name='{a}'>"
+            "<option value=''>From the style</option>"
+            + "".join(
+                f"<option value='{v}'{' selected' if overrides[a] == v else ''}>"
+                f"{esc(AXIS_VALUES[a][v])}</option>"
+                for v in house.AXES[a]
+            )
+            + "</select></div>"
+            for a in house.AXIS_NAMES
+        )
+        adjusted = any(overrides.values())
         present = f"""
 <form method="post" action="{a}/presentation">{h}
   <label for="title">Title</label>
   <input id="title" name="title" type="text" required maxlength="{dashboards.MAX_TITLE}"
          value="{esc(d.title)}">
+  <link rel="stylesheet" href="/house.css?v={house.SWATCH_DIGEST}">
+  <fieldset class="styles"><legend>Style</legend>
+  <div class="options style-options">{style_cards}</div>
+  <details class="adjust"{" open" if adjusted else ""}><summary>Adjust the style</summary>
+  <p class="hint">Change one part of the style and keep the rest.</p>
+  <div class="grid3 axes">{axis_selects}</div></details>
+  </fieldset>
   <div class="grid2">
     <div><label for="language">Default language</label>
     <select id="language" name="language">{lang_opts}</select></div>
-    <div><label for="preset">Theme</label>
-    <select id="preset" name="preset">{theme_opts}</select></div>
+    <div><label for="mode">Light or dark</label>
+    <select id="mode" name="mode">{mode_opts}</select></div>
   </div>
   <div class="grid2">
     <div><label for="accent">Accent colour</label>
     <input id="accent" name="accent" type="text" pattern="#[0-9a-fA-F]{{6}}"
-           placeholder="#2a78d6" value="{esc(spec.theme.accent or "")}">
-    <div class="hint">Header and links; charts keep their palette.</div></div>
+           placeholder="the style's" value="{esc(spec.theme.accent or "")}">
+    <div class="hint">Overrides the style's accent on the header and links; charts keep
+    their palette.</div></div>
     <div><label for="min_n">Hide groups smaller than</label>
     <input id="min_n" name="min_n" type="text" inputmode="numeric" placeholder="off"
            value="{esc(spec.min_n or "")}">
@@ -694,6 +735,37 @@ async def set_refresh_interval(request: Request) -> Response:
     return await _dashboard_form(request, apply)
 
 
+AXIS_LABELS = {
+    "palette": "Colours",
+    "header": "Header",
+    "type": "Type",
+    "pills": "Chips and tabs",
+    "series": "First chart colour",
+}
+AXIS_VALUES = {
+    "palette": {
+        "neutral": "Neutral greys",
+        "navy": "Navy",
+        "blue": "Kobo blue",
+        "teal": "Dark teal",
+        "light": "Light blue",
+    },
+    "header": {"rule": "A rule under it", "band": "A coloured band"},
+    "type": {"system": "The device's font", "inter": "Inter", "light": "Inter, lighter headings"},
+    "pills": {"outline": "Outlined", "tint": "Tinted", "solid": "Solid"},
+    "series": {"default": "Blue", "kobo": "Kobo blue"},
+}
+
+
+async def house_css(request: Request) -> Response:
+    """The style cards' swatches (house.SWATCH_CSS). Its URL carries the digest."""
+    return Response(
+        house.SWATCH_CSS,
+        media_type="text/css",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
 async def set_presentation(request: Request) -> Response:
     async def apply(s, d, p, form) -> str:
         raw_min = str(form.get("min_n", "")).strip()
@@ -707,7 +779,9 @@ async def set_presentation(request: Request) -> Response:
                 d,
                 title=str(form.get("title", "")),
                 language=str(form.get("language", "")) or None,
-                preset=str(form.get("preset", "kobo")),
+                style=str(form.get("style", "standard")),
+                mode=str(form.get("mode", "auto")),
+                axes={a: str(form.get(a, "")) or None for a in house.AXIS_NAMES},
                 accent=str(form.get("accent", "")).strip() or None,
                 min_n=min_n,
                 approved_only=form.get("approved_only") == "1",

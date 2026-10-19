@@ -17,7 +17,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kobo_dash import access, dashboards, views
+from kobo_dash import access, dashboards, house, views
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
 from kobo_dash.config import get_settings
@@ -115,7 +115,9 @@ async def presentation(
     *,
     title: str,
     language: str | None,
-    preset: str,
+    style: str,
+    mode: str,
+    axes: dict[str, str | None],
     accent: str | None,
     min_n: int | None,
     approved_only: bool,
@@ -123,8 +125,13 @@ async def presentation(
     title = title.strip()[: dashboards.MAX_TITLE]
     if not title:
         raise SettingProblem("A dashboard needs a title.")
-    if preset not in ("kobo", "plain", "dark"):
-        raise SettingProblem("Choose a theme.")
+    if style not in house.STYLES:
+        raise SettingProblem("Choose a style.")
+    if mode not in house.MODES:
+        raise SettingProblem("Choose light, dark or the viewer's device.")
+    for axis, value in axes.items():
+        if axis not in house.AXES or (value and value not in house.AXES[axis]):
+            raise SettingProblem(f"Choose a value for {axis} from the list.")
     if accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
         raise SettingProblem("The accent colour must look like #2f6fdf.")
     if min_n is not None and not 1 <= min_n <= 1000:
@@ -137,7 +144,10 @@ async def presentation(
         else:
             raw.pop("title", None)  # the dashboard's own title shows
         raw["language"] = language or None
-        raw["theme"] = {**raw.get("theme", {}), "preset": preset, "accent": accent or None}
+        # The style, then only the axes that differ from it, as hum-comms' compactLook().
+        kept = {k: v for k, v in raw.get("theme", {}).items() if k in ("logo",)}
+        raw["theme"] = kept | {"style": style, "mode": mode, "accent": accent or None}
+        raw["theme"] |= house.compact(style, axes)
         raw["min_n"] = min_n
         base = [c for c in raw.get("base", []) if c != APPROVED.model_dump(exclude_none=True)]
         raw["base"] = ([APPROVED.model_dump(exclude_none=True)] if approved_only else []) + base

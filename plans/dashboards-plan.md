@@ -249,7 +249,7 @@ Versioned JSON (`"schema": 1`), validated with pydantic on every write. Each wri
   "schema": 1,
   "title": {"English (en)": "Sports survey", "es": "Encuesta deportiva"},  // or plain text
   "language": "es",                      // default for viewers; they can switch
-  "theme": {"preset": "kobo", "accent": "#2f6fdf", "logo": null},
+  "theme": {"style": "classic", "mode": "auto", "accent": null},  // plans/themes-plan.md
   "filters": [                           // global, apply to every widget
     {"id": "f1", "field": "region", "kind": "select"},
     {"id": "f2", "field": "_submission_time", "kind": "date_range"}
@@ -501,6 +501,11 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
   - **Disaggregation** was already there: bar `{field, by}` gives grouped bars (or stacked), with percentages within each group, and now works on calculated fields (e.g. age bands by sex). kobo-mcp's help says so.
   - Found on the way: the table's "N new rows" pill read its total ref inside a state updater; once React deferred the updater it counted 0. Fixed.
   - **Tests:** `tests/test_geo.py` (index, holes, multipolygons, area fields and a choropleth join, problems, geoBoundaries mocked, host allowlist, the owner API), `tests/test_cross.py` (filtering and refusals, off switch), bands-by-region in `tests/test_calc.py`, and `tests/browser/test_cross_browser.py` (two picks in Chromium, the table under them, clearing); kobo-mcp `test_fetch_boundaries_sends_the_codes`.
+
+- **House styles** (2026-10-19, user's request: "like the house styles in hum-comms"). Branch `house-styles` here, `dash-house-styles` in kobo-mcp. **The design and what was built are in `plans/themes-plan.md`.**
+  - The owner picks a style in the Presentation card: `standard` (the old look, unchanged), `classic` (navy), `daylight` (pale blue), `ocean` (Kobo blue) or `lagoon` (dark teal). Mode (`auto | light | dark`) is a separate setting, and any axis (`palette`, `header`, `type`, `pills`, `series`) can be overridden.
+  - The old `theme.preset` is read as the mode.
+  - Colours are kobo.ngo tokens, from `house.json`. Every mix passes WCAG AA and the dataviz validator in both modes (`tests/test_house.py`).
 
 ## Later
 

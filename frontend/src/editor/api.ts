@@ -1,6 +1,7 @@
 // The layout editor's API (kobo-dash editor.py), at /admin/api/d/{slug}. Writes carry the
 // session's CSRF token in a header. Tables and map layers in the preview fetch through
 // here too (api.ts `sources`), so they show the draft, even on an offline dashboard.
+import type { Theme } from "../house";
 import { activeFilters, sources } from "../api";
 import type { Basemap, FilterValues, PagePayload, TablePayload } from "../types";
 import type { Field, Layer, Spec } from "./spec";
@@ -38,6 +39,8 @@ export type Loaded = {
   languages: string[];
   boundaries: Layer[];
   logo: string | null;
+  /** The saved style, as the viewer gets it (house.payload). */
+  theme?: Theme;
   basemap: Basemap | null;
   csrf: string;
 };

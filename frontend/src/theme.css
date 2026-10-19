@@ -2,7 +2,17 @@
    (categorical order passes CVD and normal-vision checks in both modes; light slots 3-5
    are under 3:1, so every chart has direct labels and a Table view). Dark mode is its
    own steps, chosen by the spec's theme ("dark") or the OS ("kobo"); "plain" stays light.
-   The owner's accent colours chrome only (header rule, links, focus), never data. */
+   The owner's accent colours chrome only (header rule, links, focus), never data.
+   These values are the standard house style. Other styles (src/kobo_dash/house.json,
+   plans/themes-plan.md) set variables on .viz-root and its data-header, data-pills and
+   data-type attributes; house.json's "defaults" mirror this file (tests/test_house.py). */
+
+@font-face {
+  font-family: "Inter";
+  src: url("./fonts/Inter-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
 
 .viz-root {
   color-scheme: light;
@@ -40,6 +50,15 @@
   --on-pos-1: #0b0b0b; --on-pos-2: #fff; --on-pos-3: #fff;
   --on-neg-1: #0b0b0b; --on-neg-2: #fff; --on-neg-3: #fff;
   --on-neutral: #0b0b0b; --on-series-1: #fff;
+  /* Solid pills on the surface, and the header: the card surface with an accent rule. A
+     header band (data-header="band") sets its own. */
+  --mark-fill: #1c5cab; --mark-ink: #fff;
+  --header-bg: var(--surface-1); --header-text: var(--text-primary);
+  --header-meta: var(--text-secondary); --header-tab: var(--accent); --header-rule: var(--accent);
+  --header-alert: var(--critical); --header-live: var(--series-6);
+  --header-mark-fill: var(--mark-fill); --header-mark-ink: var(--mark-ink);
+  --header-control-border: var(--border);
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 .viz-dark {
@@ -71,12 +90,13 @@
   --on-pos-1: #fff; --on-pos-2: #0b0b0b; --on-pos-3: #0b0b0b;
   --on-neg-1: #fff; --on-neg-2: #0b0b0b; --on-neg-3: #0b0b0b;
   --on-neutral: #fff; --on-series-1: #fff;
+  --mark-fill: #3987e5; --mark-ink: #0b0b0b;
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body, .viz-root {
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--font, system-ui, -apple-system, "Segoe UI", sans-serif);
   background: var(--page);
   color: var(--text-primary);
   font-size: 15px;
@@ -89,8 +109,9 @@ button, input, select { font: inherit; color: inherit; }
 
 /* -- header ---------------------------------------------------------------- */
 .dash-header {
-  background: var(--surface-1);
-  border-bottom: 3px solid var(--accent);
+  background: var(--header-bg);
+  color: var(--header-text);
+  border-bottom: 3px solid var(--header-rule);
   padding: 1rem 1.5rem 0;
 }
 .brand { display: flex; gap: 0.75rem; align-items: center; }
@@ -98,23 +119,23 @@ button, input, select { font: inherit; color: inherit; }
 .dash-header h1 { margin: 0; font-size: 1.5rem; font-weight: 650; }
 .dash-meta {
   display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;
-  color: var(--text-secondary); font-size: 0.875rem; margin-top: 0.25rem;
+  color: var(--header-meta); font-size: 0.875rem; margin-top: 0.25rem;
 }
 .live-dot {
   display: inline-block; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--series-6); margin-right: 0.35rem; vertical-align: middle;
+  background: var(--header-live); margin-right: 0.35rem; vertical-align: middle;
 }
 .live-dot.off { background: var(--text-muted); }
-.status-note { color: var(--critical); }
+.status-note { color: var(--header-alert); }
 .tabs { display: flex; gap: 0.25rem; margin-top: 0.75rem; }
 .tabs button {
   border: 0; background: none; padding: 0.5rem 0.75rem; cursor: pointer;
-  color: var(--text-secondary); border-bottom: 2px solid transparent;
+  color: var(--header-meta); border-bottom: 2px solid transparent;
 }
-.tabs button[aria-selected="true"] { color: var(--text-primary); border-color: var(--accent); }
+.tabs button[aria-selected="true"] { color: var(--header-text); border-color: var(--header-tab); }
 .lang { margin-left: auto; }
 .lang select {
-  background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px;
+  background: var(--header-bg); border: 1px solid var(--header-control-border); border-radius: 6px;
   padding: 0.2rem 0.4rem;
 }
 
@@ -326,3 +347,24 @@ svg.chart .area-shape.picked { stroke: var(--text-primary); stroke-width: 2; }
 .picks-lead { color: var(--text-secondary); }
 .picked-chip { border-color: var(--accent); color: var(--text-primary); }
 .picks-field { color: var(--text-secondary); }
+
+/* -- house styles: the axes that change shape rather than colour (house.json) ------- */
+.viz-root[data-type="light"] .dash-header h1 { font-weight: 450; letter-spacing: -0.01em; }
+.viz-root[data-type="light"] .figure-head h2 { font-weight: 500; }
+.viz-root[data-type="inter"] .dash-header h1 { letter-spacing: -0.015em; }
+/* Tint: the chosen chip on a wash of the accent. Solid: on the style's mark colour, and
+   the chosen page tab as a solid pill in the header. */
+.viz-root[data-pills="tint"] .filter > button[aria-pressed="true"],
+.viz-root[data-pills="tint"] .pill {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-1)); border-color: transparent;
+  color: var(--text-primary);
+}
+.viz-root[data-pills="solid"] .filter > button[aria-pressed="true"],
+.viz-root[data-pills="solid"] .pill {
+  background: var(--mark-fill); border-color: var(--mark-fill); color: var(--mark-ink);
+}
+.viz-root[data-pills="solid"] .tabs { gap: 0.35rem; padding-bottom: 0.6rem; }
+.viz-root[data-pills="solid"] .tabs button { border-radius: 999px; border-bottom: 0; padding: 0.3rem 0.85rem; }
+.viz-root[data-pills="solid"] .tabs button[aria-selected="true"] {
+  background: var(--header-mark-fill); color: var(--header-mark-ink);
+}

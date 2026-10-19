@@ -1,0 +1,222 @@
+{
+  "about": "House styles (plans/themes-plan.md), after ../hum-comms src/core/house.ts. A style is one value on each axis; a spec can override any axis. Colours are kobo.ngo tokens (hum-comms src/core/tokens.ts) or steps mixed between them, and tests/test_house.py checks every style and mode: WCAG ratios for text, the dataviz validator for the categorical palette and ordinal ramp. Variables not set here keep frontend/src/theme.css's, which is the standard style.",
+  "axes": {
+    "palette": ["neutral", "navy", "blue", "teal", "light"],
+    "header": ["rule", "band"],
+    "type": ["system", "inter", "light"],
+    "pills": ["outline", "tint", "solid"],
+    "series": ["default", "kobo"]
+  },
+  "defaults": {
+    "about": "theme.css's .viz-root and .viz-dark, the standard style; tests/test_house.py keeps them in step.",
+    "light": {
+        "--page": "#f9f9f7", "--surface-1": "#fcfcfb", "--text-primary": "#0b0b0b",
+        "--text-secondary": "#52514e", "--text-muted": "#898781", "--grid": "#e1e0d9",
+        "--axis": "#c3c2b7", "--border": "rgba(11, 11, 11, 0.1)", "--wash": "rgba(11, 11, 11, 0.04)",
+        "--other": "#b6b4ac", "--accent": "#2a78d6", "--series-1": "#2a78d6", "--series-2": "#eb6834",
+        "--series-3": "#1baf7a", "--series-4": "#eda100", "--series-5": "#e87ba4",
+        "--series-6": "#008300", "--series-7": "#6250d6", "--series-8": "#e34948",
+        "--critical": "#d03b3b", "--warning": "#fab219", "--ord-1": "#86b6ef", "--ord-2": "#5598e7",
+        "--ord-3": "#2a78d6", "--ord-4": "#1c5cab", "--ord-5": "#104281", "--pos-1": "#86b6ef",
+        "--pos-2": "#2a78d6", "--pos-3": "#104281", "--neg-1": "#ee9190", "--neg-2": "#d8403f",
+        "--neg-3": "#8f2220", "--neutral": "#e1e0d9", "--nodata": "#efeee9", "--on-ord-1": "#0b0b0b",
+        "--on-ord-2": "#0b0b0b", "--on-ord-3": "#fff", "--on-ord-4": "#fff", "--on-ord-5": "#fff",
+        "--on-pos-1": "#0b0b0b", "--on-pos-2": "#fff", "--on-pos-3": "#fff", "--on-neg-1": "#0b0b0b",
+        "--on-neg-2": "#fff", "--on-neg-3": "#fff", "--on-neutral": "#0b0b0b", "--on-series-1": "#fff",
+        "--mark-fill": "#1c5cab", "--mark-ink": "#fff", "--header-bg": "var(--surface-1)",
+        "--header-text": "var(--text-primary)", "--header-meta": "var(--text-secondary)",
+        "--header-tab": "var(--accent)", "--header-rule": "var(--accent)",
+        "--header-alert": "var(--critical)", "--header-live": "var(--series-6)",
+        "--header-mark-fill": "var(--mark-fill)", "--header-mark-ink": "var(--mark-ink)",
+        "--header-control-border": "var(--border)",
+        "--font": "system-ui, -apple-system, \"Segoe UI\", sans-serif"
+      },
+    "dark": {
+        "--page": "#0d0d0d", "--surface-1": "#1a1a19", "--text-primary": "#f0efec",
+        "--text-secondary": "#c3c2b7", "--text-muted": "#898781", "--grid": "#2c2c2a",
+        "--axis": "#383835", "--border": "rgba(255, 255, 255, 0.1)",
+        "--wash": "rgba(255, 255, 255, 0.05)", "--other": "#5c5b56", "--series-1": "#3987e5",
+        "--series-2": "#d95926", "--series-3": "#199e70", "--series-4": "#c98500",
+        "--series-5": "#d55181", "--series-6": "#008300", "--series-7": "#9085e9",
+        "--series-8": "#e66767", "--ord-1": "#184f95", "--ord-2": "#256abf", "--ord-3": "#3987e5",
+        "--ord-4": "#6da7ec", "--ord-5": "#9ec5f4", "--pos-1": "#184f95", "--pos-2": "#3987e5",
+        "--pos-3": "#9ec5f4", "--neg-1": "#a32a28", "--neg-2": "#e34948", "--neg-3": "#f2a3a2",
+        "--neutral": "#383835", "--nodata": "#242423", "--on-ord-1": "#fff", "--on-ord-2": "#fff",
+        "--on-ord-3": "#0b0b0b", "--on-ord-4": "#0b0b0b", "--on-ord-5": "#0b0b0b", "--on-pos-1": "#fff",
+        "--on-pos-2": "#0b0b0b", "--on-pos-3": "#0b0b0b", "--on-neg-1": "#fff", "--on-neg-2": "#0b0b0b",
+        "--on-neg-3": "#0b0b0b", "--on-neutral": "#fff", "--on-series-1": "#fff",
+        "--mark-fill": "#3987e5", "--mark-ink": "#0b0b0b"
+      }
+  },
+  "styles": {
+    "standard": {
+      "label": "Standard",
+      "description": "Neutral greys and the system font, with an accent rule under the header.",
+      "palette": "neutral", "header": "rule", "type": "system", "pills": "outline", "series": "default"
+    },
+    "classic": {
+      "label": "Classic",
+      "description": "A navy header band, with Kobo blue charts and the Inter font.",
+      "palette": "navy", "header": "band", "type": "inter", "pills": "tint", "series": "kobo"
+    },
+    "daylight": {
+      "label": "Daylight",
+      "description": "Light and airy: a pale blue header with navy text, and solid pills.",
+      "palette": "light", "header": "band", "type": "inter", "pills": "solid", "series": "kobo"
+    },
+    "ocean": {
+      "label": "Ocean",
+      "description": "A Kobo blue header band with a brighter rule under it, and solid pills.",
+      "palette": "blue", "header": "band", "type": "inter", "pills": "solid", "series": "kobo"
+    },
+    "lagoon": {
+      "label": "Lagoon",
+      "description": "A dark teal header, lighter headings, outlined pills and teal scales.",
+      "palette": "teal", "header": "band", "type": "light", "pills": "outline", "series": "kobo"
+    }
+  },
+  "types": {
+    "system": {},
+    "inter": {"--font": "\"Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif"},
+    "light": {"--font": "\"Inter\", system-ui, -apple-system, \"Segoe UI\", sans-serif"}
+  },
+  "series": {
+    "default": {"light": {}, "dark": {}},
+    "kobo": {
+      "light": {"--series-1": "#1077c8", "--on-series-1": "#ffffff"},
+      "dark": {"--series-1": "#2095f3", "--on-series-1": "#1e2129"}
+    }
+  },
+  "bases": {
+    "kobo": {
+      "light": {
+        "--page": "#f9f9fb", "--surface-1": "#ffffff",
+        "--text-primary": "#1e2129", "--text-secondary": "#565e76", "--text-muted": "#68708a",
+        "--grid": "#e7e9ee", "--axis": "#d3d6df",
+        "--border": "rgba(30, 33, 41, 0.12)", "--wash": "rgba(30, 33, 41, 0.04)",
+        "--other": "#b4bac9", "--nodata": "#f3f4f6", "--neutral": "#e7e9ee", "--on-neutral": "#1e2129",
+        "--accent": "#00599d", "--mark-fill": "#d4eafc", "--mark-ink": "#00599d", "--header-alert": "#b8322f",
+        "--ord-1": "#3fa9f7", "--ord-2": "#2890e0", "--ord-3": "#1077c8", "--ord-4": "#00599d", "--ord-5": "#003870",
+        "--on-ord-1": "#1e2129", "--on-ord-2": "#1e2129", "--on-ord-3": "#ffffff", "--on-ord-4": "#ffffff", "--on-ord-5": "#ffffff"
+      },
+      "dark": {
+        "--page": "#14161c", "--surface-1": "#1e2129",
+        "--text-primary": "#f3f4f6", "--text-secondary": "#d3d6df", "--text-muted": "#979fb4",
+        "--grid": "#2b2f3a", "--axis": "#3a3f4d",
+        "--border": "rgba(255, 255, 255, 0.1)", "--wash": "rgba(255, 255, 255, 0.05)",
+        "--other": "#5d6478", "--nodata": "#262a33", "--neutral": "#3a3f4d", "--on-neutral": "#ffffff",
+        "--accent": "#64c0ff", "--mark-fill": "#64c0ff", "--mark-ink": "#1e2129", "--header-alert": "#ffa3a3",
+        "--ord-1": "#00599d", "--ord-2": "#1077c8", "--ord-3": "#3fa9f7", "--ord-4": "#94cfff", "--ord-5": "#c0e3ff",
+        "--on-ord-1": "#ffffff", "--on-ord-2": "#ffffff", "--on-ord-3": "#1e2129", "--on-ord-4": "#1e2129", "--on-ord-5": "#1e2129"
+      }
+    }
+  },
+  "palettes": {
+    "neutral": {
+      "label": "Neutral",
+      "light": {},
+      "dark": {},
+      "band": {
+        "light": {
+          "--header-bg": "#262624", "--header-text": "#f0efec", "--header-meta": "#c3c2b7",
+          "--header-tab": "#f0efec", "--header-rule": "#262624", "--header-alert": "#ffc7c7",
+          "--header-live": "#7ee2a8", "--header-mark-fill": "#f0efec", "--header-mark-ink": "#262624",
+          "--header-control-border": "rgba(255, 255, 255, 0.35)"
+        },
+        "dark": {
+          "--header-bg": "#262624", "--header-text": "#f0efec", "--header-meta": "#c3c2b7",
+          "--header-tab": "#f0efec", "--header-rule": "#262624", "--header-alert": "#ffc7c7",
+          "--header-live": "#7ee2a8", "--header-mark-fill": "#f0efec", "--header-mark-ink": "#262624",
+          "--header-control-border": "rgba(255, 255, 255, 0.35)"
+        }
+      }
+    },
+    "navy": {
+      "label": "Navy",
+      "base": "kobo",
+      "light": {},
+      "dark": {},
+      "band": {
+        "light": {
+          "--header-bg": "#002a55", "--header-text": "#ffffff", "--header-meta": "#c0e3ff",
+          "--header-tab": "#ffffff", "--header-rule": "#002a55", "--header-alert": "#ffc7c7",
+          "--header-live": "#7ee2a8", "--header-mark-fill": "#c0e3ff", "--header-mark-ink": "#002a55",
+          "--header-control-border": "rgba(255, 255, 255, 0.35)"
+        },
+        "dark": {
+          "--header-bg": "#002a55", "--header-text": "#ffffff", "--header-meta": "#c0e3ff",
+          "--header-tab": "#ffffff", "--header-rule": "#002a55", "--header-alert": "#ffc7c7",
+          "--header-live": "#7ee2a8", "--header-mark-fill": "#c0e3ff", "--header-mark-ink": "#002a55",
+          "--header-control-border": "rgba(255, 255, 255, 0.35)"
+        }
+      }
+    },
+    "blue": {
+      "label": "Kobo blue",
+      "base": "kobo",
+      "light": {},
+      "dark": {},
+      "band": {
+        "light": {
+          "--header-bg": "#00599d", "--header-text": "#ffffff", "--header-meta": "#d4eafc",
+          "--header-tab": "#ffffff", "--header-rule": "#2095f3", "--header-alert": "#ffc7c7",
+          "--header-live": "#7ee2a8", "--header-mark-fill": "#ffffff", "--header-mark-ink": "#00599d",
+          "--header-control-border": "rgba(255, 255, 255, 0.35)"
+        },
+        "dark": {
+          "--header-bg": "#00599d", "--header-text": "#ffffff", "--header-meta": "#d4eafc",
+          "--header-tab": "#ffffff", "--header-rule": "#2095f3", "--header-alert": "#ffc7c7",
+          "--header-live": "#7ee2a8", "--header-mark-fill": "#ffffff", "--header-mark-ink": "#00599d",
+          "--header-control-border": "rgba(255, 255, 255, 0.35)"
+        }
+      }
+    },
+    "teal": {
+      "label": "Dark teal",
+      "base": "kobo",
+      "light": {
+        "--page": "#effcfc", "--accent": "#1c6d74", "--mark-fill": "#d4f0f3", "--mark-ink": "#14545a",
+        "--ord-1": "#3bb3bf", "--ord-2": "#239aa4", "--ord-3": "#1e7c85", "--ord-4": "#186067", "--ord-5": "#10454a",
+        "--on-ord-1": "#1e2129", "--on-ord-2": "#1e2129", "--on-ord-3": "#ffffff", "--on-ord-4": "#ffffff", "--on-ord-5": "#ffffff"
+      },
+      "dark": {
+        "--accent": "#78d6df", "--mark-fill": "#78d6df", "--mark-ink": "#1e2129",
+        "--ord-1": "#1e7c85", "--ord-2": "#239aa4", "--ord-3": "#52c5d0", "--ord-4": "#a0e6ee", "--ord-5": "#effcfc",
+        "--on-ord-1": "#ffffff", "--on-ord-2": "#1e2129", "--on-ord-3": "#1e2129", "--on-ord-4": "#1e2129", "--on-ord-5": "#1e2129"
+      },
+      "band": {
+        "light": {
+          "--header-bg": "#14545a", "--header-text": "#ffffff", "--header-meta": "#d4f0f3",
+          "--header-tab": "#ffffff", "--header-rule": "#14545a", "--header-alert": "#ffc7c7",
+          "--header-live": "#7ee2a8", "--header-mark-fill": "#d4f0f3", "--header-mark-ink": "#14545a",
+          "--header-control-border": "rgba(255, 255, 255, 0.35)"
+        },
+        "dark": {
+          "--header-bg": "#14545a", "--header-text": "#ffffff", "--header-meta": "#d4f0f3",
+          "--header-tab": "#ffffff", "--header-rule": "#14545a", "--header-alert": "#ffc7c7",
+          "--header-live": "#7ee2a8", "--header-mark-fill": "#d4f0f3", "--header-mark-ink": "#14545a",
+          "--header-control-border": "rgba(255, 255, 255, 0.35)"
+        }
+      }
+    },
+    "light": {
+      "label": "Light",
+      "base": "kobo",
+      "light": {"--page": "#f1f8fe"},
+      "dark": {},
+      "band": {
+        "light": {
+          "--header-bg": "#e8f4ff", "--header-text": "#002a55", "--header-meta": "#064380",
+          "--header-tab": "#00599d", "--header-rule": "#94cfff", "--header-alert": "#b8322f",
+          "--header-live": "#008300", "--header-mark-fill": "#00599d", "--header-mark-ink": "#ffffff",
+          "--header-control-border": "rgba(0, 42, 85, 0.25)"
+        },
+        "dark": {
+          "--header-bg": "#1e2129", "--header-text": "#f3f4f6", "--header-meta": "#d3d6df",
+          "--header-tab": "#64c0ff", "--header-rule": "#94cfff", "--header-alert": "#ffc7c7",
+          "--header-live": "#7ee2a8", "--header-mark-fill": "#64c0ff", "--header-mark-ink": "#1e2129"
+        }
+      }
+    }
+  }
+}

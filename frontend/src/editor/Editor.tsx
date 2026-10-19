@@ -1,10 +1,11 @@
 // The owner's layout editor: the dashboard as viewers see it, from an unsaved draft,
 // with widgets to select, drag, add and remove, pages (tabs) and filters. The draft is
 // previewed on the server as it changes; Save stores it as one revision.
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Filters } from "../components/Filters";
 import { TooltipProvider } from "../components/Tooltip";
 import type { FilterValues, Widget as Payload } from "../types";
+import { houseAttrs, useDark, useHouseVars } from "../house";
 import { Widget } from "../widgets/Widget";
 import { EditorError, load, preview, save, setDraft, type Loaded, type Preview } from "./api";
 import { Inspector } from "./Inspector";
@@ -17,17 +18,6 @@ import {
 type History = { past: Spec[]; now: Spec; future: Spec[] };
 type Notice = { kind: "ok" | "error"; text: string; problems?: string[]; conflict?: boolean };
 const ACCESS = { public: "Public", password: "Password", offline: "Offline" } as Record<string, string>;
-
-function useDark(preset: string | undefined) {
-  const [os, setOs] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
-  useEffect(() => {
-    const m = matchMedia("(prefers-color-scheme: dark)");
-    const on = (e: MediaQueryListEvent) => setOs(e.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return preset === "dark" || ((preset ?? "kobo") === "kobo" && os);
-}
 
 /** A short, stable key for a widget's settings, so a changed widget remounts. */
 function hash(text: string) {
@@ -66,7 +56,9 @@ export function Editor() {
   const rows = spec.pages[pi].rows;
   const ids = widgets(spec).map((w) => w.id);
   const dirty = useMemo(() => JSON.stringify(spec) !== JSON.stringify(saved.spec), [spec, saved.spec]);
-  const dark = useDark(spec.theme?.preset);
+  const dark = useDark(meta?.theme);
+  const previewRef = useRef<HTMLDivElement>(null);
+  useHouseVars(previewRef, meta?.theme, dark);
   const fields = useMemo(() => [...(meta?.fields ?? []).filter((f) => !f.calculated), ...calcFields(spec)], [meta, spec]);
   const layers = meta?.boundaries ?? [];
   const problems = view?.problems ?? [];
@@ -271,8 +263,8 @@ export function Editor() {
       )}
 
       <div className="ed-body">
-        <div className={`viz-root ed-preview${dark ? " viz-dark" : ""}`}
-          style={spec.theme?.accent ? ({ "--accent": spec.theme.accent } as CSSProperties) : undefined} onClick={(e) => e.target === e.currentTarget && select(null)}>
+        <div ref={previewRef} className={`viz-root ed-preview${dark ? " viz-dark" : ""}`} {...houseAttrs(meta.theme)}
+          onClick={(e) => e.target === e.currentTarget && select(null)}>
           <TooltipProvider>
             <header className="dash-header">
               <div className="brand">

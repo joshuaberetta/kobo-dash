@@ -4,6 +4,7 @@ import { Filters } from "./components/Filters";
 import { CrossContext, type Pick } from "./cross";
 import { TooltipProvider } from "./components/Tooltip";
 import { ago } from "./format";
+import { houseAttrs, useDark, useHouseVars } from "./house";
 import { useLive } from "./live";
 import type { FilterValues, PagePayload } from "./types";
 import { Widget } from "./widgets/Widget";
@@ -14,18 +15,6 @@ const STATUS: Record<string, string> = {
   failing: "KoboToolbox isn't answering; the figures are from the last update.",
   too_large: "The project has grown too large to update; the figures are from the last update.",
 };
-
-function useTheme(p: PagePayload | null) {
-  const preset = p?.theme?.preset ?? "kobo";
-  const [osDark, setOsDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
-  useEffect(() => {
-    const m = matchMedia("(prefers-color-scheme: dark)");
-    const on = (e: MediaQueryListEvent) => setOsDark(e.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return preset === "dark" || (preset === "kobo" && osDark);
-}
 
 export function App() {
   const [page, setPage] = useState<PagePayload | null>(null);
@@ -38,7 +27,8 @@ export function App() {
   const [status, setStatus] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const rootRef = useRef<HTMLDivElement>(null);
-  const dark = useTheme(page);
+  const dark = useDark(page?.theme);
+  useHouseVars(rootRef, page?.theme, dark);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -69,10 +59,6 @@ export function App() {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
-  useEffect(() => {
-    const accent = page?.theme?.accent;
-    if (accent && rootRef.current) rootRef.current.style.setProperty("--accent", accent);
-  }, [page?.theme?.accent]);
 
   const known = page ? { data_version: page.data_version, spec_revision: page.spec_revision, status } : null;
   const live = useLive(known, () => void load(), setStatus);
@@ -92,7 +78,7 @@ export function App() {
   return (
     <CrossContext.Provider value={cross}>
     <TooltipProvider>
-      <div ref={rootRef} className={`viz-root${dark ? " viz-dark" : ""}`}>
+      <div ref={rootRef} className={`viz-root${dark ? " viz-dark" : ""}`} {...houseAttrs(page.theme)}>
         <header className="dash-header">
           <div className="brand">
             {page.logo && <img src={page.logo} alt="" height={36} />}

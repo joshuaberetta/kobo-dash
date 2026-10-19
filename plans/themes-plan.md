@@ -1,6 +1,6 @@
 # House styles for dashboards — Plan
 
-Status: **planned** (2026-10-19), not built. The owner picks a prebuilt style for a dashboard in the admin page, as posts, reports and decks pick a house style in `../hum-comms` (`src/core/house.ts`, PLAN.md §9 "Decided 9 Oct: house styles"). This plan takes that model and its palettes as the guide for the first styles. When it's built, `dashboards-plan.md` gets an entry under "Built after the steps" that points here.
+Status: **built** (2026-10-19), on branch `house-styles` here and `dash-house-styles` in kobo-mcp. The owner picks a prebuilt style for a dashboard in the admin page, as posts, reports and decks pick a house style in `../hum-comms` (`src/core/house.ts`, PLAN.md §9 "Decided 9 Oct: house styles"). This plan takes that model and its palettes as the guide for the first styles. `dashboards-plan.md` points here from "Built after the steps". What changed from the first draft of this plan is under "Changed while building".
 
 ## What hum-comms did, and what carries over
 
@@ -15,116 +15,144 @@ Status: **planned** (2026-10-19), not built. The owner picks a prebuilt style fo
 
 ## Decisions
 
-1. **Style and mode become two settings.** Today `theme.preset` (`kobo` / `plain` / `dark`) is really a light/dark mode, and "kobo" just means "follow the device". The new spec is `theme: {style, mode, accent, …axes}`:
+1. **Style and mode are two settings.** `theme.preset` (`kobo` / `plain` / `dark`) was really a light/dark mode, and "kobo" just meant "follow the device". The spec is now `theme: {style, mode, accent, …axes}`:
    - `style` is `standard | classic | daylight | ocean | lagoon`, and the default is `standard`.
    - `mode` is `auto | light | dark`.
-   - A pydantic before-validator reads the old `preset` as `mode` (`kobo`→`auto`, `plain`→`light`, `dark`→`dark`). Stored revisions and kobo-mcp's current `set theme` keep working, no data migration is needed, and the spec stays at `"schema": 1`. New writes store `mode`.
-2. **`standard` is today's look, unchanged:** the dataviz skill's neutral warm greys, system fonts and the validated palette. Existing dashboards are pixel-for-pixel as before ("no look, no change"), and the existing browser screenshots stay the baseline.
+   - A pydantic before-validator reads the old `preset` as `mode` (`kobo`→`auto`, `plain`→`light`, `dark`→`dark`). Stored revisions and older `set theme` calls keep working, no data migration is needed, and the spec stays at `"schema": 1`. New writes store `mode`.
+2. **`standard` is the old look, unchanged:** the dataviz skill's neutral warm greys, system fonts and the validated palette. A dashboard that doesn't pick a style gets no variables in its payload, so only `theme.css` applies and the page renders exactly as before.
 3. **The four Kobo styles change the page and the chart surroundings, not what the data means.** Colour slots still follow the answer's place in the form, there are still at most 8 series, status colours stay reserved, and diverging scales stay blue and red around a neutral grey.
-4. **The owner's accent still wins over the style's accent**, for page elements only, as today.
-5. **One source of truth for the tokens:** `src/kobo_dash/house.json` holds the styles, the axes and each style's resolved CSS variables for light and dark. The viewer imports it at build time; the server reads it for the admin swatches and the tests.
-   - With `style-src 'self'`, the admin page can't use inline style attributes. The server therefore serves `/static/house.css`, generated from the JSON once at startup and fingerprinted by a hash of its contents, with one class per style for the swatches.
-   - The viewer sets the variables through the CSSOM on `.viz-root`, as it already does for `--accent`. The CSP allows CSSOM changes.
+4. **The owner's accent still wins over the style's accent**, for page elements only.
+5. **One source of truth, resolved on the server.** `src/kobo_dash/house.json` holds the axes, the styles, and the CSS variables for each palette, series and type, in light and dark. `house.py` resolves a theme, and the page payload's `theme` carries the variables for both modes, so the viewer has no style logic of its own.
+   - Its `defaults` mirror `theme.css`'s `.viz-root` and `.viz-dark`, and a test keeps them in step.
+   - The viewer sets the variables through the CSSOM on `.viz-root` (`frontend/src/house.ts`); the CSP allows that. The axes that change shape rather than colour (`header`, `type`, `pills`) go on as `data-` attributes, which `theme.css` styles.
+   - With `style-src 'self'`, the admin page can't use inline style attributes. `/house.css?v=<digest>` serves one class per style for the swatches. It is generated from the JSON on import and cached as immutable.
 
 ## The styles
 
-Token names are hum-comms' (`kobo[8]` is `#00599d`). Ratios are WCAG; they are confirmed or corrected by the build's contrast test, not taken on trust.
+Token names are hum-comms' (`kobo[8]` is `#00599d`). Ratios are WCAG, as measured by `tests/test_house.py`.
 
-| Style | From hum-comms | Header | Page and cards (light) | Accent (links, focus, active tab) | Type | Pills (filter chips, page tabs) |
+| Style | From hum-comms | Header | Page / cards (light) | Accent | Type | Pills (filter chips, page tabs) |
 | --- | --- | --- | --- | --- | --- | --- |
-| `standard` | none (today's look) | card surface, 3 px accent rule | `#f9f9f7` / `#fcfcfb` | `#2a78d6` | system | outline |
-| `classic` | navy | a `navy[9]` band: white title (17.5), `kobo[2]` meta (10.7) | `gray[0]` / white | `kobo[8]` (7.2 on white) | Inter, sentence case | tint |
-| `daylight` | light, solid pills | alice blue: `navy[9]` title (13.4), `navy[7]` meta | alice blue / white | `kobo[8]` (6.7 on alice blue) | Inter | solid: `kobo[8]` on `kobo[1]` (5.8) |
-| `ocean` | blue, band | a `kobo[8]` band: white title (7.2), `kobo[1]` meta (5.8), a `kobo[6]` rule | `gray[0]` / white | `kobo[7]` | Inter | solid in the header: `kobo[8]` on white |
-| `lagoon` | teal, light type, outline | a `teal[9]` band: white title (8.6) at a lighter weight, `teal[1]` meta (7.2) | `teal[0]` / white | `teal[8]` (6.0 on white) | Inter, light headings | outline |
+| `standard` | none (the old look) | card surface, 3 px accent rule | `#f9f9f7` / `#fcfcfb` | `#2a78d6` | system | outline |
+| `classic` | navy | a `navy[9]` band: white title (17.5), `kobo[2]` meta (10.7) | `gray[0]` / white | `kobo[8]` (7.2 on white) | Inter | tint |
+| `daylight` | light, solid pills | a `kobo[0]` band with a `kobo[3]` rule: `navy[9]` title, `navy[7]` meta (8.9) | alice blue / white | `kobo[8]` (6.7 on alice blue) | Inter | solid: `kobo[8]` on `kobo[1]` (5.8); a solid `kobo[8]` tab |
+| `ocean` | blue, band | a `kobo[8]` band: white title (7.2), `kobo[1]` meta (5.8), a `kobo[6]` rule | `gray[0]` / white | `kobo[8]` | Inter | solid; the tab is white with `kobo[8]` text |
+| `lagoon` | teal, light type, outline | a `teal[9]` band: white title (8.6) at a lighter weight, `teal[1]` meta (7.2) | `teal[0]` / white | `teal[8]` (6.0 on white) | Inter, lighter headings | outline |
 
 **Axes** (a spec can override one at a time, as in hum-comms):
-- `header`: `rule | band | tint`
-- `surface`: `neutral | cool | teal`
+- `palette`: `neutral | navy | blue | teal | light`. This sets the page, surfaces, text, accent, ordinal ramp and the header band's colours.
+- `header`: `rule | band`
 - `type`: `system | inter | light`
 - `pills`: `outline | tint | solid`
 - `series`: `default | kobo`
 
-Each style is a full set of axis values, as `HOUSE_STYLES` is. A spec stores `style` plus any axes that differ from it, through the same "compact" step as `compactLook()`.
+Each style is a full set of axis values, as `HOUSE_STYLES` is. A spec stores `style` plus any axes that differ from it (`house.compact()`, like `compactLook()`).
 
-**Dark mode** is a set of steps chosen for each style and validated against that style's dark surface, never an automatic flip of the light steps.
-- `standard` keeps today's dark.
-- The Kobo styles use cool dark surfaces, starting from `gray[9]` (`#1e2129`) for cards, with a darker page.
-- The header bands are already dark and stay as they are. Daylight's alice-blue header becomes the dark card surface with a `kobo[3]` rule.
+**Dark mode** is a set of steps for each palette, validated against that palette's dark surface, never an automatic flip of the light steps.
+- `standard` keeps its old dark.
+- The Kobo palettes use `gray[9]` (`#1e2129`) cards on a `#14161c` page, with `gray[1]`/`gray[3]`/`gray[4]` text.
+- The navy, blue and teal header bands stay as they are. Daylight's band becomes the dark card surface, keeping the `kobo[3]` rule.
 
-## Chart colours: what the validator said (run 2026-10-19)
+## Chart colours: what the validator said
 
-Checked with the dataviz skill's `validate_palette.js`:
+Checked with the dataviz skill's validator (vendored as `tests/validate_palette.py`). The test runs it on every mix of the colour axes in both modes, against that mix's own card surface.
 
 - **Categorical, `series: kobo`:** Kobo blue goes in slot 1, and slots 2–8 stay the validated palette.
-  - Light: `kobo[7]` `#1077c8`, `#eb6834`, `#1baf7a`, `#eda100`, `#e87ba4`, `#008300`, `#6250d6`, `#e34948`. **Passes** against `#fcfcfb`. The worst CVD pair has ΔE 9.1, and slots 3–5 are under 3:1, as today, so the direct labels and Table view stay required.
-  - Dark: `kobo[6]` `#2095f3` in slot 1, then today's dark slots 2–8. **Passes** against `#1a1a19`. (`kobo[5]` `#3fa9f7` fails the dark lightness band.)
-  - Both must be re-run against each style's own surfaces (white, alice blue, `gray[9]`). The test does that.
-- **Teal can't be a categorical slot.** `teal[6]` `#239aa4` fails the chroma floor (0.099 < 0.1; it reads as grey). So lagoon's identity comes from the page around the charts and its sequential ramp, not from slot 1. Lagoon uses `series: kobo`.
-- **Sequential (ordinal) ramps in the style's hue.** The skill's rule is one hue, light to dark.
-  - Kobo blue `#3fa9f7, #1077c8, #00599d, #003870` passes at 4 steps.
-  - Navy `#72a1d1, #2766a8, #064380, #002a55` passes at 4 steps.
-  - The 5-step ramps made straight from the tokens fail at the light end (`kobo[4]` 1.94:1, `teal[3]` 1.64:1, below the 2:1 floor), and adjacent `navy[8]`/`navy[9]` are too close.
-  - The build snaps each 5-step ramp to passing steps by mixing between tokens (hum-comms' `mix()`), and records the result in `house.json`.
-  - Teal needs its light end darker than `teal[4]`. `#52c5d0` is at 1.99:1, a hair under the floor.
-- **Diverging and status palettes are unchanged** in every style (decision 3). The blue arm may take Kobo blue steps if they pass, the same way as the ordinal ramp.
-- **Choropleth fills** use the ordinal ramp, so they take the style's hue. The basemap's dark-mode invert is unchanged.
+  - Light: `kobo[7]` `#1077c8`, `#eb6834`, `#1baf7a`, `#eda100`, `#e87ba4`, `#008300`, `#6250d6`, `#e34948`. **Passes.** The worst CVD pair has ΔE 9.1. Slots 3–5 are under 3:1 (and slot 2 too on alice blue), as before, so the direct labels and Table view stay required.
+  - Dark: `kobo[6]` `#2095f3` in slot 1, then the old dark slots 2–8. **Passes.** (`kobo[5]` `#3fa9f7` fails the dark lightness band.)
+- **Teal can't be a categorical slot.** `teal[6]` `#239aa4` fails the chroma floor (0.099 < 0.1; it reads as grey). So lagoon's identity comes from the page around the charts and its ordinal ramp, not from slot 1. Lagoon uses `series: kobo`.
+- **Ordinal ramps** are one hue, light to dark (dark to light in dark mode). Each step's ink is ≥ 4.5:1.
+  - **Kobo blue** (navy, blue and light palettes):
+    - light `#3fa9f7, #2890e0, #1077c8, #00599d, #003870` (step 2 is mixed halfway between `kobo[5]` and `kobo[7]`);
+    - dark `#00599d, #1077c8, #3fa9f7, #94cfff, #c0e3ff`.
+  - **Teal:**
+    - light `#3bb3bf, #239aa4, #1e7c85, #186067, #10454a`;
+    - dark `#1e7c85, #239aa4, #52c5d0, #a0e6ee, #effcfc`.
+    - The mixed steps fix two things: white on `teal[7]` `#1f838c` is 4.48:1, and the token steps near the ends are too close in lightness.
+  - Ramps straight from the tokens failed: `kobo[4]` and `teal[3]` at the light end are under 2:1, and `navy[8]`/`navy[9]` are too close. A navy ramp also has no ink that reaches 4.5:1 on its second step. So the navy palette uses the Kobo blue ramp.
+- **Diverging and status palettes are unchanged** in every style (decision 3).
+- **Choropleth fills** use the ordinal ramp, so they take the palette's hue.
 
 ## Admin
 
-- In the Presentation card, **"Theme" becomes "Style" and "Mode"**:
-  - **Style** is a row of radio cards, each with a small swatch: a header strip, a card and three series dots, drawn with `house.css` classes. The admin page stays script-free.
-  - **Mode** keeps today's three choices: "Light, dark when the viewer's device is" / "Always light" / "Always dark".
-- **Accent colour** stays. Its hint changes to "Overrides the style's accent on the header and links; charts keep their palette."
-- **"Adjust the style"** is a closed `<details>` element with one select per axis, each defaulting to "From the style". Saving stores only the axes that differ from the style (the compact step).
+- In the Presentation card, **"Theme" became "Style" and "Light or dark"**:
+  - **Style** is a grid of radio cards, each with a swatch: a header strip, a card and three series bars, drawn with `/house.css` classes. The admin page stays script-free.
+  - **Light or dark** keeps the three old choices: "Light, dark when the viewer's device is" / "Always light" / "Always dark".
+- **Accent colour** stays: "Overrides the style's accent on the header and links; charts keep their palette."
+- **"Adjust the style"** is a `<details>` element, open when the theme overrides an axis, with one select per axis, each defaulting to "From the style". Saving stores only the axes that differ from the style.
 - `settings.presentation()` takes `style`, `mode` and the axes, and validates them against `house.json`. It still saves a spec revision by "admin", so History can undo it.
-- **Live update:** saving changes the spec, so `dash_layout` already makes open viewers refetch. The new look shows without a reload.
+- **Live update:** saving changes the spec, so `dash_layout` makes open viewers refetch. The new look shows without a reload (browser-tested).
 
 ## Viewer, editor and custom HTML
 
-- `App.tsx`'s `useTheme` reads `mode`, and also `preset` while old payloads are still around. The app sets `data-style` and the resolved variables on `.viz-root`.
-- In `theme.css`, the hard-coded header, tab and chip rules move onto variables (`--header-bg`, `--header-text`, `--header-meta`, `--header-rule`, `--chip-bg`, `--chip-ink`, `--chip-border`, `--heading-weight`). `standard`'s values for these are today's, so it doesn't change.
-- **Inter** is self-hosted as a latin woff2, under OFL like hum-comms' copy (license file included), and served from `/static`. The viewer's CSP already allows `font-src 'self'`. `system-ui` is the fallback for scripts Inter's latin subset doesn't cover, such as Arabic labels from a form.
-- **The editor** (`Editor.tsx` `useDark`, the canvas root) applies the same style, so the preview matches the published page. The editor's own panels keep the admin look.
-- **The custom HTML frame:** the bridge message gains `style` and a handful of variables (`accent`, `series-1…8`, `text-*`, `surface-1`). `FRAME_BRIDGE` sets them on `:root` and `data-style` on `<html>`, so an owner's HTML can match the page. The frame's CSP is unchanged: no font loads, so it stays on system fonts.
+- `frontend/src/house.ts`:
+  - `useDark` reads `mode`, and `preset` from older payloads.
+  - `houseAttrs` gives `.viz-root` its `data-style`, `data-header`, `data-type` and `data-pills`.
+  - `useHouseVars` sets the mode's variables and then the owner's accent, removing whatever the last style set.
+- **`theme.css`:**
+  - The header, tabs, language select, live dot and status note now use variables (`--header-bg`, `--header-text`, `--header-meta`, `--header-tab`, `--header-rule`, `--header-alert`, `--header-live`, `--header-mark-fill`/`-ink`, `--header-control-border`), plus `--mark-fill`/`--mark-ink` for solid pills on the surface and `--font`. Standard's values for these are the old ones.
+  - Tinted and solid pills, and the lighter headings, are rules on the `data-` attributes.
+- **Inter** is the variable latin subset from hum-comms (`fonts/Inter-latin.ttf`, weights 100–900), converted to a 48 KB woff2, with its OFL license, in `frontend/src/fonts/`. Vite bundles it. The viewer's CSP already allows `font-src 'self'`. `system-ui` is the fallback for scripts the latin subset doesn't cover, such as Arabic labels from a form.
+- **The editor** previews in the saved style: the load response carries `theme`, as the viewer gets it. The editor doesn't change the style; the admin page does. Its own panels keep the admin look.
+- **The custom HTML frame:**
+  - The bridge message gains `style` and the page's computed variables (`--page`, `--surface-1`, `--text-*`, `--grid`, `--border`, `--accent`, `--series-1…8`, `--font`).
+  - `FRAME_BRIDGE` sets them on `:root` (names checked against `^--[a-z0-9-]+$`) and `data-style` on `<html>`, so an owner's HTML can match the page.
+  - The frame's CSP is unchanged: it loads no fonts, so it stays on system fonts.
 
 ## MCP (kobo-mcp)
 
-- `set theme` takes `{style, mode, accent, …axes}`. `SPEC_HELP` lists the styles in one line each, as the table above does, and says that a style sets the colours for the page and the charts around the data, never the data's colours.
-- `dashlayout.py`'s validation accepts the legacy `preset` because the spec does.
-- **kobo-mcp's own preview** (`preview/preview.css`) is left for later; it previews layout, not look.
+- `set theme` passes `{style, mode, accent, …axes}` through; kobo-dash validates it. `SPEC_HELP` lists the styles, the modes and the axes, and says that a style colours the page around the data and the first chart colour, and never changes which colour means which answer.
+- **kobo-mcp's own preview** (`preview/preview.css`) is left as it is; it previews layout, not look.
 
 ## Tests
 
-- **`tests/test_house.py`, like `evals/house.test.ts`.** For every style × mode:
-  - WCAG ratios for each text/fill pair the page uses: title, meta, links, active tab, chip ink on chip fill, and muted text on the surfaces. AA is 4.5 for text and 3 for borders and focus.
-  - `validate_palette.js` run through `node` on the categorical palette against that style's chart surface. It must pass (a CVD floor band is allowed with the direct labels, which exist). The ordinal ramp runs with `--ordinal`. The validator is vendored into `scripts/` with a note of where it came from, so the test doesn't depend on a skill path. If `node` is missing, the test is skipped with a message, as the browser tests are.
-- **Spec:**
-  - legacy `preset` → `mode`, and an old spec's round trip;
-  - the compact step stores only overrides;
-  - unknown styles and axes are refused with a clear message;
-  - `presentation()` saves a revision.
-- **Admin:** the form renders the style cards with the current one checked, saving changes the spec, and `house.css` is served and fingerprinted.
-- **Browser** (`-m browser`):
-  - `standard` matches today's look (the existing tests are unchanged);
-  - each Kobo style renders in light and dark, with the header colour read from the computed style;
-  - switching style in admin repaints an open viewer without a reload;
-  - the editor preview takes the style.
-  - Screenshots of every style × mode are checked by eye.
+- **`tests/test_house.py`, like `evals/house.test.ts`.** It covers every mix of `palette × header × series × pills`, in light and dark (240 cases):
+  - **WCAG ratios.** AA is 4.5 for text and 3 for the tab indicator and live dot. The pairs checked:
+    - the header's title, meta, status note, tab indicator and live dot on its background;
+    - the solid pill's ink on its fill, in the filter row and in the header;
+    - text on the tinted chip;
+    - primary, secondary and muted text and the accent, on both the page and the cards;
+    - each ordinal step's ink on that step.
+    - The standard palette's own variables are the old ones, kept as they were (muted text at 3.4–3.5:1 and the accent at 4.2–4.3:1 are under 4.5). On standard, only the new header band and the solid pills are checked.
+  - **The palette validator.** The 8 categorical colours and the 5-step ordinal ramp, against that mix's card surface.
+- **Also covered:**
+  - `house.json`'s `defaults` match `theme.css`;
+  - every style names a value on every axis;
+  - standard sends no variables, while a style sends them plus the owner's accent;
+  - an axis overrides its style;
+  - legacy `preset` → `mode`;
+  - unknown styles, axes and modes are refused;
+  - the compact step;
+  - swatches for every style.
+- **Settings and admin** (`tests/test_settings.py`):
+  - a style plus an override saves only the override;
+  - the page payload carries the variables;
+  - the refusals;
+  - the style cards, with the current one checked and "Adjust" open;
+  - `/house.css` is served as immutable at its digest.
+- **Elsewhere:** the editor's load carries the saved style (`tests/test_editor.py`), and the frame bridge sets the style and variables (`tests/test_frames.py`).
+- **Browser** (`tests/browser/test_house_browser.py`, `-m browser`):
+  - each of the five styles in light and dark, with the header colour read from the computed style and a screenshot each (`house-<style>-<mode>.png`, checked by eye);
+  - Inter loaded from our origin;
+  - an open viewer repainting from classic to ocean with a tint override, and back to standard with no inline variables left, all without a reload;
+  - the admin's style cards (`house-admin.png`);
+  - the editor previewing lagoon (`house-editor.png`).
+  - The existing viewer, editor and cross-filter browser tests pass unchanged.
+- kobo-mcp: `test_set_theme_takes_a_house_style`.
 
-## Build order (one session; branch `house-styles`)
+## Changed while building
 
-1. **Tokens and checks.** Write `house.json`: the hum-comms tokens, the five styles, the axes, and light and dark variables. Vendor the validator. Write `test_house.py`, and snap the 5-step ramps until the test passes. *Done when* every style × mode passes contrast and the validator.
-2. **Spec and settings.** `Theme` gets `style`, `mode` and the axes, plus the legacy `preset` validator and the compact step. Update `settings.presentation()` and its tests.
-3. **Viewer and editor.** Move `theme.css` onto variables, apply the resolved style through the CSSOM, add the Inter woff2, and send the style to the frame bridge. *Done when* the browser tests pass and `standard` looks as it does today.
-4. **Admin.** Add the Style cards with swatches (`/static/house.css`), the Mode select and "Adjust the style".
-5. **kobo-mcp.** Update `set theme`, SPEC_HELP and a test.
-6. **Plan.** Add the "Built after the steps" entry in `dashboards-plan.md`, and fix the spec example's `theme` line to read `{"style": "classic", "mode": "auto", "accent": null}`.
+- **The server resolves styles, not the viewer.** The first draft had the viewer import `house.json` at build time. Sending the variables in the payload keeps the resolver in one place (Python), and the editor and the custom frame get it for free.
+- **A `palette` axis instead of `surface`, and no `tint` header.** Without a colour axis, classic and ocean (both `header: band`) couldn't differ. Daylight's light header is `palette: light` with `header: band`, so `header` needs only `rule | band`.
+- **Ocean's accent is `kobo[8]`, not `kobo[7]`.** `kobo[7]` is 4.44:1 on the `gray[0]` page.
+- **Daylight's header is `kobo[0]` on an alice-blue page**, so the band still shows against the page.
+- **Navy uses the Kobo blue ramp** (see "Chart colours"), and the teal ramps are mixed steps, not tokens.
+- **The status note on the Kobo palettes** is `#b8322f` in light and `#ffa3a3` in dark. The old `--critical` is under 4.5:1 on the cool surfaces.
+- **The validator is the skill's Python version, vendored into `tests/`** (exempt from ruff, unchanged), so the test needs no `node`.
+- **The swatch CSS is a route (`/house.css`), not a file in `/static`.** It's linked from the Presentation card itself, so the shared page head (`pages.py`) is unchanged.
+- **`--on-series-1` isn't checked.** Nothing in the viewer draws text on the first series colour.
 
-*Done when* an owner can pick each of the five styles and each mode in admin, an open viewer repaints in it, the editor previews it, an agent can set it through MCP, and every style passes contrast and the palette validator in both modes.
+## Left out
 
-## Open questions
-
-1. **Do Jess's or the brand team's sign-offs on the hum-comms styles cover dashboards,** or do the dashboard versions need their own look-over? Suggestion: screenshots of the five styles go to whoever signed off the house styles before merging.
-2. **Should a dashboard's logo get the light/dark treatment** the wordmark gets in hum-comms (white on dark bands)? An uploaded PNG can't be recoloured. Suggestion: on a dark band, the logo sits on a small white rounded plate, and the owner can turn that off.
-3. **Should more styles be added later,** for example per-partner palettes? The JSON takes them without code changes, but each needs the validator run. For now that stays a developer step, not an owner upload.
+- The logo's treatment on dark bands, and a sign-off on the dashboard versions of the styles: the user decided these don't matter here (2026-10-19).
+- More styles (e.g. per-partner palettes): `house.json` takes them without code changes, and `test_house.py` checks each one. For now that stays a developer step, not an owner upload.

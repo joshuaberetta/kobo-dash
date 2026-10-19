@@ -144,6 +144,27 @@ label.option input { margin-top: 0.25rem; }
 label.option b { display: block; font-size: 0.9rem; }
 label.option small { color: var(--muted); font-size: 0.8rem; }
 
+/* -- the style picker: house.css (house.py) colours each swatch ------------------ */
+fieldset.styles { border: 0; padding: 0; margin: 0.9rem 0 0; min-width: 0; }
+fieldset.styles legend { font-weight: 600; font-size: 0.85rem; padding: 0; margin-bottom: 0.3rem; }
+.style-options { grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); }
+label.style-option { flex-direction: column; gap: 0.5rem; }
+label.style-option input { position: absolute; opacity: 0; pointer-events: none; }
+label.style-option { position: relative; }
+label.style-option:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.swatch { display: grid; grid-template-rows: 22px 1fr; width: 100%; height: 64px; border-radius: 6px;
+  overflow: hidden; border: 1px solid var(--line); padding: 0 0 6px; gap: 6px; }
+.swatch .sw-head { display: flex; align-items: center; padding: 0 8px; box-sizing: border-box; }
+.swatch .sw-title { width: 42%; height: 5px; border-radius: 3px; }
+.swatch .sw-card { margin: 0 8px; border-radius: 4px; display: flex; align-items: flex-end; gap: 4px;
+  padding: 6px 8px; box-shadow: 0 0 0 1px rgba(24, 32, 46, 0.06); }
+.swatch .sw-card span { width: 14px; border-radius: 2px 2px 0 0; }
+.swatch .sw-1 { height: 18px; } .swatch .sw-2 { height: 12px; } .swatch .sw-3 { height: 8px; }
+details.adjust { margin-top: 0.6rem; }
+details.adjust summary { cursor: pointer; color: var(--primary); font-size: 0.875rem; }
+details.adjust .hint { margin: 0.4rem 0 0; }
+.grid3.axes { grid-template-columns: repeat(3, 1fr); }
+
 /* -- lists ------------------------------------------------------------------ */
 ul.rows { list-style: none; margin: 0; padding: 0; }
 ul.rows li { display: flex; align-items: center; justify-content: space-between; gap: 1rem;

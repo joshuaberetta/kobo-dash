@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kobo_dash import boundaries, calc, engine, geo
+from kobo_dash import boundaries, calc, engine, geo, house
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
 from kobo_dash.models import (
@@ -252,7 +252,7 @@ async def page(
         "page": chosen.id,
         "filters": [_filter(fd, f, data, language) for fd in spec.filters],
         "rows": widgets,
-        "theme": spec.theme.model_dump(exclude_none=True),
+        "theme": house.payload(spec.theme),
         "cross_filter": spec.cross_filter,
         "owner": owner_name,
         "data_version": project.data_version,
