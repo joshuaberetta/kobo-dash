@@ -27,6 +27,12 @@ Built so far:
   OpenStreetMap basemaps under maps; a restyled admin; and the
   owner's layout editor at `/admin/d/{slug}/layout` (`editor.py`, `frontend/src/editor/`),
   a second Vite entry that previews an unsaved draft with the viewer's own widgets.
+  Then calculated fields (`calc.py`), tiles and KPI targets; offline geocoding to areas
+  (`geo.py`) and cross-filtering; house styles (`house.json`, `house.py`,
+  [`plans/themes-plan.md`](plans/themes-plan.md)); and custom tooltips. A chart's
+  `tooltip` picks its rows and adds values worked out per mark, such as the average age
+  of those who chose an answer (`engine.tips`, `frontend/src/tips.ts`,
+  [`plans/tooltips-plan.md`](plans/tooltips-plan.md)).
 
 ## Develop
 
