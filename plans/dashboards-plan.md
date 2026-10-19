@@ -517,10 +517,12 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
 
 ## Later
 
+- **Custom tooltips** (planned 2026-10-19): rows, extra per-mark values and a caption per chart, editable in the editor and through `update_dashboard`. **See `plans/tooltips-plan.md`.**
 - `preview_dashboard` as an MCP App.
 - A webhook accelerator for near-instant updates.
 - PDF and PNG export (ven-eq-rna's Typst report and server-side SVG charts).
 - LLM figure captions grounded on the payload numbers, shown only after the owner reviews them (ven-eq-rna `FigureCaption`).
+- Desk research, triangulation and cited narrative written by the owner's own agent: planned in `plans/secondary-evidence-plan.md`.
 - Scheduled email digests through the relay.
 - Private Kobo instances (out of scope for now, per the decision table).
 - Weights. (Calculated fields: done, see "Built after the steps"; more kinds as needed.)
