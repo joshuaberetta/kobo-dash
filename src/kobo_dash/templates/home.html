@@ -60,6 +60,7 @@
     <li><a href="#areas">Areas from locations</a></li>
     <li><a href="#filtering">Filters and cross-filtering</a></li>
     <li><a href="#editor">Layout editor</a></li>
+    <li><a href="#styles">Styles</a></li>
     <li><a href="#sharing">Sharing</a></li>
     <li><a href="#live">Live updates</a></li>
     <li><a href="#exposure">What viewers see</a></li>
@@ -113,6 +114,7 @@
   <li><q>Which county is each submission's location in? Chart them, and shade a map of Kenya's counties.</q><small><code>fetch_dashboard_boundaries</code>, <code>update_dashboard</code></small></li>
   <li><q>Add a number for interviews done, with a target of 500, and the average interview length in minutes.</q><small><code>update_dashboard</code></small></li>
   <li><q>Only count approved submissions, and hide groups smaller than 5.</q><small><code>update_dashboard</code></small></li>
+  <li><q>Give the dashboard the ocean style, always in dark mode.</q><small><code>update_dashboard</code></small></li>
   <li><q>Make it public, but first tell me what it shows as written.</q><small><code>get_dashboard</code>, <code>set_dashboard_settings</code></small></li>
   <li><q>What does the dashboard show right now? Summarise it for my report.</q><small><code>get_dashboard_data</code></small></li>
   <li><q>Undo the last change to the layout.</q><small><code>list_dashboard_revisions</code>, <code>revert_dashboard</code></small></li>
@@ -137,10 +139,10 @@
     <tr><td>Point map</td><td>Where submissions came from, grouped to about 1 km by default, on an OpenStreetMap street map.</td></tr>
     <tr><td>Area map</td><td>Areas shaded by how many answers name them, from a map layer of your areas.</td></tr>
     <tr><td>Text</td><td>Headings and notes, in Markdown.</td></tr>
-    <tr><td>Custom HTML</td><td>Your own design, in a sandbox, fed with the numbers of the widgets it names.</td></tr>
+    <tr><td>Custom HTML</td><td>Your own design, in a sandbox, fed with the numbers of the widgets it names and the page's colours, so it can match the style.</td></tr>
   </tbody>
 </table></div>
-<p>Any widget can have its own conditions (only adults, only the north) and a minimum group size. A dashboard can have several pages, shown as tabs, and its own title, logo, accent colour, light or dark theme and default language. Viewers can switch between the form's languages.</p>
+<p>Any widget can have its own conditions (only adults, only the north) and a minimum group size. A dashboard can have several pages, shown as tabs, and its own title, logo, <a href="#styles">style</a>, light or dark mode, accent colour and default language. Viewers can switch between the form's languages.</p>
 </section>
 
 <section id="calculated">
@@ -193,6 +195,29 @@
 </ul>
 </section>
 
+<section id="styles">
+<h2>Styles</h2>
+<p>Pick a style in a dashboard's settings, under <strong>Presentation and data</strong>. Every style except Standard uses KoboToolbox's brand colours and the Inter typeface:</p>
+<figure><img src="/static/home/styles.jpg" width="850" height="386" alt="The style picker: five cards, each with a small preview of the header, a card and the first chart colours, for Standard, Classic, Daylight, Ocean and Lagoon."><figcaption>The style picker in a dashboard's settings.</figcaption></figure>
+<div class="table-scroll"><table>
+  <thead><tr><th>Style</th><th>Looks like</th></tr></thead>
+  <tbody>
+    <tr><td>Standard</td><td>Neutral greys and your device's font, with a coloured rule under the header. Dashboards made before styles came in keep this look.</td></tr>
+    <tr><td>Classic</td><td>A navy header band, with Kobo blue charts.</td></tr>
+    <tr><td>Daylight</td><td>A pale blue header with navy text, and solid filter chips and page tabs.</td></tr>
+    <tr><td>Ocean</td><td>A Kobo blue header band with a brighter rule under it, and solid chips and tabs.</td></tr>
+    <tr><td>Lagoon</td><td>A dark teal header, lighter headings, outlined chips and teal shading for ordered scales and area maps.</td></tr>
+  </tbody>
+</table></div>
+<ul>
+  <li><strong>Light or dark:</strong> every style has both. Choose light with dark when the viewer's device is set to dark, always light, or always dark.</li>
+  <li><strong>Adjust the style</strong> changes one part and keeps the rest: the colours, the header (a rule or a coloured band), the type, the chips and tabs, or the first chart colour.</li>
+  <li><strong>Accent colour</strong> sets your own colour for the header and links, over the style's.</li>
+  <li><strong>The data's colours don't change meaning.</strong> A style colours the page around the charts and the first chart colour. Each answer keeps its colour from its place in the form. Every style is checked for readable text and for chart colours that people with colour blindness can tell apart, in light and in dark.</li>
+  <li>A new style reaches open dashboards straight away, and History can undo it like a layout change. Your assistant can set it too.</li>
+</ul>
+</section>
+
 <section id="sharing">
 <h2>Sharing</h2>
 <ul>
@@ -230,7 +255,7 @@
     <tr><td><code>generate_dashboard_layout</code> <span class="tag tag--write">Changes</span></td><td>Replace a layout with one made from the form, for all questions or some.</td></tr>
     <tr><td><code>get_dashboard</code></td><td>A dashboard's settings, data status, layout, problems against the form and what it shows as written.</td></tr>
     <tr><td><code>list_dashboards</code></td><td>Your dashboards, with their links and access.</td></tr>
-    <tr><td><code>update_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Add, change, move or remove widgets, pages, filters and calculated fields.</td></tr>
+    <tr><td><code>update_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Add, change, move or remove widgets, pages, filters and calculated fields; set the style.</td></tr>
     <tr><td><code>set_dashboard_settings</code> <span class="tag tag--write">Changes</span></td><td>Make it public, password-protected or offline; how often it checks for new data.</td></tr>
     <tr><td><code>fetch_dashboard_boundaries</code> <span class="tag tag--write">Changes</span></td><td>Get a country's regions or districts as a map layer.</td></tr>
     <tr><td><code>refresh_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Check KoboToolbox for new data now.</td></tr>

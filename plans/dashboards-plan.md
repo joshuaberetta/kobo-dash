@@ -506,13 +506,14 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
   - `/` serves `templates/home.html`: user docs for owners (getting started with the connector and a dashboard account, making a dashboard, prompts with their tools, widgets, calculated fields, areas from locations, filters and cross-filtering, the editor, sharing, live updates, what viewers see, the MCP tools, limits, security, help). It replaces the one-card landing page.
   - **Same look as kobo-mcp's homepage:** its fonts (Inter, Lora; OFL), logos, icon and homepage CSS are copied into `static/` (`home.css`, without the sign-in page styles; our additions at the end). Changes to either site's homepage style should be copied across. The admin keeps `site.css`.
   - `$url` and `$mcp_url` are filled in from settings. Its CSP adds `font-src 'self'`; nothing loads from elsewhere; no scripts; cached 5 minutes.
-  - Screenshots (`static/home/*.jpg`) come from the sample survey: `HOME_SHOTS=1 uv run pytest -m browser tests/browser/test_home_browser.py` retakes them. Retake them when the dashboards' look changes.
+  - Screenshots (`static/home/*.jpg`: a dashboard, the editor and, since house styles, the style picker) come from the sample survey: `HOME_SHOTS=1 uv run pytest -m browser tests/browser/test_home_browser.py` retakes them. Retake them when the dashboards' look changes.
   - **Tests:** `test_homepage` (placeholders filled, every local asset and font served, every in-page link has a target) and a browser test (no requests elsewhere, fonts loaded, no failed requests).
 
 - **House styles** (2026-10-19, user's request: "like the house styles in hum-comms"). Branch `house-styles` here, `dash-house-styles` in kobo-mcp. **The design and what was built are in `plans/themes-plan.md`.**
   - The owner picks a style in the Presentation card: `standard` (the old look, unchanged), `classic` (navy), `daylight` (pale blue), `ocean` (Kobo blue) or `lagoon` (dark teal). Mode (`auto | light | dark`) is a separate setting, and any axis (`palette`, `header`, `type`, `pills`, `series`) can be overridden.
   - The old `theme.preset` is read as the mode.
   - Colours are kobo.ngo tokens, from `house.json`. Every mix passes WCAG AA and the dataviz validator in both modes (`tests/test_house.py`).
+  - The homepage has a Styles section (`#styles`), and kobo-mcp's homepage mentions them.
 
 ## Later
 

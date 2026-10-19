@@ -1,6 +1,7 @@
 """The homepage in Chromium: it loads nothing from elsewhere and its fonts work. With
-HOME_SHOTS=1 it also retakes the homepage's screenshots (static/home/*.jpg) from the
-sample survey (tests/sample.py), so they follow the look of the dashboards:
+HOME_SHOTS=1 it also retakes the homepage's screenshots (static/home/*.jpg: a dashboard,
+the editor and the style picker) from the sample survey (tests/sample.py), so they follow
+the look of the dashboards:
 
     HOME_SHOTS=1 uv run pytest -m browser tests/browser/test_home_browser.py
 """
@@ -48,6 +49,7 @@ async def test_homepage(server):  # noqa: F811
         await page.get_by_role("link", name="Areas from locations").click()
         await expect(page.locator("#areas")).to_be_in_viewport()
         await page.screenshot(path=str(SHOTS / "home.png"), full_page=True)
+        await page.locator("#styles").screenshot(path=str(SHOTS / "home-styles.png"))
         await browser.close()
     assert not elsewhere and not failed, (elsewhere, failed)
 
@@ -86,4 +88,9 @@ async def test_retake_the_homepage_screenshots(server, kobo):  # noqa: F811
         await page.mouse.move(0, 0)
         await page.wait_for_timeout(1800)
         await page.screenshot(path=str(IMAGES / "editor.jpg"), type="jpeg", quality=72)
+
+        await page.goto(f"{server}/admin/d/{d.slug}#presentation")
+        await page.locator("fieldset.styles").screenshot(
+            path=str(IMAGES / "styles.jpg"), type="jpeg", quality=80
+        )
         await browser.close()
