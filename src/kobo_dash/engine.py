@@ -617,6 +617,39 @@ def text(w: specs.TextBlock, language: str | None) -> dict[str, Any]:
     return {"id": w.id, "type": "text", "markdown": text_for(w.markdown, language) or ""}
 
 
+CROSS_TYPES = ("bar", "donut", "tiles", "choropleth")
+MAX_CROSS = 5
+
+
+def cross_conditions(spec: specs.Spec, form: forms.Form, cross: Any) -> list[specs.Condition]:
+    """A viewer's cross-filter selections, [{field, value}], as conditions. Only fields
+    the dashboard charts in a clickable widget are accepted, so a request can't filter
+    by a question the dashboard doesn't show."""
+    if not cross:
+        return []
+    if not spec.cross_filter:
+        raise BadFilter("This dashboard has no cross-filtering.")
+    if not isinstance(cross, list) or len(cross) > MAX_CROSS:
+        raise BadFilter(f"cross is a list of at most {MAX_CROSS} {{field, value}}.")
+    shown = {w.field for w in spec.widgets() if w.type in CROSS_TYPES}
+    out = []
+    for c in cross:
+        if not isinstance(c, dict) or not isinstance(c.get("value"), str):
+            raise BadFilter("Each cross selection is {field, value}.")
+        field = c.get("field")
+        if field not in shown:
+            raise BadFilter(f"Can't cross-filter by {field!r}.")
+        value = c["value"][:VALUE_CHARS]
+        q = form.get(field)
+        if value == MISSING:
+            out.append(specs.Condition(field=field, op="missing"))
+        elif q is not None and q.kind == forms.SELECT_MULTIPLE:
+            out.append(specs.Condition(field=field, op="has", value=value))
+        else:
+            out.append(specs.Condition(field=field, op="eq", value=value))
+    return out
+
+
 def compute(
     w: Any,
     rows: list[Row],
@@ -624,14 +657,35 @@ def compute(
     form: forms.Form,
     filters: dict[str, Any] | None = None,
     language: str | None = None,
+    cross: list[specs.Condition] | None = None,
     **table_args: Any,
 ) -> dict[str, Any]:
-    """One widget's payload. Raises BadFilter for filter values that don't fit."""
+    """One widget's payload. Raises BadFilter for filter values that don't fit.
+    `cross` (cross_conditions) applies to every widget but the ones charting that same
+    field, which stay whole so the viewer sees what they picked among the rest."""
     if w.type == "text":
         return text(w, language)
     if w.type == "custom":
         return custom(w, language)
-    chosen = select_rows(rows, spec, form, filters, w.where)
+    own = w.field if w.type in CROSS_TYPES else None
+    where = [*w.where, *(c for c in cross or [] if c.field != own)]
+    payload = _compute(w, rows, spec, form, filters, language, where, **table_args)
+    if own is not None and spec.cross_filter:
+        payload["cross"] = own
+    return payload
+
+
+def _compute(
+    w: Any,
+    rows: list[Row],
+    spec: specs.Spec,
+    form: forms.Form,
+    filters: dict[str, Any] | None,
+    language: str | None,
+    where: list[specs.Condition],
+    **table_args: Any,
+) -> dict[str, Any]:
+    chosen = select_rows(rows, spec, form, filters, where)
     min_n = w.min_n or spec.min_n
     if w.type in ("bar", "donut", "tiles"):
         return bar(w, chosen, form, language, min_n)

@@ -392,6 +392,8 @@ class Spec(Strict):
     language: str | None = None
     theme: Theme = Theme()
     min_n: Annotated[int, Field(ge=1, le=1000)] | None = None
+    # Viewers click a bar, slice, tile or area to filter every other widget by it.
+    cross_filter: bool = True
     calculated: Annotated[list[Calculated], Field(max_length=50)] = []
     filters: list[FilterDef] = []
     base: list[Condition] = []

@@ -223,6 +223,7 @@ async def preview(request: Request) -> Response:
             _filters(body),
             language if isinstance(language, str) else None,
             draft=draft,
+            cross=body.get("cross"),
         )
         problems: list[str] = []
         if p is not None:
@@ -256,6 +257,7 @@ async def rows(request: Request) -> Response:
             sort=body.get("sort") if isinstance(body.get("sort"), str) else None,
             descending=desc if isinstance(desc, bool) else None,
             draft=draft,
+            cross=body.get("cross"),
         )
     return JSONResponse(out, headers=_JSON)
 

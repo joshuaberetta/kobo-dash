@@ -3,6 +3,7 @@
 // shows a "N new rows" pill instead of jumping.
 import { useEffect, useRef, useState } from "react";
 import { fetchRows } from "../api";
+import { usePicks } from "../cross";
 import { Figure } from "../components/Figure";
 import { tsv } from "../format";
 import type { FilterValues, TablePayload } from "../types";
@@ -15,6 +16,7 @@ export function DataTable(props: { w: TablePayload; filters: FilterValues; langu
   const [fresh, setFresh] = useState(0);
   const total = useRef(props.w.total);
   const first = useRef(true);
+  const picks = usePicks();
 
   useEffect(() => {
     if (first.current) {
@@ -24,7 +26,7 @@ export function DataTable(props: { w: TablePayload; filters: FilterValues; langu
     let live = true;
     const timer = setTimeout(async () => {
       try {
-        const next = await fetchRows(props.w.id, args, props.filters, props.language);
+        const next = await fetchRows(props.w.id, args, props.filters, props.language, picks);
         if (!live) return;
         if (next.total > total.current) setFresh((n) => n + next.total - total.current);
         total.current = next.total;
@@ -37,7 +39,7 @@ export function DataTable(props: { w: TablePayload; filters: FilterValues; langu
       live = false;
       clearTimeout(timer);
     };
-  }, [args, props.dataVersion, props.filters, props.language, props.w.id]);
+  }, [args, props.dataVersion, props.filters, props.language, props.w.id, picks]);
 
   const pages = Math.max(1, Math.ceil(data.total / data.page_size));
   const sortBy = (field: string) =>

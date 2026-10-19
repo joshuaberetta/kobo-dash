@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, fetchPage } from "./api";
 import { Filters } from "./components/Filters";
+import { CrossContext, type Pick } from "./cross";
 import { TooltipProvider } from "./components/Tooltip";
 import { ago } from "./format";
 import { useLive } from "./live";
@@ -33,6 +34,7 @@ export function App() {
   const [pageId, setPageId] = useState<string | undefined>();
   const [filters, setFilters] = useState<FilterValues>({});
   const [language, setLanguage] = useState<string | undefined>();
+  const [picks, setPicks] = useState<Pick[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const rootRef = useRef<HTMLDivElement>(null);
@@ -41,7 +43,7 @@ export function App() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const p = await fetchPage(pageId, filters, language);
+      const p = await fetchPage(pageId, filters, language, picks);
       setPage(p);
       setStatus(p.status);
       setError(null);
@@ -51,11 +53,16 @@ export function App() {
       if (Object.keys(filters).some((k) => !ids.has(k)))
         setFilters(Object.fromEntries(Object.entries(filters).filter(([k]) => ids.has(k))));
     } catch (e) {
+      // A layout change can take away a field the viewer had picked: start afresh.
+      if (e instanceof ApiError && e.status === 400 && picks.length) {
+        setPicks([]);
+        return;
+      }
       setError(e instanceof ApiError ? e.message : "Couldn't load the dashboard. Retrying with the next update.");
     } finally {
       setLoading(false);
     }
-  }, [pageId, filters, language]);
+  }, [pageId, filters, language, picks]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -74,7 +81,16 @@ export function App() {
     return <div className="viz-root"><main className="dash"><p className="empty">{error ?? "Loading…"}</p></main></div>;
   }
   const languages = page.languages.filter((l): l is string => !!l);
+  const cross = page.cross_filter === false ? null : {
+    picks,
+    toggle: (p: Pick) => setPicks((now) => {
+      const same = now.find((x) => x.field === p.field);
+      const rest = now.filter((x) => x.field !== p.field);
+      return same?.value === p.value ? rest : [...rest, p];
+    }),
+  };
   return (
+    <CrossContext.Provider value={cross}>
     <TooltipProvider>
       <div ref={rootRef} className={`viz-root${dark ? " viz-dark" : ""}`}>
         <header className="dash-header">
@@ -105,6 +121,18 @@ export function App() {
           ) : <div style={{ height: "0.75rem" }} />}
         </header>
         <Filters filters={page.filters} values={filters} onChange={setFilters} />
+        {picks.length > 0 && (
+          <div className="picks" role="status">
+            <span className="picks-lead">Showing only</span>
+            {picks.map((p) => (
+              <button key={p.field} className="chip picked-chip" onClick={() => setPicks((now) => now.filter((x) => x.field !== p.field))}
+                aria-label={`Stop filtering by ${p.label}`}>
+                {p.title ? <span className="picks-field">{p.title}: </span> : null}{p.label} <span aria-hidden="true">✕</span>
+              </button>
+            ))}
+            {picks.length > 1 && <button className="reset" onClick={() => setPicks([])}>Clear all</button>}
+          </div>
+        )}
         {error && <div className="banner">{error}</div>}
         <main className={`dash${loading ? " loading" : ""}`} aria-busy={loading}>
           {page.rows.map((row, i) => (
@@ -119,5 +147,6 @@ export function App() {
         <div className="footer">Built from KoboToolbox data{page.owner ? ` by ${page.owner}` : ""}.</div>
       </div>
     </TooltipProvider>
+    </CrossContext.Provider>
   );
 }

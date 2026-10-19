@@ -2,6 +2,7 @@
 // gray; 2px surface gaps between segments; direct labels in the legend beside it.
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
+import { useCross } from "../cross";
 import { num, pct, seriesColor } from "../format";
 import type { BarPayload } from "../types";
 
@@ -14,6 +15,8 @@ function arc(cx: number, cy: number, r: number, a0: number, a1: number) {
 
 export function Donut({ w, slots }: { w: BarPayload; slots: Map<string, number> }) {
   const tip = useTooltip();
+  const cross = useCross(w.cross, w.title);
+  const pickable = (name: string) => cross && name !== "__other";
   const parts = w.categories.filter((c) => (c.count ?? 0) > 0).map((c) => ({ ...c, color: seriesColor(slots.get(c.name)) }));
   if (w.other) parts.push({ name: "__other", label: "Other", count: w.other, pct: w.n ? Math.round((1000 * w.other) / w.n) / 10 : null, color: "var(--other)" });
   const total = parts.reduce((a, c) => a + (c.count ?? 0), 0);
@@ -33,8 +36,10 @@ export function Donut({ w, slots }: { w: BarPayload; slots: Map<string, number> 
               return full ? (
                 <circle key={c.name} cx={60} cy={60} r={46} fill="none" stroke={c.color} strokeWidth={18} />
               ) : (
-                <path key={c.name} d={arc(60, 60, 46, a0, a1)} fill="none" stroke={c.color} strokeWidth={18} className="mark"
-                  {...tipTarget(tip, `${pct(c.pct)} (${num(c.count)})`, c.label, c.color)} />
+                <path key={c.name} d={arc(60, 60, 46, a0, a1)} fill="none" stroke={c.color} strokeWidth={18}
+                  className={`mark${pickable(c.name) ? ` ${cross!.state(c.name)}` : ""}`}
+                  {...tipTarget(tip, `${pct(c.pct)} (${num(c.count)})`, c.label, c.color)}
+                  {...(pickable(c.name) ? cross!.props(c.name, c.label) : {})} />
               );
             })}
             {parts.length > 1 && parts.map((_, i) => {
@@ -45,7 +50,9 @@ export function Donut({ w, slots }: { w: BarPayload; slots: Map<string, number> 
           </svg>
           <div className="legend" style={{ display: "grid" }}>
             {parts.map((c) => (
-              <span key={c.name}><span className="key" style={{ background: c.color }} />{c.label} · {pct(c.pct)}</span>
+              <span key={c.name} className={pickable(c.name) ? cross!.state(c.name) : undefined}
+                {...(pickable(c.name) ? cross!.props(c.name, c.label) : {})}>
+                <span className="key" style={{ background: c.color }} />{c.label} · {pct(c.pct)}</span>
             ))}
           </div>
         </div>

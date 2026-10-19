@@ -157,6 +157,16 @@ async def _viewable(request: Request) -> Dashboard | JSONResponse:
     return d
 
 
+def _cross(request: Request) -> Any:
+    raw = request.query_params.get("cross")
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except ValueError:
+        raise engine.BadFilter("cross must be JSON.") from None
+
+
 def _filters(request: Request) -> dict[str, Any] | None:
     raw = request.query_params.get("filters")
     if not raw:
@@ -178,7 +188,9 @@ async def page(request: Request) -> JSONResponse:
     try:
         filters = _filters(request)
         async with db.session() as s:
-            body = await views.page(s, d, q.get("page"), filters, q.get("language"))
+            body = await views.page(
+                s, d, q.get("page"), filters, q.get("language"), cross=_cross(request)
+            )
         body = {**body, "logo": settings.logo_url(d), "basemap": get_settings().basemap}
     except views.NotReady as exc:
         return _error(409, str(exc))
@@ -206,6 +218,7 @@ async def table_rows(request: Request) -> JSONResponse:
                 search=q.get("q", ""),
                 sort=q.get("sort"),
                 descending=None if "desc" not in q else q["desc"] == "1",
+                cross=_cross(request),
             )
     except ValueError:
         return _error(400, "page must be a number.")

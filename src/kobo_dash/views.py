@@ -194,6 +194,7 @@ async def page(
     filters: dict[str, Any] | None = None,
     language: str | None = None,
     draft: specs.Spec | None = None,
+    cross: Any = None,
 ) -> dict[str, Any]:
     """Every widget on one page (the first if page_id is None), with what the page needs
     around them: the page list, filters with their choices, and the data's age.
@@ -217,9 +218,16 @@ async def page(
     if chosen is None:
         raise NotReady(f"There is no page {page_id!r}.")
 
+    picked = engine.cross_conditions(spec, f, cross)
+    selected = [c.model_dump(mode="json") for c in picked]
+
     def one(w: Any) -> dict[str, Any]:
-        key = _key(project.data_version, _version(spec, rev_id, w), filters or {}, language)
-        return _payloads.get_or(key, lambda: engine.compute(w, data, spec, f, filters, language))
+        key = _key(
+            project.data_version, _version(spec, rev_id, w), filters or {}, language, selected
+        )
+        return _payloads.get_or(
+            key, lambda: engine.compute(w, data, spec, f, filters, language, picked)
+        )
 
     widgets = []
     for row in chosen.rows:
@@ -245,6 +253,7 @@ async def page(
         "filters": [_filter(fd, f, data, language) for fd in spec.filters],
         "rows": widgets,
         "theme": spec.theme.model_dump(exclude_none=True),
+        "cross_filter": spec.cross_filter,
         "owner": owner_name,
         "data_version": project.data_version,
         "spec_revision": rev_id,
@@ -288,6 +297,7 @@ async def table_page(
     sort: str | None = None,
     descending: bool | None = None,
     draft: specs.Spec | None = None,
+    cross: Any = None,
 ) -> dict[str, Any]:
     if draft is None:
         spec, rev = await current_spec(s, d)
@@ -303,7 +313,11 @@ async def table_page(
     f, data = await computed(s, d, project, spec, language or spec.language)
     language = f.language
     args = {"page": page_no, "search": search[:200], "sort": sort, "descending": descending}
-    key = _key(project.data_version, _version(spec, rev_id, w), filters or {}, language, args)
+    picked = engine.cross_conditions(spec, f, cross)
+    selected = [c.model_dump(mode="json") for c in picked]
+    key = _key(
+        project.data_version, _version(spec, rev_id, w), filters or {}, language, args, selected
+    )
     return _payloads.get_or(
-        key, lambda: engine.compute(w, data, spec, f, filters, language, **args)
+        key, lambda: engine.compute(w, data, spec, f, filters, language, picked, **args)
     )

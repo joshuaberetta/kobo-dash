@@ -1,5 +1,6 @@
 // The viewer API (kobo-dash viewer.py). A 401 means the password is needed (again):
 // reloading shows the server's password page.
+import type { Pick } from "./cross";
 import type { FilterValues, PagePayload, TablePayload } from "./types";
 
 export const slug = decodeURIComponent(location.pathname.split("/")[2] || "");
@@ -30,6 +31,10 @@ function filtersParam(filters: FilterValues): string | undefined {
   return Object.keys(active).length ? JSON.stringify(active) : undefined;
 }
 
+export function crossParam(cross: Pick[]): string | undefined {
+  return cross.length ? JSON.stringify(cross.map(({ field, value }) => ({ field, value }))) : undefined;
+}
+
 async function get<T>(path: string): Promise<T> {
   const resp = await fetch(base + path, { credentials: "same-origin", cache: "no-store" });
   if (resp.status === 401) {
@@ -41,8 +46,8 @@ async function get<T>(path: string): Promise<T> {
   return body as T;
 }
 
-export function fetchPage(page: string | undefined, filters: FilterValues, language: string | undefined) {
-  return get<PagePayload>(`/page${query({ page, language, filters: filtersParam(filters) })}`);
+export function fetchPage(page: string | undefined, filters: FilterValues, language: string | undefined, cross: Pick[] = []) {
+  return get<PagePayload>(`/page${query({ page, language, filters: filtersParam(filters), cross: crossParam(cross) })}`);
 }
 
 type RowArgs = { page: number; q: string; sort?: string; desc?: boolean };
@@ -50,7 +55,7 @@ type RowArgs = { page: number; q: string; sort?: string; desc?: boolean };
 /** Where widgets fetch from: the viewer API here; the layout editor points these at
  * the owner's endpoints, which compute its unsaved draft. */
 export const sources = {
-  rows(widget: string, args: RowArgs, filters: FilterValues, language: string | undefined) {
+  rows(widget: string, args: RowArgs, filters: FilterValues, language: string | undefined, cross: Pick[] = []) {
     return get<TablePayload>(
       `/widgets/${encodeURIComponent(widget)}/rows${query({
         page: args.page,
@@ -59,6 +64,7 @@ export const sources = {
         desc: args.desc === undefined ? undefined : args.desc ? "1" : "0",
         language,
         filters: filtersParam(filters),
+        cross: crossParam(cross),
       })}`,
     );
   },
@@ -67,8 +73,8 @@ export const sources = {
   },
 };
 
-export function fetchRows(widget: string, args: RowArgs, filters: FilterValues, language: string | undefined) {
-  return sources.rows(widget, args, filters, language);
+export function fetchRows(widget: string, args: RowArgs, filters: FilterValues, language: string | undefined, cross: Pick[] = []) {
+  return sources.rows(widget, args, filters, language, cross);
 }
 
 export function fetchVersion() {

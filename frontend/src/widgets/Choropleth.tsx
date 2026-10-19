@@ -3,6 +3,7 @@
 // the table view.
 import { useEffect, useState } from "react";
 import { fetchBoundary, type Feature } from "../api";
+import { useCross } from "../cross";
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { num, pct } from "../format";
@@ -13,6 +14,7 @@ import { useWidth } from "./useWidth";
 
 export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Basemap | null }) {
   const tip = useTooltip();
+  const cross = useCross(w.cross, w.title);
   const [ref, width] = useWidth<HTMLDivElement>();
   const [layer, setLayer] = useState<Feature[] | null>(null);
   const [extra, setExtra] = useState(0);
@@ -46,8 +48,10 @@ export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Base
                 const v = value(f.code);
                 const fill = v === null || v === undefined || v === 0 ? "var(--nodata)" : `var(--ord-${cls(v)})`;
                 const label = f.name ?? byCode.get(f.code)?.label ?? f.code;
-                return <path key={f.code} className={`area-shape mark${tiles ? " over-tiles" : ""}`} d={view.path(f.geometry)} style={{ fill }}
-                  {...tipTarget(tip, v === null || v === undefined ? "no answers" : fmt(v), label)} />;
+                return <path key={f.code} className={`area-shape mark${tiles ? " over-tiles" : ""}${cross ? ` ${cross.state(f.code)}` : ""}`}
+                  d={view.path(f.geometry)} style={{ fill }}
+                  {...tipTarget(tip, v === null || v === undefined ? "no answers" : fmt(v), label)}
+                  {...(cross ? cross.props(f.code, label) : {})} />;
               })}
             </MapFrame>
           );

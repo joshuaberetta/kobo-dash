@@ -306,3 +306,23 @@ svg.chart .area-shape.over-tiles { fill-opacity: 0.7; }
 .tile.missing .tile-meter span { background: var(--other); }
 .kpi-target { margin-top: 0.5rem; color: var(--text-secondary); font-size: 0.82rem; }
 .kpi-target .tile-meter { margin: 0 0 0.3rem; height: 8px; border-radius: 4px; }
+
+/* -- cross-filtering: clickable marks, the pick, the rest dimmed ----------------- */
+.pickable { cursor: pointer; transition: opacity 150ms; }
+.bar-row.pickable { border-radius: 6px; margin: 0 -4px; padding: 0 4px; }
+.bar-row.pickable:hover, .bar-row.pickable:focus-visible { background: var(--wash); }
+.dimmed { opacity: 0.35; }
+.bar-row.picked { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.bar-row.picked .bar-label { color: var(--text-primary); font-weight: 600; }
+.tile.pickable:hover { border-color: var(--accent); }
+.tile.picked { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+svg.chart path.picked { filter: brightness(1.08); }
+svg.chart .area-shape.picked { stroke: var(--text-primary); stroke-width: 2; }
+.legend .pickable { border-radius: 4px; padding: 0 2px; }
+.legend .picked { font-weight: 600; color: var(--text-primary); }
+.picks { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.55rem 1.5rem;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-1)); border-bottom: 1px solid var(--border);
+  font-size: 0.875rem; }
+.picks-lead { color: var(--text-secondary); }
+.picked-chip { border-color: var(--accent); color: var(--text-primary); }
+.picks-field { color: var(--text-secondary); }

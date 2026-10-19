@@ -4,6 +4,8 @@ export type Denominator = { kind: "respondents" | "submissions" | "answers"; val
 
 type Common = {
   id: string;
+  /** The field a click on this widget cross-filters by (cross.tsx). */
+  cross?: string;
   title?: string | null;
   note?: string;
   n?: number;
@@ -151,6 +153,7 @@ export type PagePayload = {
   as_of: string | null;
   status: string;
   theme?: { preset?: string; accent?: string };
+  cross_filter?: boolean;
   owner?: string | null;
   logo?: string | null;
   basemap?: Basemap | null;
