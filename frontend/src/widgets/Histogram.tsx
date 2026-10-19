@@ -2,7 +2,8 @@
 // hairline grid, value on hover and in the table.
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
-import { num } from "../format";
+import { num, pct } from "../format";
+import { tipCells, tipFor, tipHead, who } from "../tips";
 import type { HistogramPayload } from "../types";
 import { niceTicks } from "./scale";
 import { useWidth } from "./useWidth";
@@ -22,7 +23,8 @@ export function Histogram({ w }: { w: HistogramPayload }) {
   const y = (v: number) => T + (H - T - B) * (1 - v / top);
   return (
     <Figure title={w.title} note={w.note}
-      table={{ head: ["From", "To", "Count", "%"], rows: bins.map((b) => [b.from, b.to, b.count, b.pct]) }}
+      table={{ head: ["From", "To", "Count", "%", ...tipHead(w.tooltip)],
+        rows: bins.map((b) => [b.from, b.to, b.count, b.pct, ...tipCells(w.tooltip, b)]) }}
       details={w.stats && <dl>
         <dt>Mean</dt><dd>{num(w.stats.mean, 2)}</dd><dt>Median</dt><dd>{num(w.stats.median, 2)}</dd>
         <dt>Range</dt><dd>{num(w.stats.min)} – {num(w.stats.max)}</dd>
@@ -46,7 +48,13 @@ export function Histogram({ w }: { w: HistogramPayload }) {
             return (
               <g key={i}>
                 <rect x={L + i * slot} y={T} width={slot} height={H - T - B} fill="transparent" className="mark"
-                  {...tipTarget(tip, b.count === null ? "hidden" : num(b.count), label(b))} />
+                  {...tipTarget(tip, tipFor(w.tooltip, {
+                    usual: { value: b.count === null ? "hidden" : num(b.count), label: label(b) }, heading: label(b), mark: b,
+                    rows: {
+                      count: { value: b.count === null ? "hidden" : num(b.count), label: who(w.denominator) },
+                      pct: { value: b.count === null ? "hidden" : pct(b.pct), label: "of those who answered" },
+                    },
+                  }))} />
                 {d && <path d={d} className="col" pointerEvents="none" />}
                 {(i === 0 || i === bins.length - 1 || bins.length <= 8) && (
                   <text x={x + bw / 2} y={H - 6} textAnchor="middle">{label(b)}</text>

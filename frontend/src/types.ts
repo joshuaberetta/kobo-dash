@@ -1,6 +1,18 @@
 // Payloads from kobo-dash's views.page / engine.py.
 import type { Theme } from "./house";
 
+/** A chart's tooltip, as the spec sets it (engine._tooltip; tips.ts lays it out). */
+export type TooltipSpec = {
+  show?: string[];
+  labels?: Record<string, string>;
+  extra?: { id: string; label: string; decimals: number; percent: boolean }[];
+  caption?: string;
+  off?: boolean;
+};
+
+/** A mark's extra tooltip values, by extra id; tip_hidden: hidden by min_n. */
+export type Tipped = { tip?: Record<string, number | string | null>; tip_hidden?: string[] };
+
 export type Denominator = { kind: "respondents" | "submissions" | "answers"; value: number };
 
 type Common = {
@@ -12,9 +24,10 @@ type Common = {
   n?: number;
   denominator?: Denominator;
   suppressed?: boolean;
+  tooltip?: TooltipSpec;
 };
 
-export type Category = {
+export type Category = Tipped & {
   name: string;
   label: string;
   slot?: number;
@@ -23,7 +36,7 @@ export type Category = {
   suppressed?: boolean;
   not_in_form?: boolean;
   missing?: boolean;
-  segments?: { name: string; count: number | null; pct: number | null; suppressed?: boolean }[];
+  segments?: (Tipped & { name: string; count: number | null; pct: number | null; suppressed?: boolean })[];
 };
 
 export type Series = { name: string; label: string; n: number; slot?: number };
@@ -45,7 +58,7 @@ export type MatrixPayload = Common & {
   scale: { name: string; label: string }[];
   diverging: boolean;
   rows: { field: string; label: string; n: number; not_on_scale: number;
-    segments: { name: string; label: string; count: number | null; pct: number | null; suppressed?: boolean }[] }[];
+    segments: (Tipped & { name: string; label: string; count: number | null; pct: number | null; suppressed?: boolean })[] }[];
 };
 
 export type RankingPayload = Common & {
@@ -57,7 +70,7 @@ export type RankingPayload = Common & {
 
 export type MapPayload = Common & {
   type: "map";
-  points: { lat: number; lon: number; count: number }[];
+  points: (Tipped & { lat: number; lon: number; count: number })[];
   bounds: { south: number; west: number; north: number; east: number } | null;
   precision: number;
   invalid: number;
@@ -68,7 +81,7 @@ export type MapPayload = Common & {
 
 export type ChoroplethPayload = Common & {
   type: "choropleth";
-  areas: { code: string; label: string; count: number | null; pct: number | null; suppressed?: boolean }[];
+  areas: (Tipped & { code: string; label: string; count: number | null; pct: number | null; suppressed?: boolean })[];
   boundary: string;
   basemap?: boolean;
   measure: "count" | "pct";
@@ -89,7 +102,7 @@ export type KpiPayload = Common & {
   target?: number;
 };
 
-export type Bin = { from: number; to: number; count: number | null; pct: number | null;
+export type Bin = Tipped & { from: number; to: number; count: number | null; pct: number | null;
   suppressed?: boolean };
 
 export type HistogramPayload = Common & {
@@ -99,7 +112,7 @@ export type HistogramPayload = Common & {
   not_numeric?: number;
 };
 
-export type Point = { start: string; count: number | null; cumulative?: number;
+export type Point = Tipped & { start: string; count: number | null; cumulative?: number;
   suppressed?: boolean };
 
 export type TimelinePayload = Common & {

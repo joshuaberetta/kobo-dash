@@ -2,8 +2,9 @@
 // nearest period and one tooltip, and the latest value labelled at the end.
 import { useState } from "react";
 import { Figure, nLine } from "../components/Figure";
-import { useTooltip } from "../components/Tooltip";
+import { tipText, useTooltip } from "../components/Tooltip";
 import { num } from "../format";
+import { tipCells, tipFor, tipHead } from "../tips";
 import type { TimelinePayload } from "../types";
 import { niceTicks } from "./scale";
 import { useWidth } from "./useWidth";
@@ -25,17 +26,30 @@ export function Timeline({ w }: { w: TimelinePayload }) {
   const line = pts.map((p, i) => `${i ? "L" : "M"} ${x(i)} ${y(val(p))}`).join(" ");
   const area = pts.length ? `${line} L ${x(pts.length - 1)} ${H - B} L ${x(0)} ${H - B} Z` : "";
   const what = cumulative ? "Total so far" : "Submissions";
+  const tipAt = (i: number) => {
+    const p = pts[i];
+    const shown = (v: number | null | undefined) => (p.count === null && !cumulative ? "hidden" : num(v ?? null));
+    return tipFor(w.tooltip, {
+      usual: { value: num(val(p)), label: `${what} · ${p.start}`, color: "var(--series-1)" },
+      heading: p.start, color: "var(--series-1)", mark: p,
+      rows: {
+        count: { value: p.count === null ? "hidden" : num(p.count), label: "submissions" },
+        ...(cumulative ? { cumulative: { value: shown(p.cumulative), label: "so far" } } : {}),
+      },
+    });
+  };
   const move = (e: React.PointerEvent<SVGRectElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     const fx = L + ((e.clientX - box.left) / box.width) * (W - L - R);
     const i = Math.max(0, Math.min(pts.length - 1, Math.round(((fx - L) / Math.max(1, W - L - R)) * (pts.length - 1))));
     setHover(i);
-    tip.show({ x: e.clientX, y: e.clientY, value: num(val(pts[i])), label: `${what} · ${pts[i].start}`, color: "var(--series-1)" });
+    tip.show({ ...tipAt(i), x: e.clientX, y: e.clientY });
   };
   const last = pts[pts.length - 1];
   return (
     <Figure title={w.title} note={w.note}
-      table={{ head: ["Period starting", "Count", ...(cumulative ? ["Total so far"] : [])], rows: pts.map((p) => [p.start, p.count, ...(cumulative ? [p.cumulative ?? null] : [])]) }}
+      table={{ head: ["Period starting", "Count", ...(cumulative ? ["Total so far"] : []), ...tipHead(w.tooltip)],
+        rows: pts.map((p) => [p.start, p.count, ...(cumulative ? [p.cumulative ?? null] : []), ...tipCells(w.tooltip, p)]) }}
       details={<dl><dt>Period</dt><dd>{w.period}</dd>{!!w.undated && <><dt>Without a date</dt><dd>{w.undated}</dd></>}</dl>}>
       {pts.length === 0 ? <div className="empty">No dates yet.</div> : (
         <div ref={ref}><svg className="chart" width={W} height={H} role="img" aria-label={w.title ?? "Timeline"}>
@@ -58,7 +72,7 @@ export function Timeline({ w }: { w: TimelinePayload }) {
             </g>
           )}
           <rect x={L} y={T} width={W - L - R} height={H - T - B} fill="transparent" tabIndex={0}
-            aria-label={`${what}: ${num(val(last))} by ${last.start}`}
+            aria-label={hover !== null && w.tooltip ? tipText(tipAt(hover)) : `${what}: ${num(val(last))} by ${last.start}`}
             onPointerMove={move} onPointerLeave={() => { setHover(null); tip.hide(); }} />
         </svg></div>
       )}

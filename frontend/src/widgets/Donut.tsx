@@ -4,6 +4,7 @@ import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { useCross } from "../cross";
 import { num, pct, seriesColor } from "../format";
+import { categoryTip, tipCells, tipHead } from "../tips";
 import type { BarPayload } from "../types";
 
 function arc(cx: number, cy: number, r: number, a0: number, a1: number) {
@@ -23,7 +24,8 @@ export function Donut({ w, slots }: { w: BarPayload; slots: Map<string, number> 
   let angle = 0;
   return (
     <Figure title={w.title} note={w.note}
-      table={{ head: ["Answer", "Count", "%"], rows: parts.map((c) => [c.label, c.count, c.pct]) }}
+      table={{ head: ["Answer", "Count", "%", ...tipHead(w.tooltip)],
+        rows: parts.map((c) => [c.label, c.count, c.pct, ...tipCells(w.tooltip, c)]) }}
       details={<dl><dt>Percentages</dt><dd>Count over the {w.n} respondents who answered.</dd></dl>}>
       {total === 0 ? <div className="empty">No answers yet.</div> : (
         <div className="donut-wrap">
@@ -38,7 +40,7 @@ export function Donut({ w, slots }: { w: BarPayload; slots: Map<string, number> 
               ) : (
                 <path key={c.name} d={arc(60, 60, 46, a0, a1)} fill="none" stroke={c.color} strokeWidth={18}
                   className={`mark${pickable(c.name) ? ` ${cross!.state(c.name)}` : ""}`}
-                  {...tipTarget(tip, `${pct(c.pct)} (${num(c.count)})`, c.label, c.color)}
+                  {...tipTarget(tip, categoryTip(w, c, `${pct(c.pct)} (${num(c.count)})`, c.color))}
                   {...(pickable(c.name) ? cross!.props(c.name, c.label) : {})} />
               );
             })}

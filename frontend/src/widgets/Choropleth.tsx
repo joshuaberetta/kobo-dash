@@ -7,6 +7,7 @@ import { useCross } from "../cross";
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { num, pct } from "../format";
+import { tipCells, tipFor, tipHead, who } from "../tips";
 import type { Basemap, ChoroplethPayload } from "../types";
 import { boxOf, fit } from "./geo";
 import { MapFrame } from "./MapFrame";
@@ -31,11 +32,25 @@ export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Base
   const max = Math.max(1e-9, ...w.areas.map((a) => (w.measure === "pct" ? a.pct : a.count) ?? 0));
   const cls = (v: number) => Math.min(5, 1 + Math.floor((v / max) * 5 - 1e-9));
   const fmt = (v: number | null) => (w.measure === "pct" ? pct(v) : num(v));
+  const areaTip = (code: string, label: string, v: number | null | undefined) => {
+    const a = byCode.get(code);
+    const usual = v === null || v === undefined ? (a?.suppressed ? "hidden" : "no answers") : fmt(v);
+    const shown = (s: string) => (!a ? "no answers" : a.count === null ? "hidden" : s);
+    return tipFor(w.tooltip, {
+      usual: { value: v === null || v === undefined ? "no answers" : fmt(v), label }, heading: label, mark: a,
+      rows: {
+        value: { value: usual, label: "" },
+        count: { value: shown(num(a?.count ?? null)), label: who(w.denominator) },
+        pct: { value: shown(pct(a?.pct ?? null)), label: "of those who answered" },
+      },
+    });
+  };
   const unmatched = layer ? w.areas.filter((a) => !layer.some((f) => f.code === a.code)).length : 0;
   const box = layer ? boxOf(layer) : null;
   return (
     <Figure title={w.title} note={w.note}
-      table={{ head: ["Area", "Code", "Count", "%"], rows: w.areas.map((a) => [a.label, a.code, a.count, a.pct]) }}
+      table={{ head: ["Area", "Code", "Count", "%", ...tipHead(w.tooltip)],
+        rows: w.areas.map((a) => [a.label, a.code, a.count, a.pct, ...tipCells(w.tooltip, a)]) }}
       details={<dl><dt>Shading</dt><dd>5 equal steps from 0 to {fmt(max)}.</dd>
         {!!unmatched && <><dt>Not on the map</dt><dd>{unmatched} answers whose code isn't in the {w.boundary} layer</dd></>}</dl>}>
       <div ref={ref}>
@@ -50,7 +65,7 @@ export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Base
                 const label = f.name ?? byCode.get(f.code)?.label ?? f.code;
                 return <path key={f.code} className={`area-shape mark${tiles ? " over-tiles" : ""}${cross ? ` ${cross.state(f.code)}` : ""}`}
                   d={view.path(f.geometry)} style={{ fill }}
-                  {...tipTarget(tip, v === null || v === undefined ? "no answers" : fmt(v), label)}
+                  {...tipTarget(tip, areaTip(f.code, label, v))}
                   {...(cross ? cross.props(f.code, label) : {})} />;
               })}
             </MapFrame>

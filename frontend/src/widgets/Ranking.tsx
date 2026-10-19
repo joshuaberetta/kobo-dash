@@ -3,6 +3,7 @@
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { num } from "../format";
+import { tipFor } from "../tips";
 import type { RankingPayload } from "../types";
 
 export function Ranking({ w }: { w: RankingPayload }) {
@@ -20,7 +21,10 @@ export function Ranking({ w }: { w: RankingPayload }) {
               <div className="bar-label">{i.label}</div>
               <div className="bar-track">
                 <div className="bar-fill mark" style={{ width: `${(i.score / max) * 80}%` }}
-                  {...tipTarget(tip, `${num(i.score)} points · first for ${num(i.first)}`, i.label)} />
+                  {...tipTarget(tip, tipFor(w.tooltip, {
+                    usual: { value: `${num(i.score)} points · first for ${num(i.first)}`, label: i.label }, heading: i.label,
+                    rows: { score: { value: num(i.score), label: "points" }, first: { value: num(i.first), label: "ranked it first" } },
+                  }))} />
                 <span className="bar-value">{num(i.score)}</span>
               </div>
             </div>

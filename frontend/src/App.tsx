@@ -77,8 +77,9 @@ export function App() {
   };
   return (
     <CrossContext.Provider value={cross}>
-    <TooltipProvider>
+      {/* The tooltip inside .viz-root, so it takes the theme's surface and type. */}
       <div ref={rootRef} className={`viz-root${dark ? " viz-dark" : ""}`} {...houseAttrs(page.theme)}>
+      <TooltipProvider>
         <header className="dash-header">
           <div className="brand">
             {page.logo && <img src={page.logo} alt="" height={36} />}
@@ -131,8 +132,8 @@ export function App() {
           ))}
         </main>
         <div className="footer">Built from KoboToolbox data{page.owner ? ` by ${page.owner}` : ""}.</div>
+      </TooltipProvider>
       </div>
-    </TooltipProvider>
     </CrossContext.Provider>
   );
 }
