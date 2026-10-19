@@ -33,6 +33,9 @@ Built so far:
   `tooltip` picks its rows and adds values worked out per mark, such as the average age
   of those who chose an answer (`engine.tips`, `frontend/src/tips.ts`,
   [`plans/tooltips-plan.md`](plans/tooltips-plan.md)).
+- **Several sources** ([`plans/datasets-plan.md`](plans/datasets-plan.md), step 1 of 6 done):
+  a dashboard reads several projects (`dashboard_sources`), owned or managed in Kobo;
+  each poll checks the role (`poller.may_read`). Datasets, joins and tables come next.
 
 ## Develop
 

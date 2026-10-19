@@ -22,7 +22,8 @@ from kobo_dash import assertions, credentials, dashboards, db, owners, poller
 from kobo_dash.models import NO_ACCESS, OK, Submission
 
 pytestmark = pytest.mark.live
-KOBO_MCP = Path(__file__).parents[3] / "kobo-mcp"
+# KOBO_MCP_DIR: a kobo-mcp checkout other than the sibling one (e.g. a worktree).
+KOBO_MCP = Path(os.environ.get("KOBO_MCP_DIR") or Path(__file__).parents[3] / "kobo-mcp")
 KF = "https://kf.kobotoolbox.org"
 
 

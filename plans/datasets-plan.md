@@ -1,6 +1,39 @@
 # Several sources in one dashboard: joins, rounds and uploaded tables — Plan
 
-Status: **planned** (2026-10-19), not started. `dashboards-plan.md` points here from "Later".
+Status: **step 1 of 6 done** (2026-10-19), on branch `sources` here and `dash-sources` in kobo-mcp. `dashboards-plan.md` points here from "Later".
+
+Progress:
+- **Step 1, sources: done** (2026-10-19).
+  - Built:
+    - `dashboard_sources` (migration `0007`, which backfills each dashboard's project as `main` and drops `dashboards.project_id` and `asset_uid`), loaded with the dashboard (`Dashboard.sources`);
+    - `dashboards.add_source`, `remove_source`, `main`, `refresh_all`;
+    - `POST /api/dashboards/{slug}/sources` and `DELETE …/sources/{alias}`;
+    - a Projects card in the admin settings page, with Remove;
+    - projects keyed per `(server, asset, dashboard owner)`;
+    - `poller.may_read`, and the `not_manager` state with its 7-day purge;
+    - live streams that subscribe to every project.
+  - kobo-mcp:
+    - `create_dashboard` and `generate_dashboard_layout` take owners or managers (`_readable_asset`);
+    - `add_dashboard_source` and `remove_dashboard_source` are new;
+    - `scripts/dash_fixture.py` gains `grant-manage`, `revoke-manage` and `perms-as-dash`;
+    - `scripts/verify_dash_tools.py` gains a second project, and `KOBO_DASH_DIR`.
+  - **Tests:** kobo-dash has 476 unit tests (`tests/test_sources.py`), the browser tests, and 3 live tests (`tests/live/test_live_sources.py` is new). kobo-mcp has 908 unit tests.
+  - **Acceptance: passed, 2026-10-19:**
+    - every existing test passes. Its assertions are unchanged; helpers and the fake Kobo changed, since the fake now sends `owner__username` and `permissions` as Kobo does.
+    - In unit tests, a dashboard with two projects polls both, and an event from either reaches a stream. Deleting keeps a cache another dashboard reads.
+    - Live on kf (`test_live_sources.py`):
+      - two projects are read through the owner's dashboard account, and a new submission in the second bumps the dashboard's version;
+      - the dashboard account's user, given only "Manage project" on the second project, reads it through its own dashboard account;
+      - revoking the role gives `not_manager` on the next poll.
+    - Live on kf through the MCP tools (`verify_dash_tools.py`, kobo-dash's web and worker running from this branch on a scratch database): `add_dashboard_source` shared a second project view-only and added it, the poller read it (`ok`, 1 submission), and the widgets still read the first project.
+  - **Answered (the ⚠ under "Managed projects"):** a view-only account's asset detail lists everyone's permission rows, the owner's `manage_asset` included (kf, 2026-10-19). That is now in KB §10.
+  - **Changed from the design while building:**
+    - **No `role` on the source and no `role` claim.** The poller checks the role on every run from the asset detail it already reads, so a stored role would only go stale. That check also covers ownership moving in Kobo.
+    - **`data_version` stays a number:** the sum of the projects' versions, not a string `data_key`. Each version only goes up, so the sum changes whenever any of them does, and for one project it is that project's version, so existing payloads and tests are unchanged. Step 2's dataset caches key on the per-project versions.
+    - **`not_manager` holds until a poll confirms the role.** A Kobo outage or a refused token after `not_manager` would otherwise switch the state to `failing` or `token_refused`, and the data would be served again. The 7-day clock doesn't restart either.
+    - **Entering or leaving `not_manager` bumps `data_version`,** so open pages refetch and show the note, or the figures again.
+    - **The dashboard's state is its worst project's,** and "Updated … ago" uses the oldest last success. When the main project is `not_manager`, the page answers 409 with the reason; any other project in that state gets a status note.
+    - **`table_id` comes with step 4,** and the spec's `dataset` key with step 2. With only `main`, neither would do anything yet.
 
 Asked for (2026-10-19):
 - a dashboard can draw on **more than one Kobo project**;
@@ -80,7 +113,7 @@ A source is a row of `dashboard_sources` with an alias (`r1`, `r2`, `registry`).
 Adding a Kobo project goes through kobo-mcp, as creating a dashboard does:
 1. `add_dashboard_source(dashboard, project, alias, dry_run=True)` checks, with the caller's own token, that the caller owns the project (`owner__username`) or holds `manage_asset` on it (`permission-assignments/`, matched on the exact username, KB §10). It refuses anyone else and names the project's owner.
 2. It shares the project view-only with the caller's dashboard account, reusing `create_dashboard`'s sharing code. A manager may share, since `manage_asset` implies every permission but `partial_submissions` (KB §10). The dry run lists what will happen, and for a managed project it says the share will appear in the Kobo owner's sharing list.
-3. kobo-dash's `POST /api/dashboards/{slug}/sources` needs an assertion whose `asset` claim is that project, as `POST /api/dashboards` does now. The assertion also carries `role: "owner" | "manager"`, which kobo-dash records on the source.
+3. kobo-dash's `POST /api/dashboards/{slug}/sources` needs an assertion whose `asset` claim is that project, as `POST /api/dashboards` does now. (Built without a `role` claim: the poller checks the role itself; see "Progress".)
 
 Adding a table is the admin page's "Add a table", or `add_dashboard_source(dashboard, table=key)` for a table already in the library.
 
@@ -102,7 +135,8 @@ Example: alice owns the round 2 project on kf, and bob holds "Manage project" on
   - If not, the source goes to a new status, **`not_manager`**: "bob no longer manages this project in Kobo". Its rows stop being served (the widgets on it show that note) and polling stops, as for `no_access`.
   - It retries every 6 hours, so a restored role is picked up.
   - Unlike `no_access`, **the cached rows are deleted** after 7 days in `not_manager`: bob is no longer entitled to them, and the dashboard account's share may outlive his role.
-  - ⚠ Check on kf that the `permissions` list a view-only account reads includes other users' `manage_asset` rows.
+  - Verified on kf (2026-10-19): the `permissions` list a view-only account reads includes other users' `manage_asset` rows.
+  - Until a poll confirms the role again, `not_manager` holds even if Kobo is down or the token is refused, so the data is never served again by accident.
 - **Ownership moves:** today the next `create_dashboard` moves a project row to its new owner. With the cache per dashboard owner, nothing moves. The new owner's dashboards get their own row, and a former owner who isn't a manager becomes `not_manager` by the check above.
 - **`create_dashboard`** takes the same rule (owner or manager), so a manager can also make a dashboard whose first project is someone else's. Its result names the Kobo owner, as the dry run does.
 - **What Alice can see:** `bob_dash` in the project's sharing list in Kobo. Alice can remove it, which gives bob's source `no_access` as today.
@@ -213,7 +247,7 @@ Samples go only to the owner's admin page and the owner's own tools, never to vi
 `datasets.py` builds a dataset from its inputs' rows and forms:
 - Each step is a pass over rows, or a hash join for `lookup` and `rollup`. The forms are built alongside.
 - **Rows are cached per (dataset definition digest, the versions of every input).** Those versions are each project's `data_version` and each table's version, recursively through the datasets used. The shared per-project row cache is never changed, as with `_calculated` now.
-- The payload cache key's `data_version` becomes a **`data_key`**, a string over every source's version, and so does the page payload's `data_version`. The viewer treats it as opaque.
+- The payload cache key carries every source's version, recursively. The page payload's `data_version` stays the sum of the projects' versions, as built in step 1.
 - **Limits:** 10 sources and 10 datasets per dashboard, 300,000 input rows and 200,000 rows per dataset. A spec over a limit is refused with a clear message.
   - ⚠ Measure memory on the staging instance size. `ROW_SETS` (8) may need to become a budget in rows rather than a count of sets.
 
@@ -287,10 +321,9 @@ The agent makes the decisions, and the user confirms them.
 
 ## Data model
 
-- **`dashboard_sources(id, dashboard_id, alias, project_id?, table_id?, role?, position, created_at)`:**
+- **`dashboard_sources(id, dashboard_id, alias, project_id, position, created_at)`** (built in step 1; step 4 adds `table_id`, with `project_id` then optional):
   - unique `(dashboard_id, alias)`;
-  - a check that exactly one of `project_id` and `table_id` is set;
-  - `role` is `owner` or `manager` for a project, from the assertion.
+  - from step 4, a check that exactly one of `project_id` and `table_id` is set.
 - **`projects`:** unique on `(server, asset_uid, owner_id)` instead of `(server, asset_uid)` (see "Managed projects"); a new status `not_manager`, and `not_manager_since`.
 
   The step 1 migration backfills alias `main` from `dashboards.project_id`, then drops `dashboards.project_id` and `asset_uid`, so there is one place that says what a dashboard reads.
@@ -310,9 +343,8 @@ One step per session, branch per step, here and in kobo-mcp where noted. Each st
    - Migration: `dashboard_sources`, the backfill, dropping the old columns, and the new `projects` key. Every reader of `project_id` moves to sources (see "Data model").
    - `POST`/`DELETE /api/dashboards/{slug}/sources`.
    - kobo-mcp `add_dashboard_source` and `remove_dashboard_source`, with the owner-or-manager check; `create_dashboard` takes the same check.
-   - Managed projects: the role on the source, the poller's per-run check, `not_manager` and its 7-day purge.
+   - Managed projects: the poller's per-run check, `not_manager` and its 7-day purge.
    - The admin settings page gets a Sources card.
-   - The spec gains `dataset` on widgets, with only `main` defined, so nothing renders differently yet.
    - *Done when:*
      - every existing test passes unchanged;
      - a dashboard with two projects polls both, and a new submission in either reaches an open tab;
@@ -321,7 +353,7 @@ One step per session, branch per step, here and in kobo-mcp where noted. Each st
      - live on kf, with a second test account that only holds `manage_asset` on that project: the account adds it, the poller reads it through that account's own dashboard account, and removing `manage_asset` in Kobo gives `not_manager` on the next poll. That run answers the ⚠ under "Managed projects". kobo-mcp's `scripts/dash_fixture.py` gains `grant-manage` and `revoke-manage`.
 2. **Datasets: rounds and cleaning** (branch `datasets`).
    - `datasets.py`: inputs, append with `_round`, `_source` and `_row`, and the steps `rename`, `keep`/`drop`, `recode`, `choices`, `cast`, `set`, `coalesce`, `normalize`, `where` and `dedupe`.
-   - The form derivation, problems, the report, per-dataset `calculated`, filters with `also`, and the cache keys and `data_key`.
+   - The spec's `dataset` key (default `main`) and `dataset` on widgets; the form derivation, problems, the report, per-dataset `calculated`, filters with `also`, and the cache keys.
    - `preview_dataset` in kobo-mcp.
    - *Done when:*
      - `tests/sample_rounds.py`, two rounds worked out by hand (round 2 renames a question, changes a choice code and repeats a household), gives the expected merged counts, a bar by `_round`, and a report naming the uncovered code and the missing field;

@@ -198,7 +198,10 @@ Asked for (2026-10-18): during a team call, Claude Desktop used this MCP to read
 - **In MCP:** kobo-mcp already knows the user (`current_creds()`). Its dashboard tools call the kobo-dash API with a short-lived **signed assertion** `{srv, usr, pur: "api", aud: kobo-dash's URL, exp: 60 s}` (Ed25519; kobo-mcp holds the private key, kobo-dash the public key). The Kobo token is never sent. That keeps the §6.2 rule: tokens go only to the Kobo server.
 - **In the browser:** kobo-dash is a confidential OAuth client of kobo-mcp with one registered redirect URI. kobo-mcp's login page is the existing token-paste page (and "Log in with KoboToolbox" once that spike lands). kobo-mcp's token response for this client carries the same signed identity. kobo-dash sets its own session cookie (HttpOnly, Secure, SameSite=Lax, 12 h).
   - ⚠ The SDK's auth provider must allow a confidential client registered from config, with a custom token response. Check the installed SDK before building; if it can't, put a small `/sso/authorize` + `/sso/token` pair on kobo-mcp as custom routes that reuse `auth/login.py`.
-- **Who owns a dashboard:** the Kobo project's owner. A Kobo project always has exactly one owner (user's note, 2026-10-18), and only that owner can create dashboards of it: kobo-mcp checks the asset's `owner__username` against the caller with the caller's own token when it runs `create_dashboard`. Someone with `manage_asset` who isn't the owner is refused, with a message naming the owner. kobo-dash records `(server, username)` as the owner.
+- **Who owns a dashboard:** whoever made it, who must own the Kobo project or hold `manage_asset` on it. This changed on 2026-10-19 (`plans/datasets-plan.md`, "Managed projects"); until then managers were refused.
+  - kobo-mcp checks the asset's `owner__username`, or the caller's `manage_asset` row, with the caller's own token when it runs `create_dashboard` or `add_dashboard_source`.
+  - The poller checks the same on every run. If the role is gone, the state is `not_manager`.
+  - kobo-dash records `(server, username)` as the owner.
 
 ### The owner's dashboard account
 
@@ -226,7 +229,9 @@ Storage and use:
 
 ## Polling
 
-One job per **(server, asset)**, shared by every dashboard on that project. Its interval is the shortest one among those dashboards. A Kobo project always has exactly one owner, and only the owner can make dashboards of it, so every dashboard on a project uses the same dashboard account.
+One job per **(server, asset, dashboard owner)**, shared by every dashboard of that owner that reads the project (`dashboard_sources`). Its interval is the shortest one among those dashboards, and it reads through that owner's dashboard account.
+
+Until 2026-10-19 it was one job per (server, asset), since only the Kobo owner could make dashboards. With managers allowed, two people can have dashboards on one project, and each copy is read through its own owner's account (`plans/datasets-plan.md`, "Managed projects").
 
 - **Intervals the owner can choose:** 5 min, 15 min, 1 h (default), 6 h, daily, or manual only. Plus "refresh now" (rate-limited to once a minute). The floor is configurable (`MIN_POLL_SECONDS`, default 300). Jobs get ±10% jitter.
 - **Each run:**
@@ -396,10 +401,11 @@ The settings page edits settings; the layout is edited through MCP or in the lay
 - `owners(id, server, username, created_at, last_login_at)`, unique `(server, username)`. Built in step 1.
 - `used_assertions(jti, expires_at)`: each owner assertion works once. Built in step 1.
 - `kobo_credentials(id, owner_id, server, username, token_ciphertext, key_id, created_at, last_used_at, last_error)`, unique `(owner_id, server)`
-- `projects(id, server, asset_uid, name, deployed_version_id, cursor, data_version, last_poll_at, last_ok_at, last_error, status)`. One row per Kobo project, shared by dashboards.
+- `projects(id, owner_id, server, asset_uid, name, deployed_version_id, cursor, data_version, last_poll_at, last_ok_at, last_error, status, not_manager_since)`. One row per Kobo project and dashboard owner, unique `(server, asset_uid, owner_id)`, shared by that owner's dashboards.
+- `dashboard_sources(id, dashboard_id, alias, project_id, position)`: the projects a dashboard reads, the first being `main` (`plans/datasets-plan.md`).
 - `form_versions(project_id, version_id, content jsonb, fetched_at)`
 - `submissions(project_id, kobo_id, instance_id, submission_time, validation_status, data jsonb)`, unique `(project_id, kobo_id)`
-- `dashboards(id, slug, owner_id, project_id, spec_revision_id, access, password_hash, password_version, refresh_seconds, settings jsonb, created_at, deleted_at)`
+- `dashboards(id, slug, owner_id, spec_revision_id, access, password_hash, password_version, refresh_seconds, settings jsonb, created_at, deleted_at)`
 - `spec_revisions(id, dashboard_id, spec jsonb, author: "mcp"|"admin", note, created_at)`
 - `poll_runs(project_id, started_at, duration_ms, fetched, updated, deleted, error)`, kept for 30 days
 
@@ -533,7 +539,7 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
 - Private Kobo instances (out of scope for now, per the decision table).
 - Weights. (Calculated fields: done, see "Built after the steps"; more kinds as needed.)
 - Full repeat support: comes with datasets, see the next item.
-- **Several sources per dashboard** (joins on a shared id, appended rounds, cleaning steps, uploaded CSV tables): planned in `plans/datasets-plan.md` (2026-10-19). Its step 1 also lets managers (`manage_asset`), not only owners, make dashboards of a project, which changes "Who owns a dashboard" and "Polling" above once built.
+- **Several sources per dashboard** (joins on a shared id, appended rounds, cleaning steps, uploaded CSV tables): `plans/datasets-plan.md` (2026-10-19). Step 1 (sources, and managers as well as owners) is built; "Who owns a dashboard", "Polling" and "Data model" above say what changed.
 - A photo gallery from attachments.
 
 ## Open questions

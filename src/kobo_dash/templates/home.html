@@ -76,7 +76,7 @@
 <section id="overview">
 <h2>Overview</h2>
 <p>KoboToolbox Dashboards hosts live dashboards of <a href="https://www.kobotoolbox.org">KoboToolbox</a> projects at <code>$url</code>. You design a dashboard with your AI assistant, through the <a href="$mcp_url">KoboToolbox MCP server</a>, or in this site's layout editor, or both. This site keeps a copy of the project's submissions, refreshed on the schedule you choose, and works out every chart and number from it.</p>
-<p>Dashboards work with projects on the Global server (<code>kf.kobotoolbox.org</code>) and the EU server (<code>eu.kobotoolbox.org</code>), and only for projects you own.</p>
+<p>Dashboards work with projects on the Global server (<code>kf.kobotoolbox.org</code>) and the EU server (<code>eu.kobotoolbox.org</code>), and only for projects you own, or have <strong>Manage project</strong> permission on.</p>
 </section>
 
 <section id="start">
@@ -95,7 +95,7 @@
 
 <section id="make">
 <h2>Make a dashboard</h2>
-<p>Ask your assistant: <q>Make a dashboard of my sports survey.</q> It checks that you own the project and shows what it is about to do. Then it shares the project with your dashboard account, view-only, and makes a first layout from the form:</p>
+<p>Ask your assistant: <q>Make a dashboard of my sports survey.</q> It checks that you own the project, or manage it, and shows what it is about to do. Then it shares the project with your dashboard account, view-only, and makes a first layout from the form:</p>
 <ul>
   <li>a count of responses and a timeline of submissions;</li>
   <li>a bar chart for each choice question, and averages for number questions;</li>
@@ -254,10 +254,12 @@
 <div class="table-scroll"><table>
   <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
   <tbody>
-    <tr><td><code>create_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Make a dashboard of a project you own: shows what it will share first, then shares it view-only with your dashboard account and lays it out.</td></tr>
+    <tr><td><code>create_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Make a dashboard of a project you own or manage: shows what it will share first, then shares it view-only with your dashboard account and lays it out.</td></tr>
     <tr><td><code>generate_dashboard_layout</code> <span class="tag tag--write">Changes</span></td><td>Replace a layout with one made from the form, for all questions or some.</td></tr>
     <tr><td><code>get_dashboard</code></td><td>A dashboard's settings, data status, layout, problems against the form and what it shows as written.</td></tr>
     <tr><td><code>list_dashboards</code></td><td>Your dashboards, with their links and access.</td></tr>
+    <tr><td><code>add_dashboard_source</code> <span class="tag tag--write">Changes</span></td><td>Add another project you own or manage to a dashboard, such as a later round: shares it view-only with your dashboard account first. For now the widgets still read the first project.</td></tr>
+    <tr><td><code>remove_dashboard_source</code> <span class="tag tag--write">Changes</span></td><td>Stop a dashboard reading one of its projects. Nothing in KoboToolbox changes.</td></tr>
     <tr><td><code>update_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Add, change, move or remove widgets, pages, filters and calculated fields; set the style.</td></tr>
     <tr><td><code>set_dashboard_settings</code> <span class="tag tag--write">Changes</span></td><td>Make it public, password-protected or offline; how often it checks for new data.</td></tr>
     <tr><td><code>fetch_dashboard_boundaries</code> <span class="tag tag--write">Changes</span></td><td>Get a country's regions or districts as a map layer.</td></tr>
