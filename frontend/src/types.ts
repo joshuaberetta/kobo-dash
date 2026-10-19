@@ -59,12 +59,14 @@ export type MapPayload = Common & {
   invalid: number;
   hidden: number;
   boundary?: string | null;
+  basemap?: boolean;
 };
 
 export type ChoroplethPayload = Common & {
   type: "choropleth";
   areas: { code: string; label: string; count: number | null; pct: number | null; suppressed?: boolean }[];
   boundary: string;
+  basemap?: boolean;
   measure: "count" | "pct";
   missing?: number;
 };
@@ -148,6 +150,9 @@ export type PagePayload = {
   theme?: { preset?: string; accent?: string };
   owner?: string | null;
   logo?: string | null;
+  basemap?: Basemap | null;
 };
+
+export type Basemap = { url: string; attribution: string; attribution_url: string; max_zoom: number };
 
 export type FilterValues = Record<string, unknown>;

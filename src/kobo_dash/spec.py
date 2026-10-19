@@ -195,6 +195,8 @@ class MapOptions(Strict):
     precision: Annotated[int, Field(ge=0, le=6)] = 2
     # An uploaded boundary layer drawn as outlines under the points.
     boundary: Id | None = None
+    # Street-map tiles underneath (when the server has a tile source).
+    basemap: bool = True
 
 
 class Map(Base):
@@ -211,6 +213,8 @@ class Choropleth(Base):
     field: Xpath
     boundary: Id
     measure: Literal["count", "pct"] = "count"
+    # Off by default: shaded areas read best on a plain ground.
+    basemap: bool = False
 
 
 class Custom(Strict):

@@ -2,9 +2,9 @@
 
 | _id | q1 (agree scale) | q2 | first | second | third | loc                | area |
 |-----|------------------|----|-------|--------|-------|--------------------|------|
-| 1   | sa               | a  | swim  | golf   | tennis| 1.0001 2.0001 0 5  | N1   |
-| 2   | a                | a  | golf  | swim   |       | 1.0002 2.0002 0 5  | N1   |
-| 3   | n                | d  | swim  | tennis | golf  | 1.5 2.5 0 5        | S1   |
+| 1   | sa               | a  | swim  | golf   | tennis| -1.2921 36.8219    | N1   |
+| 2   | a                | a  | golf  | swim   |       | -1.2924 36.8217    | N1   |
+| 3   | n                | d  | swim  | tennis | golf  | -1.2600 36.8000    | S1   |
 | 4   | d                | sd | tennis|        |       | 0 0 0 0 (unset)    | S1   |
 | 5   | sa               | n  | swim  | golf   |       | nonsense           | N1   |
 | 6   |                  | a  |       |        |       |                    | XX   |
@@ -13,8 +13,8 @@ Scale sd < d < n < a < sa (levels 1-5).
 - q1 (5 answered): sa 2, a 1, n 1, d 1 -> 40/20/20/20; mean level (5+4+3+2+5)/5 = 3.8 -> a.
 - q2 (6 answered): a 3, d 1, sd 1, n 1 -> a 50.0, d 16.7, sd 16.7, n 16.7.
 - Borda 3/2/1: swim 3+2+3+3 = 11 (first 3), golf 2+3+1+2 = 8 (first 1), tennis 1+2+3 = 6 (first 1).
-- loc at precision 2: (1.0, 2.0) x2, (1.5, 2.5) x1; row 4 is an unset fix and row 5 garbled:
-  2 invalid; row 6 unanswered.
+- loc (central Nairobi) at precision 2: (-1.29, 36.82) x2, (-1.26, 36.8) x1; row 4 is an
+  unset fix and row 5 garbled: 2 invalid; row 6 unanswered.
 - area: N1 3, S1 2, XX 1 (not in the layer).
 """
 
@@ -89,9 +89,9 @@ CONTENT: dict[str, Any] = {
 }
 
 _ROWS = [
-    (1, "sa", "a", "swim", "golf", "tennis", "1.0001 2.0001 0 5", "N1"),
-    (2, "a", "a", "golf", "swim", None, "1.0002 2.0002 0 5", "N1"),
-    (3, "n", "d", "swim", "tennis", "golf", "1.5 2.5 0 5", "S1"),
+    (1, "sa", "a", "swim", "golf", "tennis", "-1.2921 36.8219 1700 5", "N1"),
+    (2, "a", "a", "golf", "swim", None, "-1.2924 36.8217 1700 5", "N1"),
+    (3, "n", "d", "swim", "tennis", "golf", "-1.2600 36.8000 1700 5", "S1"),
     (4, "d", "sd", "tennis", None, None, "0 0 0 0", "S1"),
     (5, "sa", "n", "swim", "golf", None, "nonsense", "N1"),
     (6, None, "a", None, None, None, None, "XX"),
@@ -103,8 +103,8 @@ def rows() -> list[dict[str, Any]]:
     return [{k: v for k, v in zip(KEYS, r, strict=True) if v is not None} for r in _ROWS]
 
 
-def square(code: str, name: str, lon: float, lat: float) -> dict[str, Any]:
-    ring = [[lon, lat], [lon + 1, lat], [lon + 1, lat + 1], [lon, lat + 1], [lon, lat]]
+def square(code: str, name: str, lon: float, lat: float, size: float = 0.03) -> dict[str, Any]:
+    ring = [[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size], [lon, lat]]
     return {
         "type": "Feature",
         "properties": {"pcode": code, "name": name, "secret": "x"},
@@ -115,8 +115,8 @@ def square(code: str, name: str, lon: float, lat: float) -> dict[str, Any]:
 GEOJSON = {
     "type": "FeatureCollection",
     "features": [
-        square("N1", "North", 1.5, 0.5),
-        square("S1", "South", 2.5, 1.0),
+        square("N1", "North", 36.80, -1.31),
+        square("S1", "South", 36.785, -1.28),
     ],
 }
 

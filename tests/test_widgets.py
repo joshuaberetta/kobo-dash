@@ -108,9 +108,9 @@ def test_ranking():
 def test_map_groups_points_and_drops_bad_ones():
     p = run({"id": "m", "type": "map", "field": "loc"})
     got = sorted((x["lat"], x["lon"], x["count"]) for x in p["points"])
-    assert got == [(1.0, 2.0, 2), (1.5, 2.5, 1)]
+    assert got == [(-1.29, 36.82, 2), (-1.26, 36.8, 1)]
     assert (p["n"], p["invalid"]) == (3, 2)
-    assert p["bounds"] == {"south": 1.0, "west": 2.0, "north": 1.5, "east": 2.5}
+    assert p["bounds"] == {"south": -1.29, "west": 36.8, "north": -1.26, "east": 36.82}
     exact = run({"id": "m", "type": "map", "field": "loc", "options": {"precision": 4}})
     assert len(exact["points"]) == 3
     hidden = run({"id": "m", "type": "map", "field": "loc", "min_n": 2})

@@ -272,3 +272,22 @@ svg.chart .bubble { fill: var(--series-1); fill-opacity: 0.55; stroke: var(--sur
   color: var(--text-muted); margin-top: 0.4rem; }
 .scale-legend .key { width: 22px; height: 10px; border-radius: 2px; display: inline-block; }
 iframe.custom { width: 100%; border: 0; display: block; background: transparent; }
+
+/* -- basemap ---------------------------------------------------------------- */
+.map-frame { position: relative; overflow: hidden; border-radius: 8px; background: var(--page); }
+.map-frame .tiles { position: absolute; inset: 0; }
+.map-frame .tiles img { position: absolute; max-width: none; user-select: none; }
+/* OpenStreetMap has no dark style: invert its light tiles, keeping water blue-ish. */
+.viz-dark .map-frame .tiles img { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85); }
+.map-frame svg.map-layer { position: absolute; inset: 0; }
+.with-tiles svg.chart .outline { stroke: var(--text-secondary); stroke-width: 1.5; }
+.with-tiles svg.chart .bubble { fill-opacity: 0.75; }
+svg.chart .area-shape.over-tiles { fill-opacity: 0.7; }
+.map-zoom { position: absolute; top: 8px; right: 8px; display: grid; gap: 2px; }
+.map-zoom button { width: 28px; height: 28px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface-1); cursor: pointer; font-size: 1rem; line-height: 1; }
+.map-zoom button:disabled { opacity: 0.4; cursor: default; }
+.map-credit { position: absolute; right: 0; bottom: 0; font-size: 0.7rem; padding: 1px 6px;
+  background: color-mix(in srgb, var(--surface-1) 85%, transparent); border-top-left-radius: 6px; }
+.map-credit a { color: var(--text-secondary); text-decoration: none; }
+.map-credit a:hover { text-decoration: underline; }

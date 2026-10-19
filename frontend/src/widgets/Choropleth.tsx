@@ -6,14 +6,18 @@ import { fetchBoundary, type Feature } from "../api";
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { num, pct } from "../format";
-import type { ChoroplethPayload } from "../types";
-import { boxOf, projection } from "./geo";
+import type { Basemap, ChoroplethPayload } from "../types";
+import { boxOf, fit } from "./geo";
+import { MapFrame } from "./MapFrame";
 import { useWidth } from "./useWidth";
 
-export function Choropleth({ w }: { w: ChoroplethPayload }) {
+export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Basemap | null }) {
   const tip = useTooltip();
   const [ref, width] = useWidth<HTMLDivElement>();
   const [layer, setLayer] = useState<Feature[] | null>(null);
+  const [extra, setExtra] = useState(0);
+  const tiles = w.basemap ? basemap : null;
+  const maxZoom = tiles?.max_zoom ?? 17;
   useEffect(() => {
     fetchBoundary(w.boundary).then((g) => setLayer(g.features)).catch(() => setLayer([]));
   }, [w.boundary]);
@@ -34,17 +38,18 @@ export function Choropleth({ w }: { w: ChoroplethPayload }) {
         {!!unmatched && <><dt>Not on the map</dt><dd>{unmatched} answers whose code isn't in the {w.boundary} layer</dd></>}</dl>}>
       <div ref={ref}>
         {!layer ? <div className="empty">Loading the map…</div> : !box ? <div className="empty">The {w.boundary} layer is empty or missing.</div> : (() => {
-          const proj = projection(box, width);
+          const view = fit(box, width, { maxZoom, extra });
           return (
-            <svg className="chart" width={width} height={proj.height} role="img" aria-label={w.title ?? "Map"}>
+            <MapFrame view={view} width={width} basemap={tiles} maxZoom={maxZoom}
+              zoomBy={(d) => setExtra((e) => e + d)} label={w.title ?? "Map"}>
               {layer.map((f) => {
                 const v = value(f.code);
                 const fill = v === null || v === undefined || v === 0 ? "var(--nodata)" : `var(--ord-${cls(v)})`;
                 const label = f.name ?? byCode.get(f.code)?.label ?? f.code;
-                return <path key={f.code} className="area-shape mark" d={proj.path(f.geometry)} style={{ fill }}
+                return <path key={f.code} className={`area-shape mark${tiles ? " over-tiles" : ""}`} d={view.path(f.geometry)} style={{ fill }}
                   {...tipTarget(tip, v === null || v === undefined ? "no answers" : fmt(v), label)} />;
               })}
-            </svg>
+            </MapFrame>
           );
         })()}
       </div>

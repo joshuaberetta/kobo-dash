@@ -110,7 +110,7 @@ export function App() {
           {page.rows.map((row, i) => (
             <div className="dash-row" key={i}>
               {row.map((w) => (
-                <Widget key={w.id} w={w} dark={dark} hero={i === 0 && row.length === 1 && w.type === "kpi"}
+                <Widget key={w.id} w={w} dark={dark} basemap={page.basemap ?? null} hero={i === 0 && row.length === 1 && w.type === "kpi"}
                   filters={filters} language={language} dataVersion={page.data_version} />
               ))}
             </div>

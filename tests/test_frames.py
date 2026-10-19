@@ -91,3 +91,26 @@ async def test_admin_boundary_upload(client, kobo, dash):
         follow_redirects=True,
     )
     assert "Removed the zones layer" in gone.text
+
+
+async def test_basemap_in_csp_and_payload(client, dash, monkeypatch):
+    shell = await client.get(f"/d/{dash}")
+    assert (
+        "img-src 'self' data: https://tile.openstreetmap.org;"
+        in (shell.headers["content-security-policy"])
+    )
+    page = (await client.get(f"/api/d/{dash}/page")).json()
+    assert page["basemap"]["url"] == "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    assert "OpenStreetMap" in page["basemap"]["attribution"]
+    where = page["rows"][2][0]
+    assert where["type"] == "map" and where["basemap"] is True
+    assert page["rows"][2][1]["basemap"] is False  # choropleths default to a plain ground
+
+
+async def test_no_tile_url_means_no_basemap(client, dash, monkeypatch):
+    from kobo_dash.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "tile_url", "")
+    shell = await client.get(f"/d/{dash}")
+    assert "img-src 'self' data:;" in shell.headers["content-security-policy"]
+    assert (await client.get(f"/api/d/{dash}/page")).json()["basemap"] is None

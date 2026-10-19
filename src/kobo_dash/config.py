@@ -43,6 +43,30 @@ class Settings(BaseSettings):
     max_streams: int = 5000
     max_streams_per_ip: int = 20
     stream_ping_seconds: float = 25.0
+    # The basemap under maps: an XYZ raster tile URL ({z}/{x}/{y}), its required credit
+    # line and link, and the deepest zoom offered. Empty TILE_URL turns basemaps off.
+    # Viewers' browsers fetch tiles from this host directly (CSP img-src allows it).
+    # OpenStreetMap's tile policy: https://operations.osmfoundation.org/policies/tiles/
+    tile_url: str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    tile_attribution: str = "© OpenStreetMap contributors"
+    tile_attribution_url: str = "https://www.openstreetmap.org/copyright"
+    tile_max_zoom: int = 17
+
+    @property
+    def tile_origin(self) -> str | None:
+        parts = urlsplit(self.tile_url)
+        return f"https://{parts.netloc}" if parts.scheme == "https" and parts.netloc else None
+
+    @property
+    def basemap(self) -> dict | None:
+        if not self.tile_origin:
+            return None
+        return {
+            "url": self.tile_url,
+            "attribution": self.tile_attribution,
+            "attribution_url": self.tile_attribution_url,
+            "max_zoom": self.tile_max_zoom,
+        }
 
     @field_validator("database_url")
     @classmethod

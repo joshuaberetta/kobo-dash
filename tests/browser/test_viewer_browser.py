@@ -9,6 +9,7 @@ so the open page must update by itself.
 """
 
 import asyncio
+import base64
 import json
 import os
 import socket
@@ -28,6 +29,11 @@ from tests import helpers
 from tests.sample import CONTENT, rows
 
 pytestmark = pytest.mark.browser
+# A blank 256x256 PNG standing in for map tiles, so tests send nothing to OpenStreetMap.
+TILE_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAQAAAAEAAQMAAABmvDolAAAAA1BMVEXl5eXGIp3FAAAAH0lEQVRo3u3BAQ0AAADCoPdPbQ43"
+    "oAAAAAAAAAAAvg0hAAABmmDh1QAAAABJRU5ErkJggg=="
+)
 ROOT = Path(__file__).parents[2]
 SPEC = json.loads((ROOT / "examples/sports-survey.json").read_text())
 SHOTS = Path(os.environ.get("SCREENSHOTS", "/tmp/kobo-dash-shots"))
@@ -194,6 +200,18 @@ async def test_more_widgets(server, kobo):
         page = await browser.new_page(viewport={"width": 1280, "height": 900})
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
+        tile_requests: list[dict] = []
+
+        async def tile(route):
+            tile_requests.append(
+                {"url": route.request.url, "referer": route.request.headers.get("referer")}
+            )
+            if os.environ.get("REAL_TILES"):  # a manual look at the real thing
+                await route.continue_()
+            else:
+                await route.fulfill(body=TILE_PNG, content_type="image/png")
+
+        await page.route("https://tile.openstreetmap.org/**", tile)
         await page.goto(f"{server}/d/{d.slug}")
         await expect(page.get_by_text("How people feel")).to_be_visible()
         await expect(page.locator(".matrix-row")).to_have_count(2)
@@ -206,8 +224,33 @@ async def test_more_widgets(server, kobo):
         await expect(
             page.locator(".figure", has_text="Answers by area").locator("path.area-shape")
         ).to_have_count(2)
+        # The point map sits on OpenStreetMap tiles, sending only our origin as Referer.
+        where = page.locator(".figure", has_text="Where answers came from")
+        await expect(where.locator(".tiles img").first).to_be_visible()
+        await expect(where.get_by_role("link", name="© OpenStreetMap contributors")).to_be_visible()
+        assert tile_requests and all(r["referer"] == f"{server}/" for r in tile_requests), (
+            tile_requests[:2]
+        )
+        zoom = lambda: where.locator(".tiles img").first.get_attribute("src")  # noqa: E731
+        before = int((await zoom()).split("/")[-3])
+        await where.get_by_role("button", name="Zoom in").click()
+        await expect(where.locator(f".tiles img[src*='.org/{before + 1}/']").first).to_be_attached()
+        # The choropleth defaults to no basemap.
+        areas = page.locator(".figure", has_text="Answers by area")
+        assert await areas.locator(".tiles img").count() == 0
         frame = page.frame_locator("iframe.custom")
         await expect(frame.locator("#out")).to_have_text("Top: Swim", timeout=10_000)
+        if os.environ.get("REAL_TILES"):
+            await where.get_by_role("button", name="Zoom out").click()
+            # A poll, not wait_for_function: the page's CSP forbids its string eval.
+            loaded = (
+                "() => [...document.querySelectorAll('.tiles img')]"
+                ".every(i => i.complete && i.naturalWidth > 0)"
+            )
+            for _ in range(40):
+                if await page.evaluate(loaded):
+                    break
+                await page.wait_for_timeout(500)
         await page.locator(".figure", has_text="Made by hand").screenshot(
             path=str(SHOTS / "custom-frame.png")
         )

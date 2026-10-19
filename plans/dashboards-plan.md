@@ -1,6 +1,6 @@
 # Live dashboards from Kobo projects — Plan
 
-Status: **all build steps (0–7) done** (2026-10-19). What's left is under "Later" and "Open questions"; deploying steps 3–7 to staging is a merge away (see the README). This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
+Status: **all build steps (0–7) done** (2026-10-19), plus the map basemap (2026-10-19). What's left is under "Later" and "Open questions"; deploying steps 3–7 to staging is a merge away (see the README). This file lives in `kobo-dash`; kobo-mcp's `plans/dashboards-plan.md` points here. kobo-mcp holds the sign-in routes (`auth/sso.py`), the step 0 script (`scripts/verify_dash.py`) and, in step 7, the MCP tools. Section numbers such as §5.1 refer to kobo-mcp's `docs/kobo-api-knowledge-base.md`.
 
 Progress:
 - **Step 0: done** (2026-10-18). See the step's entry under "Build order".
@@ -459,10 +459,24 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
 7. **MCP tools** in kobo-mcp, including the generator and the confirm-gated delete. **Done 2026-10-19** (see Progress).
    - *Done when* a fresh project goes from "make me a dashboard of this project" to a live, auto-refreshing public dashboard in one chat, with no manual step except setting access.
 
+## Built after the steps
+
+- **Basemap under maps** (2026-10-19, user's choice of tiles: **OpenStreetMap**). Branch `basemap`.
+  - Point maps get OSM raster tiles underneath by default (`map.options.basemap`, true). Choropleths can have them (`choropleth.basemap`, false by default, since shaded areas read best on a plain ground; the fills turn translucent over tiles).
+  - **Projection:** maps now use Web Mercator, as the tiles do, instead of the earlier equirectangular projection, so points, boundary layers and tiles line up. A view fits the data at the deepest whole zoom, up to `TILE_MAX_ZOOM` (17), and has + and − buttons.
+  - **OSM's tile policy** (operations.osmfoundation.org/policies/tiles):
+    - Tiles are plain `<img>` elements with `referrerpolicy="strict-origin"`, so the policy's required Referer is sent, but only as our origin, never the dashboard's link (the page itself is `no-referrer`).
+    - The credit line "© OpenStreetMap contributors" links to their copyright page and is always visible.
+    - Tiles are lazy-loaded and cached by the browser.
+  - **Dark mode:** OSM has no dark style, so its tiles are inverted with a CSS filter.
+  - **Settings:** `TILE_URL` (an XYZ template; empty turns basemaps off), `TILE_ATTRIBUTION`, `TILE_ATTRIBUTION_URL` and `TILE_MAX_ZOOM`. The viewer's CSP `img-src` allows exactly the tile host.
+  - **Privacy:** viewers' browsers fetch tiles from the tile host, which sees their IP address and the area each map shows (not the answers, nor the dashboard's link). Point precision still decides how exact the dots are.
+  - **Before production:** OSM's policy discourages heavy app traffic. A busy production deployment should move to a provider meant for it, or to self-hosted tiles, by changing `TILE_URL` and the credit line.
+  - **Tests:** 157 unit tests; the CSP and payload, and no basemap without a `TILE_URL`. The browser test serves stand-in tiles, so the suite sends nothing to OSM. It checks the tiles, the Referer (our origin only), the credit line, that zooming in loads the next zoom's tiles, and that the choropleth has no tiles by default. `REAL_TILES=1` fetches real tiles for a look. That was checked by eye in both themes, with `tests/sample2.py`'s points moved to Nairobi so the tiles show a city.
+
 ## Later
 
 - `preview_dashboard` as an MCP App.
-- A tile basemap under maps (needs an allowed tile host in the viewer's CSP).
 - A webhook accelerator for near-instant updates.
 - A visual layout editor in the admin page.
 - PDF and PNG export (ven-eq-rna's Typst report and server-side SVG charts).

@@ -1,42 +1,51 @@
 // Where answers came from: grouped cells as dots sized by count (area, not radius),
-// with the owner's boundary layer as outlines when there is one.
+// with a ring in the surface colour so they read on the basemap, and the owner's
+// boundary layer as outlines when there is one.
 import { useEffect, useState } from "react";
 import { fetchBoundary, type Feature } from "../api";
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { num } from "../format";
-import type { MapPayload } from "../types";
-import { boxOf, projection, union } from "./geo";
+import type { Basemap, MapPayload } from "../types";
+import { boxOf, fit, union } from "./geo";
+import { MapFrame } from "./MapFrame";
 import { useWidth } from "./useWidth";
 
-export function MapPoints({ w }: { w: MapPayload }) {
+const NEAR = ["100 km", "10 km", "1 km", "100 m", "10 m", "1 m", "10 cm"];
+
+export function MapPoints({ w, basemap }: { w: MapPayload; basemap: Basemap | null }) {
   const tip = useTooltip();
   const [ref, width] = useWidth<HTMLDivElement>();
   const [layer, setLayer] = useState<Feature[]>([]);
+  const [extra, setExtra] = useState(0);
   useEffect(() => {
     if (w.boundary) fetchBoundary(w.boundary).then((g) => setLayer(g.features)).catch(() => setLayer([]));
   }, [w.boundary]);
+  const tiles = w.basemap !== false ? basemap : null;
+  const maxZoom = tiles?.max_zoom ?? 17;
   const box = union(w.bounds, boxOf(layer));
   const max = Math.max(1, ...w.points.map((p) => p.count));
   return (
     <Figure title={w.title} note={w.note}
       table={{ head: ["Latitude", "Longitude", "Count"], rows: w.points.map((p) => [p.lat, p.lon, p.count]) }}
-      details={<dl><dt>Grouping</dt><dd>Points rounded to {w.precision} decimal places (about {["100 km", "10 km", "1 km", "100 m", "10 m", "1 m", "10 cm"][w.precision]}).</dd>
+      details={<dl><dt>Grouping</dt><dd>Points rounded to {w.precision} decimal places (about {NEAR[w.precision]}).</dd>
         {!!w.invalid && <><dt>Unreadable</dt><dd>{w.invalid} locations</dd></>}
-        {!!w.hidden && <><dt>Hidden</dt><dd>{w.hidden} in cells smaller than the minimum group size</dd></>}</dl>}>
+        {!!w.hidden && <><dt>Hidden</dt><dd>{w.hidden} in cells smaller than the minimum group size</dd></>}
+        {tiles && <><dt>Map</dt><dd>{tiles.attribution}</dd></>}</dl>}>
       <div ref={ref}>
         {!box ? <div className="empty">No locations yet.</div> : (() => {
-          const proj = projection(box, width);
+          const view = fit(box, width, { maxZoom, extra });
           return (
-            <svg className="chart" width={width} height={proj.height} role="img" aria-label={w.title ?? "Map"}>
-              {layer.map((f) => <path key={f.code} className="outline" d={proj.path(f.geometry)} />)}
+            <MapFrame view={view} width={width} basemap={tiles} maxZoom={maxZoom}
+              zoomBy={(d) => setExtra((e) => e + d)} label={w.title ?? "Map"}>
+              {layer.map((f) => <path key={f.code} className="outline" d={view.path(f.geometry)} />)}
               {w.points.map((p) => {
-                const [x, y] = proj.project(p.lon, p.lat);
-                const r = 4 + 10 * Math.sqrt(p.count / max);
+                const [x, y] = view.project(p.lon, p.lat);
+                const r = 5 + 10 * Math.sqrt(p.count / max);
                 return <circle key={`${p.lat},${p.lon}`} className="bubble mark" cx={x} cy={y} r={r}
                   {...tipTarget(tip, num(p.count), `${p.lat}, ${p.lon}`)} />;
               })}
-            </svg>
+            </MapFrame>
           );
         })()}
       </div>

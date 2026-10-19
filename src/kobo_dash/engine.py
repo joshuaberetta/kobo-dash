@@ -751,6 +751,7 @@ def geo_map(
         invalid=invalid,
         hidden=sum(cells[k] for k in small),
         boundary=w.options.boundary,
+        basemap=w.options.basemap,
         denominator={"kind": "submissions", "value": n},
     )
 
@@ -778,6 +779,7 @@ def choropleth(
         language,
         areas=areas,
         boundary=w.boundary,
+        basemap=w.basemap,
         measure=w.measure,
         n=total,
         missing=len(rows) - total,

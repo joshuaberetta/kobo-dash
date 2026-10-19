@@ -36,12 +36,18 @@ from kobo_dash.pages import esc
 
 SHELL = files("kobo_dash").joinpath("viewer/index.html")
 _JSON = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
-VIEWER_CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+_CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:{tiles}; "
     "font-src 'self'; connect-src 'self'; frame-src 'self'; form-action 'self'; "
     "frame-ancestors 'none'; "
     "base-uri 'none'"
 )
+
+
+def viewer_csp() -> str:
+    """The viewer page's CSP; img-src also allows the basemap's tile host, if any."""
+    origin = get_settings().tile_origin
+    return _CSP.format(tiles=f" {origin}" if origin else "")
 
 
 def _headers(d: Dashboard | None = None) -> dict[str, str]:
@@ -54,10 +60,10 @@ def _headers(d: Dashboard | None = None) -> dict[str, str]:
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
         "Cache-Control": "no-store",
-        "Content-Security-Policy": VIEWER_CSP,
+        "Content-Security-Policy": viewer_csp(),
     }
     if embed:
-        headers["Content-Security-Policy"] = VIEWER_CSP.replace(
+        headers["Content-Security-Policy"] = viewer_csp().replace(
             "frame-ancestors 'none'", "frame-ancestors 'self' " + " ".join(embed)
         )
     else:
@@ -171,7 +177,7 @@ async def page(request: Request) -> JSONResponse:
         filters = _filters(request)
         async with db.session() as s:
             body = await views.page(s, d, q.get("page"), filters, q.get("language"))
-        body = {**body, "logo": settings.logo_url(d)}
+        body = {**body, "logo": settings.logo_url(d), "basemap": get_settings().basemap}
     except views.NotReady as exc:
         return _error(409, str(exc))
     except engine.BadFilter as exc:

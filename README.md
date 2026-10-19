@@ -80,6 +80,15 @@ assertions (kobo-mcp `auth/sso.py`), and kobo-dash checks them with `DASH_PUBLIC
 
 Each assertion works once (`used_assertions`), lives 60 s, and must be for kf or eu.
 
+## Maps and tiles
+
+Point maps (and choropleths that ask for it) draw OpenStreetMap tiles underneath:
+`TILE_URL`, `TILE_ATTRIBUTION`, `TILE_ATTRIBUTION_URL` and `TILE_MAX_ZOOM` in
+`config.py`; an empty `TILE_URL` turns basemaps off. Viewers' browsers fetch the tiles
+from that host directly, sending only this site's origin as the Referer. OSM's tile
+policy discourages heavy traffic, so a busy production deployment should switch to a
+tile provider meant for it (or self-hosted tiles) through the same settings.
+
 ## Deploying steps 3–7
 
 Merging into `main` deploys web, the poller and the pre-deploy migrations (`0003`–`0006`)

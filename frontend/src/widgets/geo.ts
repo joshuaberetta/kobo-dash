@@ -1,9 +1,11 @@
-// A plain equirectangular projection fitted to a box, with latitude scaled by its
-// cosine so shapes keep their proportions at the box's middle. No basemap tiles: the
-// page loads nothing from other hosts.
+// Web Mercator, as raster map tiles use, so points, boundary layers and tiles line up.
+// fit() picks the deepest whole zoom that shows the whole box (capped), centres it,
+// and lists the 256 px tiles that cover the view.
 import type { Feature } from "../api";
 
 export type Box = { south: number; west: number; north: number; east: number };
+const TILE = 256;
+const MAX_LAT = 85.0511;
 
 export function boxOf(features: Feature[]): Box | null {
   let s = 90, w = 180, n = -90, e = -180;
@@ -23,19 +25,62 @@ export function union(a: Box | null, b: Box | null): Box | null {
     north: Math.max(a.north, b.north), east: Math.max(a.east, b.east) };
 }
 
-export function projection(box: Box, width: number, pad = 12) {
-  const k = Math.cos((((box.north + box.south) / 2) * Math.PI) / 180) || 1;
-  const spanX = Math.max(1e-6, (box.east - box.west) * k);
-  const spanY = Math.max(1e-6, box.north - box.south);
-  const scale = (width - 2 * pad) / spanX;
-  const height = Math.min(520, Math.max(160, spanY * scale + 2 * pad));
-  const s2 = Math.min(scale, (height - 2 * pad) / spanY);
-  const ox = (width - spanX * s2) / 2;
-  const oy = (height - spanY * s2) / 2;
-  const project = (lon: number, lat: number): [number, number] => [ox + (lon - box.west) * k * s2, oy + (box.north - lat) * s2];
+/** World pixel coordinates at zoom z. */
+function world(lon: number, lat: number, z: number): [number, number] {
+  const size = TILE * 2 ** z;
+  const phi = (Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * Math.PI) / 180;
+  return [((lon + 180) / 360) * size, ((1 - Math.log(Math.tan(phi) + 1 / Math.cos(phi)) / Math.PI) / 2) * size];
+}
+
+export type View = {
+  zoom: number;
+  height: number;
+  project: (lon: number, lat: number) => [number, number];
+  path: (geometry: Feature["geometry"]) => string;
+  tiles: { key: string; x: number; y: number; left: number; top: number }[];
+  minZoom: number;
+};
+
+/** The view of `box` in a `width` px wide frame; `extra` zooms in or out from the fit. */
+export function fit(box: Box, width: number, opts: { maxZoom: number; extra?: number; pad?: number }): View {
+  const pad = opts.pad ?? 24;
+  const height = Math.round(Math.min(520, Math.max(240, width * 0.62)));
+  let fitted = 2;
+  for (let z = opts.maxZoom; z >= 0; z--) {
+    const [x0, y0] = world(box.west, box.north, z);
+    const [x1, y1] = world(box.east, box.south, z);
+    if (x1 - x0 <= width - 2 * pad && y1 - y0 <= height - 2 * pad) {
+      fitted = z;
+      break;
+    }
+  }
+  // A single place (zero-size box) would fit at any zoom: stay at a town's scale.
+  if (box.east - box.west < 1e-9 && box.north - box.south < 1e-9) fitted = Math.min(fitted, 12);
+  const zoom = Math.max(0, Math.min(opts.maxZoom, fitted + (opts.extra ?? 0)));
+  const [cx0, cy0] = world(box.west, box.north, zoom);
+  const [cx1, cy1] = world(box.east, box.south, zoom);
+  const ox = (cx0 + cx1) / 2 - width / 2;
+  const oy = (cy0 + cy1) / 2 - height / 2;
+  const project = (lon: number, lat: number): [number, number] => {
+    const [x, y] = world(lon, lat, zoom);
+    return [x - ox, y - oy];
+  };
   const path = (geometry: Feature["geometry"]) => {
     const rings: number[][][] = geometry.type === "Polygon" ? geometry.coordinates : geometry.coordinates.flat();
     return rings.map((ring) => ring.map(([lon, lat], i) => `${i ? "L" : "M"}${project(lon, lat).map((v) => v.toFixed(1)).join(" ")}`).join(" ") + "Z").join(" ");
   };
-  return { project, path, height };
+  const n = 2 ** zoom;
+  const tiles = [];
+  for (let ty = Math.floor(oy / TILE); ty * TILE < oy + height; ty++) {
+    if (ty < 0 || ty >= n) continue;
+    for (let tx = Math.floor(ox / TILE); tx * TILE < ox + width; tx++) {
+      const x = ((tx % n) + n) % n; // wrap around the antimeridian
+      tiles.push({ key: `${zoom}/${tx}/${ty}`, x, y: ty, left: tx * TILE - ox, top: ty * TILE - oy });
+    }
+  }
+  return { zoom, height, project, path, tiles, minZoom: Math.max(0, fitted - 3) };
+}
+
+export function tileUrl(template: string, z: number, x: number, y: number): string {
+  return template.replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y));
 }
