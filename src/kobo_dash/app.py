@@ -88,6 +88,8 @@ def build_app() -> Starlette:
         Route("/api/d/{slug}/boundaries/{key}", viewer.boundary, methods=["GET"]),
         Route("/admin/d/{slug}/boundaries", admin.upload_boundary, methods=["POST"]),
         Route("/admin/d/{slug}/boundaries/remove", admin.remove_boundary, methods=["POST"]),
+        Route("/admin/d/{slug}/boundaries/fetch", admin.fetch_boundary, methods=["POST"]),
+        Route("/api/dashboards/{slug}/boundaries", api.fetch_boundaries, methods=["POST"]),
         Route("/api/dashboards/{slug}/settings", api.patch_settings, methods=["PATCH"]),
         Route("/d/{slug}", viewer.show, methods=["GET"]),
         Route("/d/{slug}/password", viewer.password, methods=["POST"]),

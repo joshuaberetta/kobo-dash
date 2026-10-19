@@ -11,7 +11,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
-from kobo_dash import engine
+from kobo_dash import engine, geo
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
 
@@ -24,7 +24,10 @@ _SOURCE_KINDS = {
     "ratio": {forms.NUMBER},
     "count_selected": {forms.SELECT_MULTIPLE},
     "duration": {forms.DATE},
+    "area": {forms.GEO},
 }
+# Boundary layers' indexes by key, for area fields (views builds them per layer version).
+Areas = dict[str, geo.Index]
 
 
 def key(c: Any) -> str:
@@ -35,9 +38,12 @@ def _band_names(c: specs.Bands) -> list[str]:
     return [b.value or str(i + 1) for i, b in enumerate(c.bands)]
 
 
-def question(c: Any, language: str | None) -> forms.Question:
+def question(c: Any, language: str | None, areas: Areas | None = None) -> forms.Question:
     label = engine.text_for(c.label, language) or c.id
-    if c.kind == "cases":
+    if c.kind == "area":
+        index = (areas or {}).get(c.boundary)
+        choices = dict(index.names) if index else {}
+    elif c.kind == "cases":
         choices = {x.value: engine.text_for(x.label, language) or x.value for x in c.cases}
         if c.otherwise is not None:
             choices[c.otherwise.value] = (
@@ -53,13 +59,13 @@ def question(c: Any, language: str | None) -> forms.Question:
     return forms.Question(key(c), CALCULATED, forms.SELECT_ONE, label, key(c), choices=choices)
 
 
-def form(spec: specs.Spec, f: forms.Form) -> forms.Form:
+def form(spec: specs.Spec, f: forms.Form, areas: Areas | None = None) -> forms.Form:
     """The form with the spec's calculated fields as questions, in its language."""
     if not spec.calculated:
         return f
     questions = dict(f.questions)
     for c in spec.calculated:
-        questions[key(c)] = question(c, f.language)
+        questions[key(c)] = question(c, f.language, areas)
     return replace(f, questions=questions)
 
 
@@ -70,17 +76,22 @@ def _sources(c: Any) -> list[str]:
         return list(c.fields)
     if c.kind == "duration":
         return [c.start, c.end]
-    return [c.field]
+    return [c.field]  # bands, count_selected, area
 
 
-def check(spec: specs.Spec, f: forms.Form) -> tuple[list[str], forms.Form]:
+def check(
+    spec: specs.Spec, f: forms.Form, boundaries: dict[str, Any] | None = None
+) -> tuple[list[str], forms.Form]:
     """Problems with the calculated fields' sources (missing, in a repeat, the wrong
-    type, or a calculated field not defined before), and the form with them added."""
+    type, a calculated field not defined before, a boundary layer that doesn't exist
+    when `boundaries` is known), and the form with them added."""
     problems: list[str] = []
     questions = dict(f.questions)
     so_far = replace(f, questions=questions)
     for c in spec.calculated:
         where = f"calculated {c.id}"
+        if c.kind == "area" and boundaries is not None and c.boundary not in boundaries:
+            problems.append(f"{where}: there is no boundary layer {c.boundary!r}; add it first.")
         for x in _sources(c):
             q = so_far.get(x)
             if q is None and x.startswith(specs.CALC_PREFIX):
@@ -110,8 +121,12 @@ def _round(x: float) -> float:
     return round(x, 6)
 
 
-def value(c: Any, row: engine.Row, f: forms.Form) -> Any:
+def value(c: Any, row: engine.Row, f: forms.Form, areas: Areas | None = None) -> Any:
     """One submission's value of a calculated field (None: no value)."""
+    if c.kind == "area":
+        index = (areas or {}).get(c.boundary)
+        at = engine.point(engine.raw(row, c.field))
+        return index.find(*at) if index is not None and at is not None else None
     if c.kind == "cases":
         for x in c.cases:
             if all(engine.matches(row, w, f) for w in x.when):
@@ -148,7 +163,9 @@ def value(c: Any, row: engine.Row, f: forms.Form) -> Any:
     return _round(a / b * (100 if c.percent else 1))
 
 
-def rows(spec: specs.Spec, f: forms.Form, data: list[engine.Row]) -> list[engine.Row]:
+def rows(
+    spec: specs.Spec, f: forms.Form, data: list[engine.Row], areas: Areas | None = None
+) -> list[engine.Row]:
     """The rows with the calculated fields' values added (new dicts; the cached rows
     are shared). `f` is the form from `form()`."""
     if not spec.calculated:
@@ -157,7 +174,7 @@ def rows(spec: specs.Spec, f: forms.Form, data: list[engine.Row]) -> list[engine
     for r in data:
         row = dict(r)
         for c in spec.calculated:
-            v = value(c, row, f)
+            v = value(c, row, f, areas)
             if v is not None:
                 row[key(c)] = v
         out.append(row)

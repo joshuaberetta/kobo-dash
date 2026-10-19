@@ -359,8 +359,20 @@ class Duration(Strict):
     unit: Literal["minutes", "hours", "days"] = "minutes"
 
 
+class Area(Strict):
+    """The area of an uploaded or fetched boundary layer that a location lies in, found
+    offline (geo.py): a category per area, named by the area's code, labelled by its
+    name. So it joins a choropleth on the same layer."""
+
+    id: Id
+    kind: Literal["area"]
+    label: Text | None = None
+    field: Xpath = "_geolocation"
+    boundary: Id
+
+
 Calculated = Annotated[
-    Cases | Bands | Arithmetic | CountSelected | Duration, Field(discriminator="kind")
+    Cases | Bands | Arithmetic | CountSelected | Duration | Area, Field(discriminator="kind")
 ]
 
 
@@ -462,7 +474,7 @@ def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None =
     # late import: calc.py computes with the engine, which uses this module.)
     from kobo_dash import calc
 
-    problems, form = calc.check(spec, form)
+    problems, form = calc.check(spec, form, boundaries)
 
     def field(where: str, xpath: str, kinds: set[str] | None = None) -> None:
         q = form.get(xpath)

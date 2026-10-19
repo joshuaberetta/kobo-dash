@@ -175,7 +175,7 @@ async def load(request: Request) -> Response:
             try:
                 f = await views.form(s, p, spec.language if spec else None)
                 if spec is not None:
-                    f = calc.form(spec, f)
+                    f = calc.form(spec, f, (await views.areas(s, d, spec))[0])
             except views.NotReady:
                 f = None
         layers = await boundaries.layers(s, d)

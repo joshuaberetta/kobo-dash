@@ -10,7 +10,9 @@ never reach viewers.
 import json
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
+import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +21,30 @@ from kobo_dash.models import Boundary, Dashboard
 MAX_BYTES = 3_000_000
 MAX_FEATURES = 5000
 KEY = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
-NAME_PROPERTIES = ("name", "NAME", "Name", "label", "admin1Name_en", "ADM1_EN", "ADM2_EN")
+NAME_PROPERTIES = (
+    "name",
+    "NAME",
+    "Name",
+    "label",
+    "shapeName",
+    "admin1Name_en",
+    "ADM1_EN",
+    "ADM2_EN",
+)
+# geoBoundaries (CC BY 4.0 / open licences, per country): its API, and the GitHub hosts
+# its files are served from. A fetch sends only the country code and level.
+GB_API = "https://www.geoboundaries.org/api/current/gbOpen/{iso}/{level}/"
+GB_HOSTS = {
+    "www.geoboundaries.org",
+    "github.com",
+    "raw.githubusercontent.com",
+    "media.githubusercontent.com",
+    "objects.githubusercontent.com",
+}
+MAX_DOWNLOAD = 25_000_000
+MAX_COUNTRIES = 10
+ISO3 = re.compile(r"^[A-Z]{3}$")
+LEVELS = ("ADM0", "ADM1", "ADM2", "ADM3", "ADM4")
 
 
 class BoundaryProblem(Exception):
@@ -41,6 +66,10 @@ def parse(raw: bytes, code_property: str) -> dict[str, Any]:
         data = json.loads(raw)
     except ValueError:
         raise BoundaryProblem("The file isn't JSON. Upload GeoJSON.") from None
+    return _features(data, code_property)
+
+
+def _features(data: Any, code_property: str) -> dict[str, Any]:
     if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
         raise BoundaryProblem("Upload a GeoJSON FeatureCollection.")
     features = data.get("features")
@@ -83,13 +112,16 @@ async def save(s: AsyncSession, d: Dashboard, key: str, raw: bytes, code_propert
     code_property = code_property.strip()
     if not code_property:
         raise BoundaryProblem("Name the property that holds the codes.")
-    parsed = parse(raw, code_property)
-    layer = await s.scalar(
-        select(Boundary).where(Boundary.dashboard_id == d.id, Boundary.key == key)
-    )
-    if layer is None:
-        layer = Boundary(dashboard_id=d.id, key=key)
-        s.add(layer)
+    return await _store(s, d, key, parse(raw, code_property), code_property)
+
+
+async def _store(
+    s: AsyncSession, d: Dashboard, key: str, parsed: dict[str, Any], code_property: str
+) -> Boundary:
+    # A new row each time, so its id names this version (views caches indexes by it).
+    await s.execute(delete(Boundary).where(Boundary.dashboard_id == d.id, Boundary.key == key))
+    layer = Boundary(dashboard_id=d.id, key=key)
+    s.add(layer)
     layer.code_property = code_property
     layer.features = len(parsed["features"])
     layer.geojson = {"features": parsed["features"]}
@@ -120,3 +152,82 @@ async def geometry(s: AsyncSession, d: Dashboard, key: str) -> dict[str, Any] | 
     return await s.scalar(
         select(Boundary.geojson).where(Boundary.dashboard_id == d.id, Boundary.key == key)
     )
+
+
+# -- fetching from geoBoundaries ----------------------------------------------------
+
+
+async def _allowed(request: httpx.Request) -> None:
+    if request.url.scheme != "https" or request.url.host not in GB_HOSTS:
+        raise BoundaryProblem("geoBoundaries sent us somewhere unexpected; try again later.")
+
+
+async def _get(client: httpx.AsyncClient, url: str) -> bytes:
+    async with client.stream("GET", url) as resp:
+        if resp.status_code == 404:
+            raise BoundaryProblem("geoBoundaries has no such layer.")
+        if resp.status_code != 200:
+            raise BoundaryProblem(f"geoBoundaries answered {resp.status_code}; try again later.")
+        body = bytearray()
+        async for chunk in resp.aiter_bytes():
+            body += chunk
+            if len(body) > MAX_DOWNLOAD:
+                raise BoundaryProblem("That layer is too large; choose a coarser level.")
+        return bytes(body)
+
+
+def _code_property(features: list[dict[str, Any]]) -> str:
+    """ISO 3166-2 codes where every area has a distinct one, else geoBoundaries' ids."""
+    isos = [(f.get("properties") or {}).get("shapeISO") for f in features]
+    return "shapeISO" if all(isos) and len(set(isos)) == len(isos) else "shapeID"
+
+
+async def download(countries: list[str], level: str) -> dict[str, Any]:
+    """Simplified admin boundaries for the countries (ISO 3166-1 alpha-3) at a level,
+    as one layer: {features, code_property, source}."""
+    countries = list(dict.fromkeys(c.strip().upper() for c in countries if c.strip()))
+    if not countries or len(countries) > MAX_COUNTRIES:
+        raise BoundaryProblem(f"Name 1 to {MAX_COUNTRIES} countries.")
+    bad = [c for c in countries if not ISO3.match(c)]
+    if bad:
+        raise BoundaryProblem(f"Use three-letter country codes (KEN, UGA): not {', '.join(bad)}.")
+    if level not in LEVELS:
+        raise BoundaryProblem("Choose a level from ADM0 (country) to ADM4.")
+    features: list[dict[str, Any]] = []
+    sources = []
+    hooks = {"request": [_allowed]}
+    timeout = httpx.Timeout(30.0, connect=10.0)
+    async with httpx.AsyncClient(follow_redirects=True, timeout=timeout, event_hooks=hooks) as c:
+        for iso in countries:
+            try:
+                meta = json.loads(await _get(c, GB_API.format(iso=iso, level=level)))
+                url = meta.get("simplifiedGeometryGeoJSON") if isinstance(meta, dict) else None
+                if not isinstance(url, str) or urlsplit(url).hostname not in GB_HOSTS:
+                    raise BoundaryProblem(f"geoBoundaries has no {level} layer for {iso}.")
+                data = json.loads(await _get(c, url))
+            except httpx.HTTPError:
+                raise BoundaryProblem("geoBoundaries can't be reached; try again later.") from None
+            except ValueError:
+                raise BoundaryProblem(
+                    f"geoBoundaries sent something unreadable for {iso}."
+                ) from None
+            got = data.get("features") if isinstance(data, dict) else None
+            if not isinstance(got, list) or not got:
+                raise BoundaryProblem(f"geoBoundaries has no {level} areas for {iso}.")
+            features += got
+            sources.append(
+                f"{meta.get('boundaryName', iso)} {level}: {meta.get('boundarySource', '')}"
+            )
+    prop = _code_property(features)
+    parsed = _features({"type": "FeatureCollection", "features": features}, prop)
+    return {**parsed, "code_property": prop, "source": "; ".join(sources)}
+
+
+async def fetch(
+    s: AsyncSession, d: Dashboard, key: str, countries: list[str], level: str
+) -> Boundary:
+    """Fetch geoBoundaries' layer and save it under `key`."""
+    if not KEY.match(key):
+        raise BoundaryProblem("The layer's key is letters, numbers, - and _ (e.g. counties).")
+    got = await download(countries, level)
+    return await _store(s, d, key, got, got["code_property"])

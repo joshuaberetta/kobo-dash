@@ -235,6 +235,40 @@ async def refresh_dashboard(request: Request) -> JSONResponse:
 MAX_SPEC = 512_000
 
 
+async def fetch_boundaries(request: Request) -> JSONResponse:
+    """Fetch a geoBoundaries layer (countries, level) into the dashboard under `key`."""
+    try:
+        body = await _json(request)
+        countries = body.get("countries")
+        if isinstance(countries, str):
+            countries = [countries]
+        if not isinstance(countries, list) or not all(isinstance(c, str) for c in countries):
+            return _error(400, 'Send {"countries": ["KEN"], "level": "ADM1", "key": "counties"}.')
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            layer = await boundaries.fetch(
+                s, d, str(body.get("key", "")), countries, str(body.get("level", ""))
+            )
+            names = sorted(
+                str(f.get("name") or f["code"]) for f in (layer.geojson or {}).get("features", [])
+            )
+            return _ok(
+                {
+                    "key": layer.key,
+                    "areas": layer.features,
+                    "code_property": layer.code_property,
+                    "examples": names[:10],
+                }
+            )
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+    except boundaries.BoundaryProblem as exc:
+        return _error(400, str(exc))
+
+
 def _problems(exc: ValidationError) -> list[str]:
     """pydantic's errors as short lines: where, then what."""
     out = []

@@ -15,10 +15,18 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kobo_dash import boundaries, calc, engine
+from kobo_dash import boundaries, calc, engine, geo
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
-from kobo_dash.models import Dashboard, FormVersion, Owner, Project, SpecRevision, Submission
+from kobo_dash.models import (
+    Boundary,
+    Dashboard,
+    FormVersion,
+    Owner,
+    Project,
+    SpecRevision,
+    Submission,
+)
 
 LAYOUT_CHANNEL = "dash_layout"
 ROW_SETS = 8
@@ -44,6 +52,9 @@ class Lru(OrderedDict):
 _rows: Lru = Lru(ROW_SETS)
 # Rows with a spec's calculated fields added, per (project, data_version, definitions).
 _calculated: Lru = Lru(ROW_SETS)
+# Point-in-polygon indexes of boundary layers, per layer version (a Boundary row id:
+# saving a layer again makes a new row).
+_indexes: Lru = Lru(16)
 _forms: Lru = Lru(FORMS)
 _payloads: Lru = Lru(PAYLOADS)
 
@@ -53,7 +64,7 @@ class NotReady(Exception):
 
 
 def clear_caches() -> None:
-    for cache in (_rows, _calculated, _forms, _payloads):
+    for cache in (_rows, _calculated, _indexes, _forms, _payloads):
         cache.clear()
 
 
@@ -127,18 +138,40 @@ async def save_spec(
     return rev, problems
 
 
+async def areas(s: AsyncSession, d: Dashboard, spec: specs.Spec) -> tuple[calc.Areas, list[int]]:
+    """Indexes of the boundary layers the spec's area fields use, and their versions."""
+    wanted = {c.boundary for c in spec.calculated if c.kind == "area"}
+    if not wanted:
+        return {}, []
+    found = (
+        await s.execute(
+            select(Boundary.key, Boundary.id).where(
+                Boundary.dashboard_id == d.id, Boundary.key.in_(wanted)
+            )
+        )
+    ).all()
+    out: calc.Areas = {}
+    for key, bid in found:
+        if bid not in _indexes:
+            geojson = await s.scalar(select(Boundary.geojson).where(Boundary.id == bid))
+            _indexes.get_or(bid, lambda g=geojson: geo.Index((g or {}).get("features", [])))
+        out[key] = _indexes.get_or(bid, lambda: geo.Index([]))
+    return out, sorted(bid for _, bid in found)
+
+
 async def computed(
-    s: AsyncSession, project: Project, spec: specs.Spec, language: str | None
+    s: AsyncSession, d: Dashboard, project: Project, spec: specs.Spec, language: str | None
 ) -> tuple[forms.Form, list[engine.Row]]:
     """The form in `language` and the cached rows, both with the spec's calculated
     fields added."""
-    f = calc.form(spec, await form(s, project, language))
+    found, versions = await areas(s, d, spec)
+    f = calc.form(spec, await form(s, project, language), found)
     data = await rows(s, project)
     if not spec.calculated:
         return f, data
     defs = [c.model_dump(mode="json") for c in spec.calculated]
-    key = _key(project.id, project.data_version, defs)
-    return f, _calculated.get_or(key, lambda: calc.rows(spec, f, data))
+    key = _key(project.id, project.data_version, defs, versions)
+    return f, _calculated.get_or(key, lambda: calc.rows(spec, f, data, found))
 
 
 def _key(*parts: Any) -> str:
@@ -175,7 +208,7 @@ async def page(
     project = await s.get(Project, d.project_id) if d.project_id else None
     if project is None:
         raise NotReady("This dashboard has no project.")
-    f, data = await computed(s, project, spec, language or spec.language)
+    f, data = await computed(s, d, project, spec, language or spec.language)
     # The form's own name for the language ("es" -> "Español (es)"), for spec texts.
     language = f.language
     owner = await s.get(Owner, d.owner_id)
@@ -267,7 +300,7 @@ async def table_page(
     project = await s.get(Project, d.project_id) if d.project_id else None
     if project is None:
         raise NotReady("This dashboard has no project.")
-    f, data = await computed(s, project, spec, language or spec.language)
+    f, data = await computed(s, d, project, spec, language or spec.language)
     language = f.language
     args = {"page": page_no, "search": search[:200], "sort": sort, "descending": descending}
     key = _key(project.data_version, _version(spec, rev_id, w), filters or {}, language, args)

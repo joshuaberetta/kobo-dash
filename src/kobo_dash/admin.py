@@ -6,6 +6,7 @@ editor (editor.py) is the one admin page that runs the frontend app.
 """
 
 import hmac
+import re
 import secrets
 from datetime import datetime
 
@@ -552,7 +553,33 @@ async def dashboard_page(
 </form>
 <div class="subsection">
 <h3>Map layers</h3>
+<p class="hint">Area boundaries, to shade maps and to find the area each submission's
+location lies in (a calculated field of kind <code>area</code>), on this server: no
+location leaves it.</p>
 {_layers(layers, a, h)}
+<form method="post" action="{a}/boundaries/fetch">{h}
+  <h3 class="h-small">Get a country's administrative areas</h3>
+  <div class="grid3">
+    <div><label for="gcountries">Countries</label>
+    <input id="gcountries" name="countries" type="text" required placeholder="KEN, UGA"
+           pattern="[A-Za-z]{{3}}([ ,]+[A-Za-z]{{3}})*"></div>
+    <div><label for="glevel">Level</label>
+    <select id="glevel" name="level">
+      <option value="ADM0">Country</option>
+      <option value="ADM1" selected>ADM1 (e.g. regions, provinces)</option>
+      <option value="ADM2">ADM2 (e.g. districts)</option>
+      <option value="ADM3">ADM3 (e.g. sub-districts)</option>
+      <option value="ADM4">ADM4</option>
+    </select></div>
+    <div><label for="gkey">Layer key</label>
+    <input id="gkey" name="key" type="text" required pattern="[A-Za-z0-9_-]{{1,40}}"
+           placeholder="regions"></div>
+  </div>
+  <div class="form-actions"><button class="btn" type="submit">Get the boundaries</button></div>
+  <div class="hint">From <a href="https://www.geoboundaries.org">geoBoundaries</a> (open
+  licences): only the country codes are sent.</div>
+</form>
+<h3 class="h-small">Or upload your own</h3>
 <form method="post" action="{a}/boundaries" enctype="multipart/form-data">{h}
   <div class="grid2">
     <div><label for="bkey">Layer key</label>
@@ -727,6 +754,23 @@ async def upload_boundary(request: Request) -> Response:
         return f"Saved the {layer.key} layer: {layer.features} areas."
 
     return await _dashboard_form(request, apply, max_upload=boundaries.MAX_BYTES)
+
+
+async def fetch_boundary(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        countries = re.split(r"[\s,]+", str(form.get("countries", "")))
+        try:
+            layer = await boundaries.fetch(
+                s, d, str(form.get("key", "")).strip(), countries, str(form.get("level", ""))
+            )
+        except boundaries.BoundaryProblem as exc:
+            raise settings.SettingProblem(str(exc)) from None
+        return (
+            f"Saved the {layer.key} layer: {layer.features} areas, codes from "
+            f"{layer.code_property}."
+        )
+
+    return await _dashboard_form(request, apply)
 
 
 async def remove_boundary(request: Request) -> Response:
