@@ -17,7 +17,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
 OFFLINE, PUBLIC, PASSWORD = "offline", "public", "password"
@@ -55,8 +55,6 @@ class Dashboard(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     slug: Mapped[str] = mapped_column(String(32), unique=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
-    asset_uid: Mapped[str] = mapped_column(String(64))
-    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), index=True)
     # The current spec; None until the first one is saved. use_alter: the two tables
     # point at each other.
     spec_revision_id: Mapped[int | None] = mapped_column(
@@ -79,6 +77,12 @@ class Dashboard(Base):
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Loaded with the dashboard, each with its project: the first is `main`.
+    sources: Mapped[list["DashboardSource"]] = relationship(
+        order_by="DashboardSource.position, DashboardSource.id",
+        lazy="selectin",
+        cascade="all, delete-orphan",
+    )
 
 
 class UsedAssertion(Base):
@@ -109,25 +113,31 @@ class KoboCredential(Base):
 
 
 # Project states, shown to the owner.
-OK, WAITING, NEEDS_ACCOUNT, TOKEN_REFUSED, NO_ACCESS, TOO_LARGE, FAILING = (
+OK, WAITING, NEEDS_ACCOUNT, TOKEN_REFUSED, NO_ACCESS, NOT_MANAGER, TOO_LARGE, FAILING = (
     "ok",
     "waiting",
     "needs_account",
     "token_refused",
     "no_access",
+    "not_manager",
     "too_large",
     "failing",
 )
 
 
 class Project(Base):
-    """One Kobo project, polled once for every dashboard on it. A project has one Kobo
-    owner, and only they can make dashboards of it, so it has one owner here too."""
+    """One Kobo project as one dashboard owner reads it, through their own dashboard
+    account, polled once for all of their dashboards on it. That owner owns or manages
+    the project in Kobo (plans/datasets-plan.md, "Managed projects"); two owners with
+    dashboards on one project have a row each, so one account's view of the data is
+    never served on another owner's dashboard."""
 
     __tablename__ = "projects"
-    __table_args__ = (UniqueConstraint("server", "asset_uid"),)
+    __table_args__ = (UniqueConstraint("server", "asset_uid", "owner_id"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    # The dashboard owner whose dashboard account reads the project; not necessarily
+    # its owner in Kobo.
     owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
     server: Mapped[str] = mapped_column(Text)
     asset_uid: Mapped[str] = mapped_column(String(64))
@@ -148,7 +158,27 @@ class Project(Base):
     # as a lease while a poll runs.
     next_poll_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     refresh_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Since when the owner has neither owned nor managed the project in Kobo; its cache
+    # is deleted after poller.NOT_MANAGER_PURGE.
+    not_manager_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _now()
+
+
+class DashboardSource(Base):
+    """What a dashboard reads, by an alias the spec can name: one of its owner's Kobo
+    projects (plans/datasets-plan.md, "Sources"). The first, by position, is `main`,
+    the one widgets read until datasets exist."""
+
+    __tablename__ = "dashboard_sources"
+    __table_args__ = (UniqueConstraint("dashboard_id", "alias"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    dashboard_id: Mapped[int] = mapped_column(ForeignKey("dashboards.id"), index=True)
+    alias: Mapped[str] = mapped_column(String(40))
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    position: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = _now()
+    project: Mapped[Project] = relationship(lazy="selectin")
 
 
 class FormVersion(Base):

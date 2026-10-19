@@ -26,6 +26,7 @@ from kobo_dash.models import (
     PUBLIC,
     Boundary,
     Dashboard,
+    DashboardSource,
     FormVersion,
     PollRun,
     Project,
@@ -268,23 +269,30 @@ def delete_token_ok(d: Dashboard, token: str) -> bool:
 
 
 async def delete_dashboard(s: AsyncSession, d: Dashboard) -> bool:
-    """Delete the dashboard and its revisions; if no other dashboard uses its project,
-    the project's cache too. Kobo is never touched. Returns whether the cache went."""
+    """Delete the dashboard, its revisions and its sources; the cache of each of its
+    projects that no other dashboard reads goes too. Kobo is never touched. Returns
+    whether any cache went."""
     await s.execute(
         text("SELECT pg_notify(:c, :m)"),
         {"c": access.ACCESS_CHANNEL, "m": f"{d.id}:{d.password_version}:{OFFLINE}"},
     )
-    project_id = d.project_id
+    project_ids = [x.project_id for x in d.sources]
     d.spec_revision_id = None
     await s.flush()
     await s.execute(delete(SpecRevision).where(SpecRevision.dashboard_id == d.id))
     await s.execute(delete(Boundary).where(Boundary.dashboard_id == d.id))
     await s.delete(d)
     await s.flush()
-    if project_id is None:
-        return False
+    return any([await purge_unused(s, pid) for pid in project_ids])
+
+
+async def purge_unused(s: AsyncSession, project_id: int) -> bool:
+    """Delete a project's cache (submissions, form versions, poll runs) and its row if
+    no dashboard reads it any more. Returns whether it went."""
     others = await s.scalar(
-        select(func.count()).select_from(Dashboard).where(Dashboard.project_id == project_id)
+        select(func.count())
+        .select_from(DashboardSource)
+        .where(DashboardSource.project_id == project_id)
     )
     if others:
         return False

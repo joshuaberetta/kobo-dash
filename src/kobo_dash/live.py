@@ -3,7 +3,9 @@
 One LISTEN connection per web process hears the poller (`dash_updates`:
 "project:data_version:status"), spec saves (`dash_layout`: "dashboard:revision") and
 access changes (`dash_access`: "dashboard:password_version:mode"), and hands each
-event to the queues of the streams watching that project or dashboard. Events carry
+event to the queues of the streams watching that project or dashboard. A dashboard
+may read several projects: its `data` events carry the sum of their versions and the
+worst of their states (dashboards.data_version, dashboards.worst). Events carry
 versions, never data: browsers refetch through the normal, access-checked API.
 """
 
@@ -18,6 +20,7 @@ import asyncpg
 
 from kobo_dash.access import ACCESS_CHANNEL
 from kobo_dash.config import get_settings
+from kobo_dash.dashboards import worst as _worst
 from kobo_dash.poller import CHANNEL as DATA_CHANNEL
 from kobo_dash.views import LAYOUT_CHANNEL
 
@@ -30,9 +33,19 @@ QUEUE = 100
 @dataclass(eq=False)  # one per connection, compared by identity
 class Stream:
     dashboard_id: int
-    project_id: int | None
+    # The dashboard's projects, each with its last known (data_version, status): a
+    # `data` event carries the dashboard's version and state over all of them.
+    projects: dict[int, tuple[int, str]]
     ip: str
     queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(QUEUE))
+
+    def heard(self, project_id: int, data_version: int, status: str) -> dict[str, Any]:
+        self.projects[project_id] = (data_version, status)
+        return {
+            "event": "data",
+            "data_version": sum(v for v, _ in self.projects.values()),
+            "status": _worst([st for _, st in self.projects.values()]),
+        }
 
 
 class Broker:
@@ -50,10 +63,10 @@ class Broker:
         s = get_settings()
         return self.count >= s.max_streams or self.per_ip[ip] >= s.max_streams_per_ip
 
-    def open(self, dashboard_id: int, project_id: int | None, ip: str) -> Stream:
-        stream = Stream(dashboard_id, project_id, ip)
+    def open(self, dashboard_id: int, projects: dict[int, tuple[int, str]], ip: str) -> Stream:
+        stream = Stream(dashboard_id, dict(projects), ip)
         self.by_dashboard[dashboard_id].add(stream)
-        if project_id is not None:
+        for project_id in projects:
             self.by_project[project_id].add(stream)
         self.per_ip[ip] += 1
         self.count += 1
@@ -61,8 +74,8 @@ class Broker:
 
     def close(self, stream: Stream) -> None:
         self.by_dashboard[stream.dashboard_id].discard(stream)
-        if stream.project_id is not None:
-            self.by_project[stream.project_id].discard(stream)
+        for project_id in stream.projects:
+            self.by_project[project_id].discard(stream)
         self.per_ip[stream.ip] -= 1
         if self.per_ip[stream.ip] <= 0:
             del self.per_ip[stream.ip]
@@ -81,8 +94,8 @@ class Broker:
         except (ValueError, IndexError):
             return
         if channel == DATA_CHANNEL and len(parts) >= 3:
-            event = {"event": "data", "data_version": int(parts[1]), "status": parts[2]}
-            self._put(self.by_project.get(key, set()), event)
+            for stream in list(self.by_project.get(key, set())):
+                self._put({stream}, stream.heard(key, int(parts[1]), parts[2]))
         elif channel == LAYOUT_CHANNEL and len(parts) >= 2:
             self._put(
                 self.by_dashboard.get(key, set()),

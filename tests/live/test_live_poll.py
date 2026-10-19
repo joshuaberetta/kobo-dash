@@ -68,7 +68,7 @@ async def test_live_poll(project):
         cred = await credentials.save(s, owner, os.environ["KOBO_TOKEN_3"])
         assert cred.username == project["dash_username"]
         d = await dashboards.create(s, owner, uid, "Live poll test")
-        pid = d.project_id
+        pid = d.sources[0].project_id
 
     result = await poller.poll(pid)
     assert result.status == OK, result.error

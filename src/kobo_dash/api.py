@@ -1,8 +1,9 @@
 """The owner API that kobo-mcp's dashboard tools call. Every request carries a fresh owner
 assertion, `Authorization: Bearer <assertion>` with purpose "api"; each works once.
 
-Creating a dashboard also needs the assertion's `asset` claim to be that project:
-kobo-mcp sets it only after checking, with the owner's own token, that they own it.
+Creating a dashboard, or adding a project to one, also needs the assertion's `asset`
+claim to be that project: kobo-mcp sets it only after checking, with the owner's own
+token, that they own or manage it. The poller checks that again on every run.
 """
 
 import json
@@ -215,14 +216,14 @@ async def delete_dashboard(request: Request) -> JSONResponse:
 
 
 async def refresh_dashboard(request: Request) -> JSONResponse:
-    """Ask the worker to poll the dashboard's project now; it answers 202 at once."""
+    """Ask the worker to poll the dashboard's projects now; it answers 202 at once."""
     try:
         async with db.session() as s:
             _, owner = await _caller(request, s)
             d, project = await dashboards.owned(s, owner.id, request.path_params["slug"])
             if project is None:
                 return _error(409, "This dashboard has no project to poll.")
-            await dashboards.request_refresh(s, project)
+            await dashboards.refresh_all(s, d)
             return _ok(dashboards.summary(d, project), 202)
     except assertions.InvalidAssertion as exc:
         return _error(401, str(exc))
@@ -407,8 +408,8 @@ async def patch_settings(request: Request) -> JSONResponse:
                 if value not in REFRESH_CHOICES:
                     return _error(400, f"refresh_seconds is one of {list(REFRESH_CHOICES)}.")
                 d.refresh_seconds = value
-                if project is not None and value:
-                    await dashboards.request_refresh(s, project, force=True)
+                if value:
+                    await dashboards.refresh_all(s, d, force=True)
             if "access" in body:
                 await access.set_access(s, d, str(body["access"]))
                 if d.access == "password" and not d.password_hash:
@@ -427,3 +428,53 @@ async def patch_settings(request: Request) -> JSONResponse:
         return _error(404, str(exc))
     except access.PasswordProblem as exc:
         return _error(400, str(exc))
+
+
+async def add_source(request: Request) -> JSONResponse:
+    """Another project for the dashboard to read, for kobo-mcp's add_dashboard_source.
+    As for creating a dashboard, the assertion's `asset` claim must be that project:
+    kobo-mcp sets it only after checking that the caller owns or manages it."""
+    try:
+        body = await _json(request)
+        async with db.session() as s:
+            caller, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            asset_uid = str(body.get("asset_uid", ""))
+            if caller.claims.get("asset") != asset_uid:
+                return _error(403, "The assertion doesn't cover this project.")
+            try:
+                source = await dashboards.add_source(
+                    s, d, owner, asset_uid, str(body.get("alias", "")).strip()
+                )
+            except dashboards.InvalidRequest as exc:
+                return _error(400, str(exc))
+            out = dashboards.summary(d, dashboards.main(d))
+            out["added"] = source.alias
+            return _ok(out, 201)
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+
+
+async def remove_source(request: Request) -> JSONResponse:
+    """Stop reading a project; its cache goes if no other dashboard reads it. Kobo is
+    never touched (the share with the dashboard account stays until the owner removes
+    it there)."""
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            try:
+                gone = await dashboards.remove_source(s, d, request.path_params["alias"])
+            except dashboards.InvalidRequest as exc:
+                return _error(400, str(exc))
+            cache = await settings.purge_unused(s, gone.id)
+            out = dashboards.summary(d, dashboards.main(d))
+            out["removed"] = request.path_params["alias"]
+            out["cache_deleted"] = cache
+            return _ok(out)
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))

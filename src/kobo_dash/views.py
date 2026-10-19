@@ -15,10 +15,11 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kobo_dash import boundaries, calc, engine, geo, house
+from kobo_dash import boundaries, calc, dashboards, engine, geo, house
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
 from kobo_dash.models import (
+    NOT_MANAGER,
     Boundary,
     Dashboard,
     FormVersion,
@@ -119,7 +120,7 @@ async def save_spec(
     pydantic.ValidationError for a spec that isn't valid at all."""
     spec = specs.parse(raw)
     problems: list[str] = []
-    project = await s.get(Project, d.project_id) if d.project_id else None
+    project = dashboards.main(d)
     if project is not None:
         content = await form_content(s, project)
         if content is not None:
@@ -164,6 +165,11 @@ async def computed(
 ) -> tuple[forms.Form, list[engine.Row]]:
     """The form in `language` and the cached rows, both with the spec's calculated
     fields added."""
+    if project.status == NOT_MANAGER:
+        raise NotReady(
+            "The dashboard's owner no longer owns or manages this project in KoboToolbox, "
+            "so its data isn't shown."
+        )
     found, versions = await areas(s, d, spec)
     f = calc.form(spec, await form(s, project, language), found)
     data = await rows(s, project)
@@ -206,12 +212,13 @@ async def page(
         rev_id: int | None = rev.id
     else:
         spec, rev_id = draft, None
-    project = await s.get(Project, d.project_id) if d.project_id else None
+    project = dashboards.main(d)
     if project is None:
         raise NotReady("This dashboard has no project.")
     f, data = await computed(s, d, project, spec, language or spec.language)
     # The form's own name for the language ("es" -> "Español (es)"), for spec texts.
     language = f.language
+    every = dashboards.projects(d)
     owner = await s.get(Owner, d.owner_id)
     owner_name = owner.username if owner else None
     chosen = next((p for p in spec.pages if p.id == page_id), None) if page_id else spec.pages[0]
@@ -255,10 +262,10 @@ async def page(
         "theme": house.payload(spec.theme),
         "cross_filter": spec.cross_filter,
         "owner": owner_name,
-        "data_version": project.data_version,
+        "data_version": dashboards.data_version(every),
         "spec_revision": rev_id,
-        "as_of": project.last_ok_at.isoformat() if project.last_ok_at else None,
-        "status": project.status,
+        "as_of": stamp.isoformat() if (stamp := dashboards.as_of(every)) else None,
+        "status": dashboards.status(every),
     }
 
 
@@ -307,7 +314,7 @@ async def table_page(
     w = spec.widget(widget_id)
     if w is None or w.type != "table":
         raise NotReady(f"There is no table {widget_id!r}.")
-    project = await s.get(Project, d.project_id) if d.project_id else None
+    project = dashboards.main(d)
     if project is None:
         raise NotReady("This dashboard has no project.")
     f, data = await computed(s, d, project, spec, language or spec.language)

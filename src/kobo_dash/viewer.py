@@ -28,7 +28,7 @@ from starlette.responses import (
     StreamingResponse,
 )
 
-from kobo_dash import access, boundaries, db, engine, settings, views
+from kobo_dash import access, boundaries, dashboards, db, engine, settings, views
 from kobo_dash.config import get_settings
 from kobo_dash.live import broker
 from kobo_dash.models import OFFLINE, PASSWORD, Dashboard, Project
@@ -229,12 +229,19 @@ async def table_rows(request: Request) -> JSONResponse:
     return JSONResponse(body, headers=_JSON)
 
 
-async def _state(d: Dashboard) -> dict[str, Any]:
+async def _projects(d: Dashboard) -> list[Project]:
+    """The dashboard's projects as they are now (`d` was loaded when the request began)."""
+    ids = [x.project_id for x in d.sources]
     async with db.session() as s:
-        p = await s.get(Project, d.project_id) if d.project_id else None
+        found = {p.id: p for p in await s.scalars(select(Project).where(Project.id.in_(ids)))}
+    return [found[i] for i in ids if i in found]
+
+
+async def _state(d: Dashboard, found: list[Project] | None = None) -> dict[str, Any]:
+    found = await _projects(d) if found is None else found
     return {
-        "data_version": p.data_version if p else 0,
-        "status": p.status if p else None,
+        "data_version": dashboards.data_version(found),
+        "status": dashboards.status(found),
         "spec_revision": d.spec_revision_id,
     }
 
@@ -257,8 +264,9 @@ async def events(request: Request) -> Response:
     ip = access.client_ip(request)
     if broker.full(ip):
         return _error(503, "Too many open streams; poll /version instead.")
-    stream = broker.open(d.id, d.project_id, ip)
-    first = await _state(d)
+    found = await _projects(d)
+    stream = broker.open(d.id, {p.id: (p.data_version, p.status) for p in found}, ip)
+    first = await _state(d, found)
     view_version = d.password_version
 
     async def body():
