@@ -24,6 +24,7 @@ export type Field = {
   list: string | null;
   repeat: boolean;
   meta: boolean;
+  calculated?: boolean;
   choices: { name: string; label: string }[];
 };
 export type Layer = { key: string; code_property: string; areas: number };
@@ -36,6 +37,7 @@ export const TYPES: TypeInfo[] = [
   { type: "kpi", label: "Number", blurb: "A count, average or share, shown big." },
   { type: "bar", label: "Bar chart", blurb: "How often each answer was given.", kinds: [SO, SM, TEXT] },
   { type: "donut", label: "Donut", blurb: "Shares of a single-choice question.", kinds: [SO, TEXT] },
+  { type: "tiles", label: "Tiles", blurb: "A number tile for each answer.", kinds: [SO, SM, TEXT] },
   { type: "histogram", label: "Histogram", blurb: "How numbers are spread.", kinds: [NUMBER] },
   { type: "timeline", label: "Timeline", blurb: "Submissions or dates over time.", kinds: [DATE] },
   { type: "table", label: "Table", blurb: "Answers row by row, searchable." },
@@ -65,6 +67,62 @@ export function widgets(spec: Spec): WidgetSpec[] {
 export function freshId(taken: Iterable<string>, prefix: string): string {
   const seen = new Set(taken);
   for (let n = 1; ; n++) if (!seen.has(`${prefix}${n}`)) return `${prefix}${n}`;
+}
+
+/** Starting points for a calculated field (spec.py): the owner edits them as JSON. */
+export function calcTemplates(fields: Field[]): { label: string; make: (id: string) => Record<string, unknown> }[] {
+  const num = usable(fields, [NUMBER]).find((f) => !f.meta);
+  const multi = usable(fields, [SM])[0];
+  const start = fields.find((f) => f.xpath === "start" || f.type === "start");
+  const end = fields.find((f) => f.xpath === "end" || f.type === "end");
+  const out: { label: string; make: (id: string) => Record<string, unknown> }[] = [
+    {
+      label: "Validation status, with “Not validated”",
+      make: (id) => ({
+        id, kind: "cases", label: "Validation",
+        cases: [
+          { when: [{ field: "_validation_status", op: "eq", value: "validation_status_approved" }], value: "approved", label: "Approved" },
+          { when: [{ field: "_validation_status", op: "eq", value: "validation_status_on_hold" }], value: "on_hold", label: "On hold" },
+          { when: [{ field: "_validation_status", op: "eq", value: "validation_status_not_approved" }], value: "not_approved", label: "Not approved" },
+        ],
+        otherwise: { value: "none", label: "Not validated" },
+      }),
+    },
+  ];
+  if (num) out.push({
+    label: `Bands of ${num.label}`,
+    make: (id) => ({ id, kind: "bands", label: `${num.label} (bands)`, field: num.xpath,
+      bands: [{ label: "Under 10", max: 10 }, { label: "10 to 19", min: 10, max: 20 }, { label: "20 or more", min: 20 }] }),
+  });
+  if (multi) out.push({
+    label: `How many chosen in ${multi.label}`,
+    make: (id) => ({ id, kind: "count_selected", label: `Number chosen: ${multi.label}`, field: multi.xpath }),
+  });
+  out.push({
+    label: start && end ? "Interview length (start to end)" : "Days from a date to submission",
+    make: (id) => start && end
+      ? { id, kind: "duration", label: "Interview length (minutes)", start: start.xpath, end: end.xpath, unit: "minutes" }
+      : { id, kind: "duration", label: "Days to submit", start: usable(fields, [DATE]).find((f) => !f.meta)?.xpath ?? "_submission_time", end: "_submission_time", unit: "days" },
+  });
+  out.push({
+    label: "A ratio of two numbers",
+    make: (id) => ({ id, kind: "ratio", label: "Ratio", fields: usable(fields, [NUMBER]).slice(0, 2).map((f) => f.xpath), percent: true }),
+  });
+  return out;
+}
+
+/** The draft's calculated fields as fields (calc.py's questions): cases and bands are
+ * choices, the rest numbers. The server sends the saved ones; these follow the draft. */
+export function calcFields(spec: Spec): Field[] {
+  return (spec.calculated ?? []).map((c: any) => {
+    const choices = c.kind === "cases"
+      ? [...(c.cases ?? []).map((x: any) => ({ name: x.value, label: plain(x.label) || x.value })),
+         ...(c.otherwise ? [{ name: c.otherwise.value, label: plain(c.otherwise.label) || c.otherwise.value }] : [])]
+      : c.kind === "bands" ? (c.bands ?? []).map((b: any, i: number) => ({ name: b.value ?? String(i + 1), label: plain(b.label) })) : [];
+    const choice = c.kind === "cases" || c.kind === "bands";
+    return { xpath: `calc:${c.id}`, label: plain(c.label) || c.id, kind: choice ? SO : NUMBER, type: "calculated",
+      list: choice ? `calc:${c.id}` : null, repeat: false, meta: false, calculated: true, choices };
+  });
 }
 
 export function blank(): Spec {
@@ -109,6 +167,7 @@ export function newWidget(type: string, fields: Field[], layers: Layer[], taken:
       break;
     case "bar":
     case "donut":
+    case "tiles":
     case "histogram":
     case "choropleth":
       w.field = field ?? first(t.kinds);

@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kobo_dash import boundaries, engine
+from kobo_dash import boundaries, calc, engine
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
 from kobo_dash.models import Dashboard, FormVersion, Owner, Project, SpecRevision, Submission
@@ -42,6 +42,8 @@ class Lru(OrderedDict):
 
 
 _rows: Lru = Lru(ROW_SETS)
+# Rows with a spec's calculated fields added, per (project, data_version, definitions).
+_calculated: Lru = Lru(ROW_SETS)
 _forms: Lru = Lru(FORMS)
 _payloads: Lru = Lru(PAYLOADS)
 
@@ -51,7 +53,7 @@ class NotReady(Exception):
 
 
 def clear_caches() -> None:
-    for cache in (_rows, _forms, _payloads):
+    for cache in (_rows, _calculated, _forms, _payloads):
         cache.clear()
 
 
@@ -125,6 +127,20 @@ async def save_spec(
     return rev, problems
 
 
+async def computed(
+    s: AsyncSession, project: Project, spec: specs.Spec, language: str | None
+) -> tuple[forms.Form, list[engine.Row]]:
+    """The form in `language` and the cached rows, both with the spec's calculated
+    fields added."""
+    f = calc.form(spec, await form(s, project, language))
+    data = await rows(s, project)
+    if not spec.calculated:
+        return f, data
+    defs = [c.model_dump(mode="json") for c in spec.calculated]
+    key = _key(project.id, project.data_version, defs)
+    return f, _calculated.get_or(key, lambda: calc.rows(spec, f, data))
+
+
 def _key(*parts: Any) -> str:
     return json.dumps(parts, sort_keys=True, default=str)
 
@@ -134,7 +150,7 @@ def _version(spec: specs.Spec, rev_id: int | None, w: Any) -> Any:
     revision and the widget's id, or for a draft, the widget and the spec-wide settings."""
     if rev_id is not None:
         return [rev_id, w.id]
-    wide = spec.model_dump(mode="json", include={"min_n", "base", "filters"})
+    wide = spec.model_dump(mode="json", include={"min_n", "base", "filters", "calculated"})
     return ["draft", w.model_dump(mode="json"), wide]
 
 
@@ -159,10 +175,9 @@ async def page(
     project = await s.get(Project, d.project_id) if d.project_id else None
     if project is None:
         raise NotReady("This dashboard has no project.")
-    f = await form(s, project, language or spec.language)
+    f, data = await computed(s, project, spec, language or spec.language)
     # The form's own name for the language ("es" -> "Español (es)"), for spec texts.
     language = f.language
-    data = await rows(s, project)
     owner = await s.get(Owner, d.owner_id)
     owner_name = owner.username if owner else None
     chosen = next((p for p in spec.pages if p.id == page_id), None) if page_id else spec.pages[0]
@@ -252,9 +267,8 @@ async def table_page(
     project = await s.get(Project, d.project_id) if d.project_id else None
     if project is None:
         raise NotReady("This dashboard has no project.")
-    f = await form(s, project, language or spec.language)
+    f, data = await computed(s, project, spec, language or spec.language)
     language = f.language
-    data = await rows(s, project)
     args = {"page": page_no, "search": search[:200], "sort": sort, "descending": descending}
     key = _key(project.data_version, _version(spec, rev_id, w), filters or {}, language, args)
     return _payloads.get_or(

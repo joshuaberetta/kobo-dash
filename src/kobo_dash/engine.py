@@ -252,14 +252,28 @@ def _hide(entry: dict[str, Any], min_n: int | None) -> dict[str, Any]:
     return entry
 
 
+MISSING = "__missing__"  # the category of no answer, with options.missing_label
+
+
 def categories(
-    rows: list[Row], xpath: str, form: forms.Form, options: specs.BarOptions, min_n: int | None
+    rows: list[Row],
+    xpath: str,
+    form: forms.Form,
+    options: specs.BarOptions,
+    min_n: int | None,
+    language: str | None = None,
 ) -> dict[str, Any]:
     labels = _choices(form, xpath)
+    in_form = bool(labels)
     answered_rows = [r for r in rows if answered(raw(r, xpath))]
     counts: Counter[str] = Counter()
     for r in answered_rows:
         counts.update(_key(form, xpath, raw(r, xpath)))
+    if options.missing_label is not None and len(rows) > len(answered_rows):
+        # No answer as a category of its own, last in the form's order.
+        labels[MISSING] = text_for(options.missing_label, language) or "No answer"
+        counts[MISSING] = len(rows) - len(answered_rows)
+        answered_rows = rows
     total = len(answered_rows)
     order = list(labels) + [n for n in counts if n not in labels]
     scale = scale_order(form, xpath, options.order) if options.ordinal else None
@@ -270,12 +284,14 @@ def categories(
         order.sort(key=lambda n: (-counts[n], rank[n]))
     elif options.sort == "label":
         order.sort(key=lambda n: labels.get(n, n).casefold())
+    if MISSING in counts:  # no answer comes last, whatever the order
+        order = [n for n in order if n != MISSING] + [MISSING]
     shown = order[: options.top] if options.top else order
     # A colour slot that follows the answer, not its rank: its place in the form.
     slots = {
         n: i
         for i, n in enumerate(
-            order if not labels else list(labels) + [x for x in counts if x not in labels]
+            order if not in_form else list(labels) + [x for x in counts if x not in labels]
         )
     }
     cats = [
@@ -286,7 +302,8 @@ def categories(
                 "slot": slots[n],
                 "count": counts[n],
                 "pct": _pct(counts[n], total),
-                **({} if n in labels or not labels else {"not_in_form": True}),
+                **({} if n in labels or not in_form else {"not_in_form": True}),
+                **({"missing": True} if n == MISSING else {}),
             },
             min_n,
         )
@@ -308,13 +325,13 @@ def categories(
 
 
 def bar(
-    w: specs.Bar | specs.Donut,
+    w: specs.Bar | specs.Donut | specs.Tiles,
     rows: list[Row],
     form: forms.Form,
     language: str | None,
     min_n: int | None,
 ) -> dict[str, Any]:
-    body = categories(rows, w.field, form, w.options, min_n)
+    body = categories(rows, w.field, form, w.options, min_n, language)
     if min_n and body["n"] < min_n:
         return _envelope(
             w,
@@ -361,6 +378,7 @@ def kpi(
     w: specs.Kpi, rows: list[Row], form: forms.Form, language: str | None, min_n: int | None
 ) -> dict[str, Any]:
     m = w.measure
+    goal = {"target": w.target} if w.target is not None else {}
     if m.field is None:
         n, value = len(rows), len(rows)
         return _envelope(
@@ -370,7 +388,28 @@ def kpi(
             value=value,
             n=n,
             denominator={"kind": "submissions", "value": n},
+            **goal,
         )
+    if m.op == "ratio":
+        assert m.denominator is not None
+        pairs = [
+            (a, b)
+            for a, b in ((number(raw(r, m.field)), number(raw(r, m.denominator))) for r in rows)
+            if a is not None and b is not None
+        ]
+        below = sum(b for _, b in pairs)
+        ratio = sum(a for a, _ in pairs) / below * (100 if m.percent else 1) if below else None
+        out = {
+            "measure": m.op,
+            "value": round(ratio, 4) if ratio is not None else None,
+            "percent": m.percent,
+            "n": len(pairs),
+            "denominator": {"kind": "respondents", "value": len(pairs)},
+            **goal,
+        }
+        if min_n and len(pairs) < min_n:
+            out.update(value=None, suppressed=True)
+        return _envelope(w, language, **out)
     values = [raw(r, m.field) for r in rows if answered(raw(r, m.field))]
     n = len(values)
     value: Any = None
@@ -430,6 +469,7 @@ def kpi(
         "n": n,
         **extra,
         "denominator": {"kind": kind, "value": extra.get("answers", n)},
+        **goal,
     }
     if min_n and n < min_n:
         out.update(value=None, suppressed=True)
@@ -593,7 +633,7 @@ def compute(
         return custom(w, language)
     chosen = select_rows(rows, spec, form, filters, w.where)
     min_n = w.min_n or spec.min_n
-    if w.type in ("bar", "donut"):
+    if w.type in ("bar", "donut", "tiles"):
         return bar(w, chosen, form, language, min_n)
     if w.type == "kpi":
         return kpi(w, chosen, form, language, min_n)

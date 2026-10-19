@@ -19,13 +19,14 @@ export type Category = {
   pct: number | null;
   suppressed?: boolean;
   not_in_form?: boolean;
+  missing?: boolean;
   segments?: { name: string; count: number | null; pct: number | null; suppressed?: boolean }[];
 };
 
 export type Series = { name: string; label: string; n: number; slot?: number };
 
 export type BarPayload = Common & {
-  type: "bar" | "donut";
+  type: "bar" | "donut" | "tiles";
   categories: Category[];
   more?: number;
   other?: number | null;
@@ -81,6 +82,8 @@ export type KpiPayload = Common & {
   nearest?: string;
   levels?: number;
   mode_count?: number;
+  percent?: boolean;
+  target?: number;
 };
 
 export type Bin = { from: number; to: number; count: number | null; pct: number | null;

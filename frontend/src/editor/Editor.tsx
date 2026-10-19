@@ -10,7 +10,7 @@ import { EditorError, load, preview, save, setDraft, type Loaded, type Preview }
 import { Inspector } from "./Inspector";
 import { AddPanel, PagePanel } from "./Panels";
 import {
-  MAX_ROW, blank, duplicate, fits, freshId, insert, locate, move, movePage, moveRow, newWidget, nudge, plain,
+  MAX_ROW, blank, calcFields, duplicate, fits, freshId, insert, locate, move, movePage, moveRow, newWidget, nudge, plain,
   remove, removePage, replace, typeInfo, widgets, type Spec, type Target, type WidgetSpec,
 } from "./spec";
 
@@ -67,7 +67,7 @@ export function Editor() {
   const ids = widgets(spec).map((w) => w.id);
   const dirty = useMemo(() => JSON.stringify(spec) !== JSON.stringify(saved.spec), [spec, saved.spec]);
   const dark = useDark(spec.theme?.preset);
-  const fields = meta?.fields ?? [];
+  const fields = useMemo(() => [...(meta?.fields ?? []).filter((f) => !f.calculated), ...calcFields(spec)], [meta, spec]);
   const layers = meta?.boundaries ?? [];
   const problems = view?.problems ?? [];
 

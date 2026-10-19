@@ -68,8 +68,13 @@ class Measure(Strict):
         "distinct",
         "mode",
         "ordinal_mean",
+        "ratio",
     ] = "count"
     field: Xpath | None = None
+    # For ratio: the sum of `field` over the sum of this, on submissions with both.
+    denominator: Xpath | None = None
+    # For ratio: times 100, shown as a percentage.
+    percent: bool = False
     # For pct_of_respondents / pct_of_answers: the choice (or value) to count.
     value: str | None = None
     # For ordinal_mean: the choices low to high; default the form's order.
@@ -81,6 +86,8 @@ class Measure(Strict):
             raise ValueError(f"`{self.op}` needs a field")
         if self.op in ("pct_of_respondents", "pct_of_answers") and self.value is None:
             raise ValueError(f"`{self.op}` needs the value to count")
+        if (self.op == "ratio") != (self.denominator is not None):
+            raise ValueError("`ratio` takes a denominator, and only `ratio` does")
         return self
 
 
@@ -97,6 +104,8 @@ class Kpi(Base):
     type: Literal["kpi"]
     measure: Measure = Measure()
     decimals: Annotated[int, Field(ge=0, le=6)] = 1
+    # A goal to show progress towards, e.g. 500 interviews.
+    target: Annotated[float, Field(gt=0)] | None = None
 
 
 class BarOptions(Strict):
@@ -109,6 +118,9 @@ class BarOptions(Strict):
     ordinal: bool = False
     # The scale low to high, when it isn't the form's choice order.
     order: list[str] | None = None
+    # Count submissions without an answer as a category of this name (e.g. "Not
+    # validated" for _validation_status), instead of leaving them out.
+    missing_label: Text | None = None
 
 
 class Bar(Base):
@@ -123,6 +135,14 @@ class Donut(Base):
     field: Xpath
     # At most 6 segments read as part-to-whole; the rest fold into "Other".
     options: BarOptions = BarOptions(top=6)
+
+
+class Tiles(Base):
+    """One KPI-style tile per answer: its count and share (a bar chart's numbers, big)."""
+
+    type: Literal["tiles"]
+    field: Xpath
+    options: BarOptions = BarOptions(top=12, sort="form")
 
 
 class HistogramOptions(Strict):
@@ -239,6 +259,7 @@ Widget = Annotated[
     Kpi
     | Bar
     | Donut
+    | Tiles
     | Histogram
     | Timeline
     | Table
@@ -249,6 +270,97 @@ Widget = Annotated[
     | Custom
     | TextBlock,
     Field(discriminator="type"),
+]
+
+
+# -- calculated fields --------------------------------------------------------------
+# Values derived from each submission's answers (calc.py), used anywhere a question is
+# as `calc:<id>`. Each may use the questions and the calculated fields before it.
+
+CALC_PREFIX = "calc:"
+
+
+class Case(Strict):
+    when: Annotated[list[Condition], Field(min_length=1)]
+    value: Id
+    label: Text | None = None
+
+
+class Otherwise(Strict):
+    value: Id
+    label: Text | None = None
+
+
+class Cases(Strict):
+    """A category: the first case whose conditions all hold, else `otherwise` (else no
+    answer). E.g. approved / on hold / not validated, or regions from districts."""
+
+    id: Id
+    kind: Literal["cases"]
+    label: Text | None = None
+    cases: Annotated[list[Case], Field(min_length=1, max_length=50)]
+    otherwise: Otherwise | None = None
+
+
+class Band(Strict):
+    """min inclusive, max exclusive; either may be open."""
+
+    label: Text
+    value: Id | None = None
+    min: float | None = None
+    max: float | None = None
+
+
+class Bands(Strict):
+    """A number grouped into ranges, in order (e.g. age groups): a category per band."""
+
+    id: Id
+    kind: Literal["bands"]
+    label: Text | None = None
+    field: Xpath
+    bands: Annotated[list[Band], Field(min_length=1, max_length=30)]
+
+
+class Arithmetic(Strict):
+    """A number from numbers. sum: of the answered `fields`; difference: fields[0] -
+    fields[1]; ratio: fields[0] / fields[1] (x100 with `percent`). Missing operands
+    make no value, except in a sum."""
+
+    id: Id
+    kind: Literal["sum", "difference", "ratio"]
+    label: Text | None = None
+    fields: Annotated[list[Xpath], Field(min_length=1, max_length=20)]
+    percent: bool = False
+
+    @model_validator(mode="after")
+    def _arity(self) -> "Arithmetic":
+        if self.kind != "sum" and len(self.fields) != 2:
+            raise ValueError(f"`{self.kind}` takes two fields")
+        return self
+
+
+class CountSelected(Strict):
+    """How many choices a select_multiple answer has."""
+
+    id: Id
+    kind: Literal["count_selected"]
+    label: Text | None = None
+    field: Xpath
+
+
+class Duration(Strict):
+    """The time between two date-times (e.g. start and end: interview length)."""
+
+    id: Id
+    kind: Literal["duration"]
+    label: Text | None = None
+    start: Xpath
+    end: Xpath
+    unit: Literal["minutes", "hours", "days"] = "minutes"
+
+
+Calculated = Annotated[
+    Cases | Bands | Arithmetic | CountSelected | Duration, Field(discriminator="kind")
 ]
 
 
@@ -268,6 +380,7 @@ class Spec(Strict):
     language: str | None = None
     theme: Theme = Theme()
     min_n: Annotated[int, Field(ge=1, le=1000)] | None = None
+    calculated: Annotated[list[Calculated], Field(max_length=50)] = []
     filters: list[FilterDef] = []
     base: list[Condition] = []
     pages: Annotated[list[Page], Field(min_length=1, max_length=20)]
@@ -289,6 +402,9 @@ class Spec(Strict):
         filters = [f.id for f in self.filters]
         if len(set(filters)) != len(filters):
             raise ValueError("filter ids must be unique")
+        calculated = [c.id for c in self.calculated]
+        if len(set(calculated)) != len(calculated):
+            raise ValueError("calculated field ids must be unique")
         for w in self.widgets():
             if w.type == "custom":
                 missing = [u for u in w.uses if u not in seen or u == w.id]
@@ -316,6 +432,7 @@ _FIELD_KINDS = {
     "bar": {forms.SELECT_ONE, forms.SELECT_MULTIPLE, forms.TEXT},
     # Part-to-whole only: select_multiple shares add up to more than 100.
     "donut": {forms.SELECT_ONE, forms.TEXT},
+    "tiles": {forms.SELECT_ONE, forms.SELECT_MULTIPLE, forms.TEXT},
     "histogram": {forms.NUMBER},
     "timeline": {forms.DATE},
 }
@@ -327,6 +444,7 @@ _MEASURE_KINDS = {
     "min": {forms.NUMBER, forms.DATE},
     "max": {forms.NUMBER, forms.DATE},
     "ordinal_mean": {forms.SELECT_ONE},
+    "ratio": {forms.NUMBER},
     "pct_of_answers": {forms.SELECT_ONE, forms.SELECT_MULTIPLE, forms.TEXT},
 }
 _FILTER_KINDS = {
@@ -340,11 +458,17 @@ def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None =
     """Problems with fields: missing from the form, inside a repeat (not supported yet),
     or the wrong type for where they are used; and boundary layers that don't exist
     (`boundaries`: key -> its property names, when known). Empty means it fits."""
-    problems: list[str] = []
+    # Calculated fields first: they become questions of the form for the rest. (A
+    # late import: calc.py computes with the engine, which uses this module.)
+    from kobo_dash import calc
+
+    problems, form = calc.check(spec, form)
 
     def field(where: str, xpath: str, kinds: set[str] | None = None) -> None:
         q = form.get(xpath)
-        if q is None:
+        if q is None and xpath.startswith(CALC_PREFIX):
+            problems.append(f"{where}: there is no calculated field {xpath!r}.")
+        elif q is None:
             problems.append(f"{where}: {xpath!r} isn't in the deployed form.")
         elif q.repeat:
             problems.append(f"{where}: {xpath!r} is inside a repeat, which isn't supported yet.")
@@ -365,6 +489,8 @@ def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None =
             field(f"{where} (by)", w.by, _BY_KINDS)
         if w.type == "kpi" and w.measure.field:
             field(where, w.measure.field, _MEASURE_KINDS.get(w.measure.op))
+        if w.type == "kpi" and w.measure.denominator:
+            field(f"{where} (denominator)", w.measure.denominator, {forms.NUMBER})
         if w.type == "table":
             for col in w.columns:
                 field(where, col)

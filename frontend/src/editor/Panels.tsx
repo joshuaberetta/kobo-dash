@@ -1,8 +1,9 @@
 // The side panel when no widget is selected: the page (its title, order, removal) and
 // the dashboard's filters; and the picker for a new widget.
+import { useEffect, useState } from "react";
 import { FieldPick, TextBox } from "./Inspector";
 import {
-  DATE, NUMBER, SM, SO, TEXT, TYPES, freshId, unavailable, usable,
+  DATE, NUMBER, SM, SO, TEXT, TYPES, calcTemplates, freshId, unavailable, usable, widgets,
   type Field, type FilterSpec, type Layer, type Spec,
 } from "./spec";
 
@@ -109,6 +110,7 @@ export function PagePanel({ spec, page, fields, problems, onChange, onMovePage, 
             setFilters([...filters, { id: freshId(filters.map((x) => x.id), "f"), field: f.xpath, kind: FILTER_KIND[f.kind] }]);
           }} />
       </section>
+      <Calculated spec={spec} fields={fields} onChange={onChange} />
       <section className="ed-section ed-tips">
         <h2>How to</h2>
         <ul>
@@ -119,5 +121,87 @@ export function PagePanel({ spec, page, fields, problems, onChange, onMovePage, 
         </ul>
       </section>
     </aside>
+  );
+}
+
+const KIND_NAMES: Record<string, string> = {
+  cases: "Categories from conditions", bands: "Number bands", sum: "Sum", difference: "Difference",
+  ratio: "Ratio", count_selected: "Number of choices", duration: "Time between",
+};
+
+/** The spec's calculated fields: added from a template, then edited as JSON; widgets
+ * and filters use them as calc:<id>. */
+function Calculated({ spec, fields, onChange }: { spec: Spec; fields: Field[]; onChange: (s: Spec, coalesce?: string) => void }) {
+  const list: Record<string, any>[] = spec.calculated ?? [];
+  const [open, setOpen] = useState<string | null>(null);
+  const setList = (next: Record<string, any>[]) => {
+    const s = structuredClone(spec);
+    if (next.length) s.calculated = next;
+    else delete s.calculated;
+    onChange(s);
+  };
+  const templates = calcTemplates(fields.filter((f) => !f.calculated));
+  const used = (id: string) => JSON.stringify([widgets(spec), spec.filters ?? []]).includes(`"calc:${id}"`);
+  return (
+    <section className="ed-section">
+      <h2>Calculated fields</h2>
+      <p className="ed-hint">Values worked out from each submission, such as groups, bands, totals or durations.
+        Use them like questions in widgets and filters.</p>
+      {list.length > 0 && (
+        <ul className="ed-filters">
+          {list.map((c, i) => (
+            <li key={c.id} className="ed-calc">
+              <div>
+                <strong>{typeof c.label === "string" ? c.label : c.id}</strong>
+                <small> · {KIND_NAMES[c.kind] ?? c.kind}</small>
+              </div>
+              <button type="button" className="ed-icon" aria-label={`Edit ${c.id}`} onClick={() => setOpen(open === c.id ? null : c.id)}>✎</button>
+              <button type="button" className="ed-icon" aria-label={`Remove ${c.id}`}
+                title={used(c.id) ? "Widgets or filters use it; they will show a problem" : undefined}
+                onClick={() => setList(list.filter((_, j) => j !== i))}>✕</button>
+              {open === c.id && <CalcJson value={c} onApply={(v) => { setList(list.map((x, j) => (j === i ? v : x))); setOpen(v.id); }} />}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="ed-field">
+        <label className="ed-label" htmlFor="calc-add">Add a calculated field</label>
+        <select id="calc-add" value="" onChange={(e) => {
+          const t = templates[Number(e.target.value)];
+          if (!t) return;
+          const id = freshId(list.map((c) => c.id), "c");
+          setList([...list, t.make(id)]);
+          setOpen(id);
+        }}>
+          <option value="">Start from…</option>
+          {templates.map((t, i) => <option key={t.label} value={i}>{t.label}</option>)}
+        </select>
+      </div>
+    </section>
+  );
+}
+
+function CalcJson({ value, onApply }: { value: Record<string, any>; onApply: (v: Record<string, any>) => void }) {
+  const text = JSON.stringify(value, null, 2);
+  const [draft, setDraft] = useState(text);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setDraft(text), [text]);
+  return (
+    <div className="ed-calc-json">
+      <textarea className="ed-code" rows={10} spellCheck={false} value={draft} aria-label={`${value.id} as JSON`}
+        onChange={(e) => setDraft(e.target.value)} />
+      <small className="ed-hint">Use it as <code>calc:{value.id}</code>. The preview checks it.</small>
+      {error && <p className="ed-error">{error}</p>}
+      <button type="button" className="btn" disabled={draft === text} onClick={() => {
+        try {
+          const v = JSON.parse(draft);
+          if (!v || typeof v !== "object" || typeof v.id !== "string" || typeof v.kind !== "string") throw new Error("It needs an id and a kind.");
+          setError(null);
+          onApply(v);
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e));
+        }
+      }}>Apply</button>
+    </div>
   );
 }

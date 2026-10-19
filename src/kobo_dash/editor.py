@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 
-from kobo_dash import access, admin, boundaries, dashboards, db, engine, settings, views
+from kobo_dash import access, admin, boundaries, calc, dashboards, db, engine, settings, views
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
 from kobo_dash.config import get_settings
@@ -126,6 +126,7 @@ def fields(f: forms.Form) -> list[dict[str, Any]]:
             "list": q.list_name,
             "repeat": bool(q.repeat),
             "meta": meta,
+            "calculated": q.type == calc.CALCULATED,
             "choices": [{"name": k, "label": v} for k, v in list(q.choices.items())[:MAX_CHOICES]],
         }
 
@@ -173,6 +174,8 @@ async def load(request: Request) -> Response:
         if p is not None:
             try:
                 f = await views.form(s, p, spec.language if spec else None)
+                if spec is not None:
+                    f = calc.form(spec, f)
             except views.NotReady:
                 f = None
         layers = await boundaries.layers(s, d)

@@ -152,3 +152,58 @@ async def test_editor(server, kobo):  # noqa: F811
     )
     assert bar["type"] == "bar" and bar["field"] == "region"
     assert [p.get("title") for p in spec["pages"]] == ["Overview", "Details"]
+
+
+async def test_calculated_tiles_in_the_editor(server, kobo):  # noqa: F811
+    """A validation-status calculated field from its template, shown as tiles, and a
+    KPI with a target: built in the editor and saved."""
+    views.clear_caches()
+    kobo.load(CONTENT, rows())
+    o = await helpers.owner("bob")
+    await helpers.account(o)
+    d, pid = await helpers.dashboard(o)
+    await poller.poll(pid)
+    async with db.session() as s:
+        d = await s.get(Dashboard, d.id)
+        await views.save_spec(s, d, SPEC, "mcp")
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        context = await browser.new_context(viewport={"width": 1440, "height": 950})
+        await context.add_cookies(
+            [{"name": SESSION_COOKIE, "value": session_cookie(o.id), "url": server}]
+        )
+        page = await context.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        await page.goto(f"{server}/admin/d/{d.slug}/layout")
+        await expect(page.locator(".kpi-value.hero")).to_have_text("10")
+
+        await page.get_by_label("Add a calculated field").select_option(
+            label="Validation status, with “Not validated”"
+        )
+        await page.get_by_role("button", name="+ Add a widget in a new row").click()
+        await page.get_by_role("button", name="Tiles").click()
+        panel = page.get_by_label("Edit widget")
+        await panel.get_by_label("Question").select_option("calc:c1")
+        await panel.get_by_label("Title").fill("Validation")
+        tiles = page.locator(".ed-cell", has_text="Validation").locator(".tile")
+        await expect(tiles).to_have_count(4)
+        await expect(tiles.filter(has_text="Not validated").locator(".tile-value")).to_have_text(
+            "5"
+        )
+
+        # The hero KPI gets a target.
+        await page.locator(".ed-cell", has_text="Responses").first.click()
+        await page.get_by_label("Edit widget").get_by_label("Target").fill("40")
+        await expect(page.get_by_text("25% of the target, 40")).to_be_visible()
+        await page.get_by_role("button", name="Save").click()
+        await expect(page.get_by_text("Viewers see it now.")).to_be_visible()
+        await page.locator(".ed-cell", has_text="Validation").last.scroll_into_view_if_needed()
+        await page.wait_for_timeout(400)
+        await page.screenshot(path=str(SHOTS / "editor-tiles.png"))
+        await browser.close()
+    assert not errors, errors
+    async with db.session() as s:
+        d = await s.get(Dashboard, d.id)
+        spec, _ = await views.current_spec(s, d)
+    assert spec.calculated[0].id == "c1" and spec.widget("responses").target == 40

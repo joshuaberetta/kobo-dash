@@ -11,6 +11,7 @@ import { DataTable } from "./DataTable";
 import { Donut } from "./Donut";
 import { Histogram } from "./Histogram";
 import { Kpi } from "./Kpi";
+import { Tiles } from "./Tiles";
 import { Timeline } from "./Timeline";
 
 type Props = {
@@ -38,6 +39,8 @@ export function Widget({ w, hero, dark, basemap, filters, language, dataVersion 
       return <Bars w={w} opts={w.options ?? {}} />;
     case "donut":
       return <Donut w={w} slots={slots(w)} />;
+    case "tiles":
+      return <Tiles w={w} />;
     case "histogram":
       return <Histogram w={w} />;
     case "timeline":

@@ -33,6 +33,7 @@ export const MEASURES: { op: string; label: string; kinds?: string[] }[] = [
   { op: "distinct", label: "Number of different answers" },
   { op: "mode", label: "Most common answer" },
   { op: "ordinal_mean", label: "Average on an ordered scale", kinds: [SO] },
+  { op: "ratio", label: "Ratio of two totals", kinds: [NUMBER] },
 ];
 
 /** A control under its label; the label names it by id, so its accessible name is
@@ -89,9 +90,14 @@ export function FieldPick(props: { label: string; fields: Field[]; kinds?: strin
       <select value={props.value ?? ""} onChange={(e) => props.onChange(e.target.value || undefined)}>
         {props.optional !== undefined && <option value="">{props.optional}</option>}
         {!known && props.value && <option value={props.value}>{props.value} (not in the form)</option>}
-        {options.filter((f) => !f.meta).length > 0 && (
+        {options.filter((f) => !f.meta && !f.calculated).length > 0 && (
           <optgroup label="Questions">
-            {options.filter((f) => !f.meta).map((f) => <option key={f.xpath} value={f.xpath}>{fieldLabel(f)}</option>)}
+            {options.filter((f) => !f.meta && !f.calculated).map((f) => <option key={f.xpath} value={f.xpath}>{fieldLabel(f)}</option>)}
+          </optgroup>
+        )}
+        {options.some((f) => f.calculated) && (
+          <optgroup label="Calculated">
+            {options.filter((f) => f.calculated).map((f) => <option key={f.xpath} value={f.xpath}>{f.label}</option>)}
           </optgroup>
         )}
         {options.some((f) => f.meta) && (
@@ -237,17 +243,21 @@ export function Inspector(props: Props) {
 
       {w.type === "kpi" && <KpiFields {...props} />}
 
-      {(w.type === "bar" || w.type === "donut") && (
+      {(w.type === "bar" || w.type === "donut" || w.type === "tiles") && (
         <>
           <FieldPick label="Question" fields={fields} kinds={info.kinds} value={w.field} onChange={(v) => set("field", v, false)} />
           {w.type === "bar" && (
             <FieldPick label="Split by" fields={fields} kinds={[SO, TEXT]} value={w.by} optional="Nothing" onChange={(v) => set("by", v, false)}
               hint="A second question: one bar per answer of each." />
           )}
-          <Num label={w.type === "donut" ? "Segments (the rest is Other)" : "Show the top"} value={o.top} min={1} max={100}
-            placeholder={w.type === "donut" ? "6" : "10"} onChange={(v) => opt("top", v)} />
-          <Choice label="Order" value={o.sort ?? "count"} onChange={(v) => opt("sort", v === "count" ? undefined : v)}
+          <Num label={w.type === "donut" ? "Segments (the rest is Other)" : w.type === "tiles" ? "Tiles at most" : "Show the top"}
+            value={o.top} min={1} max={100} placeholder={w.type === "donut" ? "6" : w.type === "tiles" ? "12" : "10"}
+            onChange={(v) => opt("top", v)} />
+          <Choice label="Order" value={o.sort ?? (w.type === "tiles" ? "form" : "count")}
+            onChange={(v) => opt("sort", v === (w.type === "tiles" ? "form" : "count") ? undefined : v)}
             options={[["count", "Most common first"], ["form", "As in the form"], ["label", "Alphabetical"]]} />
+          <TextBox label="Count no answer as" value={o.missing_label} placeholder="Leave out (e.g. “Not validated”)"
+            onChange={(v) => opt("missing_label", v)} />
           {w.type === "bar" && (
             <>
               <Choice label="Labels" value={o.label ?? "pct_count"} onChange={(v) => opt("label", v === "pct_count" ? undefined : v)}
@@ -383,6 +393,7 @@ function KpiFields({ w, fields, onChange }: Props) {
     const field = keep ? m.field : usable(fields, d.kinds).find((f) => !f.meta)?.xpath ?? usable(fields, d.kinds)[0]?.xpath;
     const next: Record<string, unknown> = { op, field };
     if (op.startsWith("pct_")) next.value = fields.find((f) => f.xpath === field)?.choices[0]?.name ?? "";
+    if (op === "ratio") next.denominator = usable(fields, [NUMBER]).find((f) => f.xpath !== field)?.xpath ?? field;
     setMeasure(next);
   };
   const field = fields.find((f) => f.xpath === m.field);
@@ -410,6 +421,20 @@ function KpiFields({ w, fields, onChange }: Props) {
           </Labeled>
         )
       )}
+      {m.op === "ratio" && (
+        <>
+          <FieldPick label="Divided by" fields={fields} kinds={[NUMBER]} value={m.denominator}
+            onChange={(v) => setMeasure({ ...m, denominator: v })} hint="The total of the first over the total of this." />
+          <label className="ed-check">
+            <input type="checkbox" checked={!!m.percent} onChange={(e) => setMeasure({ ...m, percent: e.target.checked || undefined })} />
+            <span>As a percentage</span>
+          </label>
+        </>
+      )}
+      <Labeled label="Target" hint="Shows progress towards it, e.g. 500 interviews.">
+        <input type="number" min={0} value={w.target ?? ""} placeholder="None"
+          onChange={(e) => { const next = { ...w }; if (e.target.value === "") delete next.target; else next.target = Number(e.target.value); onChange(next, `${w.id}.target`); }} />
+      </Labeled>
       {!["count", "distinct", "mode"].includes(m.op) && (
         <Num label="Decimals" value={w.decimals} min={0} max={6} placeholder="1"
           onChange={(v) => { const next = { ...w }; if (v === undefined) delete next.decimals; else next.decimals = v; onChange(next); }} />

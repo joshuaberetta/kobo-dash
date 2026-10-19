@@ -178,3 +178,6 @@ body { background: var(--a-bg); color: var(--a-ink); font-family: system-ui, -ap
   .ed-panel { border-left: 0; border-top: 1px solid var(--a-line); }
   .ed-top { flex-wrap: wrap; }
 }
+.ed-filters li.ed-calc { flex-wrap: wrap; }
+.ed-calc-json { flex-basis: 100%; display: grid; gap: 0.35rem; padding: 0.4rem 0.25rem 0.25rem 0; }
+.ed-calc-json .btn { justify-self: start; }

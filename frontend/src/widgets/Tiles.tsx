@@ -1,0 +1,29 @@
+// One KPI-style tile per answer: its count big, its share under it, with a thin meter.
+// The same numbers as a bar chart (engine.bar), for a few categories that matter on
+// their own, e.g. validation status. No answer ("missing") reads as muted.
+import { Figure, nLine } from "../components/Figure";
+import { num, pct } from "../format";
+import type { BarPayload } from "../types";
+import { useChanged } from "./useChanged";
+
+export function Tiles({ w }: { w: BarPayload }) {
+  const flash = useChanged(w.categories.map((c) => c.count));
+  if (w.suppressed) return <Figure title={w.title} note={w.note}><div className="empty">Too few answers to show.</div></Figure>;
+  return (
+    <Figure title={w.title} note={w.note}
+      table={{ head: ["Answer", "Count", "%"], rows: w.categories.map((c) => [c.label, c.count, c.pct]) }}>
+      <div className="tiles">
+        {w.categories.map((c) => (
+          <div key={c.name} className={`tile${c.missing ? " missing" : ""}`}>
+            <div className="tile-label">{c.label}</div>
+            <div className={`tile-value${flash ? " changed" : ""}`}>{c.count === null ? "—" : num(c.count)}</div>
+            <div className="tile-meter" aria-hidden="true"><span style={{ width: `${c.pct ?? 0}%` }} /></div>
+            <div className="tile-pct">{c.suppressed ? "hidden" : pct(c.pct)}</div>
+          </div>
+        ))}
+      </div>
+      {w.more ? <div className="more-note">{w.more} more not shown</div> : null}
+      {nLine(w.n, w.denominator)}
+    </Figure>
+  );
+}

@@ -117,3 +117,31 @@ async def test_the_shell_has_a_strict_csp(client, editor, dash):  # noqa: F811
     if resp.status_code == 200:
         csp = resp.headers["content-security-policy"]
         assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp
+
+
+async def test_preview_and_fields_with_calculated_fields(editor):
+    from tests.test_calc import STATUS
+
+    draft = copy.deepcopy(GOOD)
+    draft["base"] = []
+    draft["calculated"] = [STATUS]
+    draft["filters"] = [{"id": "v", "field": "calc:status", "kind": "select"}]
+    draft["pages"][0]["rows"].insert(
+        0, {"widgets": [{"id": "st", "type": "tiles", "field": "calc:status"}]}
+    )
+    resp = await editor("POST", "/preview", {"spec": draft, "filters": {"v": ["none"]}})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["problems"] == []
+    tiles = body["rows"][0][0]
+    # Like bars, tiles keep the categories the filter leaves empty.
+    assert [(c["label"], c["count"]) for c in tiles["categories"]] == [
+        ("Approved", 0),
+        ("Not validated", 5),
+    ]
+    assert {c["name"] for c in body["filters"][0]["choices"]} == {"approved", "none"}
+    saved = await editor("PUT", "/layout", {"spec": draft, "revision": editor.loaded["revision"]})
+    assert saved.status_code == 200
+    fields = (await editor("GET", "/layout")).json()["fields"]
+    status = next(f for f in fields if f["xpath"] == "calc:status")
+    assert status["calculated"] and status["kind"] == "select_one"
