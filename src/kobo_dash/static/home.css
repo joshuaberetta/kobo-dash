@@ -482,3 +482,8 @@ details > div > :last-child { margin-bottom: 0; }
 @media (width <= 834px) {
   .features { grid-template-columns: 1fr; }
 }
+
+/* Two figures side by side (Combining projects: a data report and a table), stacked when narrow. */
+.prose .figures { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem; align-items: start; margin: 1.25rem 0 1.75rem; }
+.prose .figures figure { margin: 0; }
+@media (max-width: 640px) { .prose .figures { grid-template-columns: 1fr; } }

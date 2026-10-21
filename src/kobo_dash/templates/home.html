@@ -189,6 +189,7 @@
 <section id="combining">
 <h2>Combining projects</h2>
 <p>A dashboard can read several projects you own or manage, and tables you upload, and combine them. Ask your assistant: <q>Add my round 2 project to this dashboard, merge it with round 1, and link it to the beneficiary list.</q> The <strong>Combine projects</strong> prompt in the KoboToolbox connector walks it through this.</p>
+<figure><img src="/static/home/rounds.jpg" width="1280" height="760" alt="A dashboard of two survey rounds appended: households and people per household across both, households by round, and the main water source and the region with one bar for each round."><figcaption>Two rounds of a survey in one dashboard: each chart compares them, and a Round filter shows one at a time.</figcaption></figure>
 <ul>
   <li><strong>Rounds</strong> of a survey are appended into one dataset, each row marked with its round, so a chart can compare round 1 with round 2. Questions renamed between rounds are matched up, and choices coded differently are recoded to one code.</li>
   <li><strong>Linked records:</strong> a household's registration, its survey and its follow-up visits can be joined on the household's id, even when the id is typed differently in each (<code>HH-01</code>, <code>hh01</code>). A repeat group, such as the members of a household, can be counted per household (its size, its children under 5) or charted on its own.</li>
@@ -197,6 +198,11 @@
   <li><strong>Tables</strong>, under Tables on the admin home page: upload a CSV file (UTF-8, with a header row; a KoboToolbox export works). Each column's kind is worked out, and you can correct it. Uploading again with the same key replaces the rows, and dashboards using the table update. The assistant can also store a small table it wrote, such as targets per district; lists of people are better uploaded, so they don't pass through the chat.</li>
   <li><strong>Check it</strong> in the dashboard's settings, under Data, or in the layout editor's Data panel: each combined dataset lists what it found in the data.</li>
 </ul>
+<div class="figures">
+<figure><img src="/static/home/data-report.jpg" width="345" height="474" alt="The layout editor's Data panel for a dataset called Both rounds, 9 rows: rows per input, a question not in round 1, one answer the recode didn't cover (well), one row left out by a condition, one duplicate row merged."><figcaption>What a combined dataset found, in the editor's Data panel. The settings page shows the same.</figcaption></figure>
+<figure><img src="/static/home/table.jpg" width="696" height="504" alt="An uploaded table's columns: code and name as text, target as a number, visit date as a date written dd/mm/yyyy, and region as categories (Kisumu, Nairobi), each with a label to edit."><figcaption>An uploaded table's columns: each kind was worked out from the values, and you can change it.</figcaption></figure>
+</div>
+<figure><img src="/static/home/datasets.jpg" width="1440" height="900" alt="The layout editor with a bar chart selected: its panel shows a Dataset choice, Both rounds, and the question and the split by round come from that dataset."><figcaption>In the layout editor, a widget's <strong>Dataset</strong> choice decides which data it counts; its questions follow.</figcaption></figure>
 <p>If you stop managing a project, the dashboard stops showing its data at the next check, and this site deletes its copy a week later.</p>
 </section>
 
