@@ -619,8 +619,15 @@ class Span(Strict):
         return self
 
 
+class RefHighlight(Strict):
+    """A source's figure the graphic shows beside its own (one of its `reference`
+    markers, secondary-evidence-plan.md): the marker, and the answer it compares with."""
+
+    reference: Id
+
+
 Names = Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=50)]
-Highlight = Names | Top | Span
+Highlight = Names | Top | Span | RefHighlight
 # What each kind of highlight can mark, by the graphic's type: answers (a choropleth's
 # are area codes; a matrix's are its questions), the top n, or a span.
 NAMED = {"bar", "donut", "tiles", "ranking", "matrix", "choropleth"}
@@ -660,7 +667,9 @@ class ScrollyStep(Strict):
     """One passage of a scrolly row: its text, and what it does to the graphic."""
 
     id: Id
-    text: TextBlock
+    # Plain text, or a narrative: live numbers and citations, published to be seen
+    # (secondary-evidence-plan.md); viewers don't get a step whose narrative isn't.
+    text: Annotated[TextBlock | Narrative, Field(discriminator="type")]
     # The graphic widget it shows: by default the step before's, and first the first.
     show: Id | None = None
     # What it marks on that widget, the rest dimmed; nothing is filtered.
@@ -702,6 +711,14 @@ class Scrolly(Strict):
                         f"{current.id} has none (options.boundary), so give bounds"
                     )
             if h is None:
+                continue
+            if isinstance(h, RefHighlight):
+                refs = [r.finding for r in getattr(current, "reference", None) or []]
+                if h.reference not in refs:
+                    raise ValueError(
+                        f"step {st.id}: {current.id} has no reference marker of "
+                        f"{h.reference!r} to highlight; add it to the widget's reference"
+                    )
                 continue
             if isinstance(h, list) and kind not in NAMED:
                 raise ValueError(f"step {st.id}: a {kind} has no answers to highlight")

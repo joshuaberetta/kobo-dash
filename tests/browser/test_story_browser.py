@@ -522,3 +522,58 @@ async def test_cover_photo_image_and_about(server, kobo):  # noqa: F811
         )
         await browser.close()
     assert errors == [], errors
+
+
+# -- evidence woven in (step 5) ---------------------------------------------------------
+
+
+async def test_cited_steps_publish_and_number_across_chapters(server, kobo):  # noqa: F811
+    from kobo_dash import evidence, publishing
+    from kobo_dash.models import Owner
+    from tests.test_evidence import HNO, PIN
+    from tests.test_story_evidence import STORY as CITED
+    from tests.test_triangulation import SWIM
+
+    slug, _ = await _story(kobo, STORY)
+    async with db.session() as s:
+        d = await s.scalar(select(Dashboard).where(Dashboard.slug == slug))
+        owner = await s.get(Owner, d.owner_id)
+        saved = await evidence.save(s, owner, [HNO], [PIN, SWIM])
+        assert not saved.get("problems"), saved
+        rev, problems = await views.save_spec(s, d, CITED, "mcp")
+        assert problems == []
+        revision = rev.id
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        page = await browser.new_page(viewport={"width": 1280, "height": 900})
+        errors = _errors(page)
+        # Drafts aren't shown: only the plain step is there.
+        await page.goto(f"{server}/d/{slug}")
+        await expect(page.locator("#plain")).to_be_attached()
+        await expect(page.locator("#ours")).to_have_count(0)
+        await expect(page.locator(".narrative")).to_have_count(0)
+
+        async with db.session() as s:
+            d = await s.scalar(select(Dashboard).where(Dashboard.slug == slug))
+            await publishing.publish(s, d, None, revision, "admin")
+        await page.reload()
+        await _to_step(page, "ours")
+        step = page.locator("#ours")
+        await expect(step.locator(".narrative-primary")).to_be_visible()
+        await expect(step.locator(".narrative-value").first).to_have_text("55.6%")
+        await _to_step(page, "theirs")
+        layer = page.locator("#tour .scrolly-layer.on")
+        # The step points at the source's figure: its note and tick stand out, beside the
+        # answer it compares with.
+        await expect(layer.locator(".ref-notes li.marked")).to_contain_text("Survey of adults")
+        await expect(layer.locator(".ref-tick.marked")).to_have_count(1)
+        await expect(layer.locator(".bar-row.marked .bar-label")).to_have_text("Swimming")
+        await expect(page.locator("#theirs sup.cite")).to_have_text("1")
+        # The water chapter's text cites the HNO second and the same survey first again.
+        water = page.locator("#water_ch .narrative")
+        await expect(water.locator("sup.cite")).to_have_text(["2", "1"])
+        sources = page.locator("#water_ch .references li, #water_ch .narrative-source")
+        await expect(sources.first).to_be_attached()
+        await page.screenshot(path=str(SHOTS / "story-cited-step.png"))
+        await browser.close()
+    assert errors == [], errors

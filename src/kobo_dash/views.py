@@ -704,6 +704,13 @@ async def _with_owner(s: AsyncSession, pg: _Page) -> dict[str, Any]:
     return {**_around(pg), "owner": owner.username if owner else None}
 
 
+def flat(row: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A row's payloads, a scrolly row's graphic and step texts standing in for it."""
+    if len(row) == 1 and row[0]["type"] == "scrolly":
+        return [*row[0]["graphic"], *(st["text"] for st in row[0]["steps"])]
+    return row
+
+
 def _image(pg: _Page, key: str) -> dict[str, Any]:
     """Where to fetch an image and its size, or that it's missing."""
     found = pg.images.get(key)
@@ -759,7 +766,16 @@ async def _scrolly(s: AsyncSession, pg: _Page, row: specs.Row) -> dict[str, Any]
             continue
         out: dict[str, Any] = {"id": st.id, "show": current, "text": text_payload}
         h, p = st.highlight, by_id[current]
-        if isinstance(h, specs.Span):
+        if isinstance(h, specs.RefHighlight):
+            out["reference"] = h.reference
+            # The answer the source's figure compares with, marked beside it.
+            shown = next(w for w in sc.graphic if w.id == current)
+            choice = next(
+                (r.choice for r in shown.reference or [] if r.finding == h.reference), None
+            )
+            if choice:
+                out["marks"] = [choice]
+        elif isinstance(h, specs.Span):
             out["span"] = {"from": h.from_, "to": h.to}
         elif h is not None:
             out["marks"] = _top(p, h.top) if isinstance(h, specs.Top) else list(h)
@@ -806,6 +822,11 @@ def _alt(p: dict[str, Any], step: dict[str, Any]) -> str:
         said.append(f"{step['span']['from']} to {step['span']['to']} highlighted")
     elif step.get("marks"):
         said.append(f"{', '.join(labels.get(m, m) for m in step['marks'])} highlighted")
+    if step.get("reference"):
+        mark = next(
+            (r for r in p.get("reference", []) if r.get("finding") == step["reference"]), None
+        )
+        said.append(f"{(mark or {}).get('label') or 'a source'}'s figure beside it")
     focus = step.get("focus")
     if focus == "all":
         said.append("the whole map")
@@ -1175,7 +1196,7 @@ async def narrative_context(
     stories: list[dict[str, Any]] = []
     active = await publications(s, d.id)
     for p in pages:
-        for w in (w for r in p.rows for w in r.widgets):
+        for w in (w for r in p.rows for w in r.all_widgets()):
             if w.type == "narrative":
                 stories.append(
                     {

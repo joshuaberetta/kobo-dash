@@ -290,6 +290,9 @@ table.data td.num { font-variant-numeric: tabular-nums; text-align: right; }
 .bar-row.marked .bar-label, .matrix-row.marked .bar-label { color: var(--text-primary); font-weight: 600; }
 .tile.marked { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .legend .marked { font-weight: 600; color: var(--text-primary); }
+/* A step that points at a source's figure (Refs.tsx): its note and tick stand out. */
+.ref-notes li.marked { color: var(--text-primary); font-weight: 600; }
+.ref-tick.marked { width: 4px; margin-left: -2px; background: var(--text-primary); }
 svg.chart .span-band { fill: var(--accent); opacity: 0.12; }
 @media (prefers-reduced-motion: no-preference) {
   .marked, .dimmed, svg.chart .col { transition: opacity 300ms ease; }

@@ -128,11 +128,11 @@
 .scrolly-steps { padding: 30vh 0 35vh; }
 .scrolly-step { margin-bottom: 65vh; scroll-margin-top: 35vh; }
 .scrolly-step:last-child { margin-bottom: 0; }
-.story .scrolly-step .figure.text {
+.story .scrolly-step .figure {
   background: var(--surface-1); border: 1px solid var(--border); border-left: 3px solid var(--border);
   padding: 1rem 1.1rem; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.06);
 }
-.story .scrolly-step.on .figure.text { border-left-color: var(--accent); }
+.story .scrolly-step.on .figure { border-left-color: var(--accent); }
 .story .scrolly-step .text-body .markdown { font-size: 1.05rem; }
 .story .scrolly-step .markdown p:last-child { margin-bottom: 0; }
 @media (prefers-reduced-motion: no-preference) {

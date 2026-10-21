@@ -165,7 +165,9 @@ export type TextPayload = { id: string; type: "text"; markdown: string;
 export type Span = { from: number | string; to: number | string };
 /** Where a map step looks: areas of its layer, a box ([west, south, east, north]), or the map's own fit. */
 export type Focus = "all" | { areas: string[] } | { bounds: [number, number, number, number] };
-export type StepPayload = { id: string; show: string; text: TextPayload; marks?: string[]; span?: Span; focus?: Focus; alt: string };
+/** A step's text is plain or a narrative; `reference`, a source's figure it points at. */
+export type StepPayload = { id: string; show: string; text: TextPayload | NarrativePayload; marks?: string[]; span?: Span;
+  focus?: Focus; reference?: string; alt: string };
 export type ScrollyPayload = { id: string; type: "scrolly"; side: "left" | "right"; graphic: Widget[]; steps: StepPayload[] };
 
 /** A placeholder's value (narrative.py `available`). */

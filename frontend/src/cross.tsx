@@ -43,6 +43,8 @@ export type Marks = {
   names?: string[];
   span?: { from: number | string; to: number | string };
   focus?: Focus;
+  /** A reference marker's finding: the source's figure the step points at. */
+  reference?: string;
 };
 export const MarkContext = createContext<Marks | null>(null);
 
@@ -54,5 +56,7 @@ export function useMarks() {
     named: (name: string) => (names ? (names.has(name) ? " marked" : " dimmed") : ""),
     span: m?.span ?? null,
     focus: m?.focus ?? null,
+    /** A reference marker's extra class: marked when the step points at it. */
+    referenced: (finding: string) => (m?.reference === finding ? " marked" : ""),
   };
 }

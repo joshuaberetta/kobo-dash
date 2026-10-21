@@ -97,7 +97,7 @@ async def listing(s: AsyncSession, d: Dashboard, language: str | None = None) ->
     for p in spec.pages:
         page = await views.page(s, d, p.id, language=language, owner_view=True)
         for row in page["rows"]:
-            for payload in row:
+            for payload in views.flat(row):
                 if payload["type"] != "narrative":
                     continue
                 w = spec.widget(payload["id"])

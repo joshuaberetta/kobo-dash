@@ -116,7 +116,7 @@ export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
                   })()}
                   <span className={`bar-value${flash ? " changed" : ""}`}>{value(c.count, c.pct, opts.label)}</span>
                   {ticks.filter((r) => r.choice === c.name).map((r) => (
-                    <span key={r.finding} className="ref-tick" style={{ left: `${((r.value as number) / max) * 80}%` }}
+                    <span key={r.finding} className={`ref-tick${marks.referenced(r.finding)}`} style={{ left: `${((r.value as number) / max) * 80}%` }}
                       title={`${r.label}: ${pct(r.value as number)}`} aria-hidden="true" />
                   ))}
                 </div>

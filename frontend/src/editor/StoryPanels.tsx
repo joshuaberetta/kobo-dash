@@ -289,6 +289,7 @@ export function StepPanel(p: StepPanelProps) {
   const span = mode === "span" ? h : { from: "", to: "" };
   const spanValue = (v: string) => (dates ? v : v === "" ? "" : Number(v));
   const text = step.text;
+  const narrative = text.type === "narrative";
   return (
     <aside className="ed-panel" aria-label="Edit step">
       <div className="ed-panel-head">
@@ -296,7 +297,28 @@ export function StepPanel(p: StepPanelProps) {
         <button type="button" className="ed-icon" aria-label="Back to the section" onClick={p.onBack}>✕</button>
       </div>
       {p.problems.length > 0 && <ul className="ed-problems">{p.problems.map((x) => <li key={x}>{x}</li>)}</ul>}
-      <TextBox label="Text" multiline value={text.markdown} onChange={(v) => p.onText({ ...text, markdown: v ?? "" })} />
+      <Labeled label="Its text" hint={narrative
+        ? "A narrative: its numbers are placeholders like {{w1.pct:yes}} and its sources cite findings like [[key]]. Viewers see it once it's published."
+        : "Plain text, in Markdown."}>
+        <select value={narrative ? "narrative" : "text"} onChange={(e) => p.onText(e.target.value === "narrative"
+          ? { id: text.id, type: "narrative", kind: "primary", body: (text.markdown as Text) ?? "" }
+          : { id: text.id, type: "text", markdown: (text.body as Text) ?? "" })}>
+          <option value="text">Plain text</option>
+          <option value="narrative">Narrative (live numbers, citations)</option>
+        </select>
+      </Labeled>
+      {narrative && (
+        <Labeled label="Kind">
+          <select value={text.kind ?? "synthesis"} onChange={(e) => p.onText({ ...text, kind: e.target.value })}>
+            <option value="primary">Survey findings</option>
+            <option value="secondary">Secondary sources</option>
+            <option value="synthesis">Synthesis</option>
+            <option value="assessment">Author's assessment</option>
+          </select>
+        </Labeled>
+      )}
+      <TextBox label="Text" multiline value={narrative ? text.body : text.markdown}
+        onChange={(v) => p.onText(narrative ? { ...text, body: v ?? "" } : { ...text, markdown: v ?? "" })} />
       <Labeled label="Shows">
         <select value={step.show ?? ""} onChange={(e) => set({ show: e.target.value || undefined, highlight: undefined, focus: undefined })}>
           <option value="">{at.i === 0 ? "The first graphic" : "What the step before shows"}</option>

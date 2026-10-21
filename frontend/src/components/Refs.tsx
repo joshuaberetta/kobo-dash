@@ -1,5 +1,6 @@
 // Reference markers (secondary-evidence-plan.md, "Triangulation"): a source's figure
 // beside the chart's own, with its citation number. Co-location only: no verdict.
+import { useMarks } from "../cross";
 import { num, pct } from "../format";
 import type { RefMark } from "../types";
 
@@ -16,12 +17,14 @@ export function Cite({ r }: { r: RefMark }) {
 
 /** The markers under a chart: "◆ OCHA 2026: 68.0% (Piped water)¹". */
 export function RefNotes({ refs, choices }: { refs?: RefMark[]; choices?: Map<string, string> }) {
+  const marks = useMarks();
   const shown = (refs ?? []).filter((r) => !r.missing);
   if (!shown.length) return null;
   return (
     <ul className="ref-notes" aria-label="Figures from other sources">
       {shown.map((r) => (
-        <li key={`${r.finding}-${r.choice ?? ""}`} className={r.citable === false ? "archived" : undefined}>
+        <li key={`${r.finding}-${r.choice ?? ""}`}
+          className={`${r.citable === false ? "archived" : ""}${marks.referenced(r.finding)}`.trim() || undefined}>
           <span className="ref-mark" aria-hidden="true">◆</span>
           {r.label}: <b>{refValue(r)}</b>
           {r.choice && choices?.get(r.choice) ? ` (${choices.get(r.choice)})` : ""}
