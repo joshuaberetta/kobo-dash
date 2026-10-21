@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kobo_dash import boundaries, calc, dashboards, datasets, engine, geo, house, tables
+from kobo_dash import boundaries, calc, dashboards, datasets, describe, engine, geo, house, tables
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
 from kobo_dash.models import (
@@ -564,6 +564,11 @@ async def preview_dataset(s: AsyncSession, d: Dashboard, raw: Any) -> dict[str, 
             if len(q.choices) > 30:
                 item["more_choices"] = len(q.choices) - 30
         fields.append(item)
+    # Submission metadata the rows carry (a table's rows have none).
+    sample = got.rows[defn.id][:50]
+    for xpath, kind in forms.META.items():
+        if xpath not in f.questions and any(xpath in r for r in sample):
+            fields.append({"field": xpath, "label": None, "kind": kind, "metadata": True})
     return {
         "dataset": defn.id,
         "rows": len(got.rows[defn.id]),
@@ -571,3 +576,30 @@ async def preview_dataset(s: AsyncSession, d: Dashboard, raw: Any) -> dict[str, 
         "report": got.reports[defn.id],
         "problems": problems,
     }
+
+
+async def describe_sources(s: AsyncSession, d: Dashboard) -> dict[str, Any]:
+    """The dashboard's sources for the owner's agent (describe.py): fields, repeat
+    groups, key candidates, how fields line up and which could link them."""
+    try:
+        language = (await current_spec(s, d))[0].language
+    except NotReady:
+        language = None
+    found = []
+    for x in d.sources:
+        if x.table is not None:
+            t = x.table
+            found.append(
+                describe.Source(x.alias, "table", t.name, tables.form(t), await table_rows(s, t))
+            )
+            continue
+        p = x.project
+        try:
+            f = await form(s, p, language)
+        except NotReady:
+            continue
+        readable = p.status != NOT_MANAGER
+        found.append(
+            describe.Source(x.alias, "project", p.name, f, await rows(s, p) if readable else None)
+        )
+    return describe.describe(found)

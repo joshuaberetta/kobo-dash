@@ -585,3 +585,18 @@ async def patch_table_columns(request: Request) -> JSONResponse:
         return _error(401, str(exc))
     except (dashboards.InvalidRequest, tables.TableProblem) as exc:
         return _error(400, str(exc))
+
+
+async def describe_sources(request: Request) -> JSONResponse:
+    """For kobo-mcp's describe_dashboard_sources: each source's fields, repeat groups
+    and key candidates; how fields line up across them and which could link them
+    (describe.py). Owner only: it holds sample values."""
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            return _ok(await views.describe_sources(s, d))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))

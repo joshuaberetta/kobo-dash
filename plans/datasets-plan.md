@@ -1,6 +1,6 @@
 # Several sources in one dashboard: joins, rounds and uploaded tables — Plan
 
-Status: **steps 1–4 of 6 done** (2026-10-19), each on a branch from the one before: `sources`, `datasets`, `joins` and `tables` here, and `dash-sources`, `dash-datasets`, `dash-joins` and `dash-tables` in kobo-mcp. `dashboards-plan.md` points here from "Later".
+Status: **steps 1–5 of 6 done** (2026-10-21), each on a branch from the one before: `sources`, `datasets`, `joins`, `tables` and `aids` here, and `dash-sources`, `dash-datasets`, `dash-joins`, `dash-tables` and `dash-aids` in kobo-mcp. Step 5's chat-level check is still to be run by hand (see its entry). `dashboards-plan.md` points here from "Later".
 
 Progress:
 - **Step 1, sources: done** (2026-10-19).
@@ -105,6 +105,26 @@ Progress:
     - **Re-uploading keeps what the owner set** (kind, label, date format, choice labels) for columns the table already had.
     - **Choice labels are set through `set_table_columns`.** The admin page edits labels, kinds and date formats only; a choice-labels editor can come with step 6's editor work.
     - **No delete through MCP:** a table is deleted only in the admin page, and only once no dashboard reads it.
+- **Step 5, the agent's aids and the generator: built** (2026-10-21), on branches `aids` and `dash-aids`.
+  - Built:
+    - `describe.py`, with `GET /api/dashboards/{slug}/sources` and kobo-mcp's `describe_dashboard_sources`:
+      - each source's fields (kind, choices, share answered), repeat groups (with their entry counts) and key candidates;
+      - for every pair of sources, the field alignment (same name, same label, similar choices; `ambiguous` when a field could match more than one; choice codes only on one side);
+      - links: the share of each side's ids found in the other after `links_assume` (trim, upper case, no spaces, dashes or underscores), the share as written, whether each side is unique, and unmatched examples.
+    - kobo-mcp:
+      - the `combine_projects` prompt, registered when dashboards are on: describe, tell the user, ask about every ambiguous pair, never guess a key, preview and report, save, lay out;
+      - `generate_dashboard_layout(dataset=…)` and `dashlayout.generate_for`: from a saved dataset's fields (through `preview_dataset`), responses by round and each select_one by `_round`, with Round and date filters; the spec's datasets are kept.
+    - `preview_dataset` lists the submission metadata the rows carry (`_submission_time`, …), so layouts know whether dates exist.
+    - DATASETS_HELP and the server instructions point to `describe_dashboard_sources` and the prompt. Both homepages list the tool.
+  - **Tests:** kobo-dash has 520 unit tests (`test_describe.py`: the households and registry link at 60% / 75% after normalizing and 0% as written, with HH03, HH05 and HH09 as examples; an ambiguous label; similar choice lists with their differing codes). kobo-mcp has 913: the layout, keeping datasets, the tool, and the prompt.
+  - **Live on kf** (`verify_dash_tools.py`): `describe_dashboard_sources` lined up the two throwaway rounds by name. `generate_dashboard_layout(dataset="rounds")` laid them out (responses by round, sport by round, hours) with no problems.
+  - **Acceptance: not yet run.** The criterion is a real chat (an agent in Claude or another MCP client) that adds a round 2 project, merges it, links a beneficiary list, asks about an ambiguous field and reports unmatched ids before saving. That depends on the model following the prompt and the tool help, so it has to be run by hand:
+    1. Run kobo-dash and kobo-mcp from these branches.
+    2. Use two kf projects with a renamed question, and a registry with messy ids.
+    3. Use the `combine_projects` prompt.
+  - **Found and changed while building:**
+    - **Small samples make fields look unique:** on 3 rows, `hours` was a key candidate. Decimal and range questions are now never key candidates, and a source with under 20 rows gets a `caution` on each.
+    - **Averages aren't split by round:** a KPI has no `by`. The generated layout says so and points to the Round filter.
 
 Asked for (2026-10-19):
 - a dashboard can draw on **more than one Kobo project**;
