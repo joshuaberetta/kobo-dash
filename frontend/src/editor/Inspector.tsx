@@ -3,7 +3,8 @@
 import { cloneElement, useEffect, useId, useState, type ReactElement, type ReactNode } from "react";
 import {
   DATE, GEO, MAX_TIP_EXTRAS, NUMBER, SM, SO, TEXT, TIP_ROWS, TYPES, freshId, tidyTooltip, typeInfo, unavailable,
-  usable, usedBy, widgets, type Field, type Layer, type Spec, type Text, type WidgetSpec,
+  usable, usedBy, widgets, MAIN, datasetOf, type DatasetInfo, type Field, type Layer, type Spec, type Text,
+  type WidgetSpec,
 } from "./spec";
 
 type Dir = "left" | "right" | "up" | "down" | "own";
@@ -13,6 +14,8 @@ type Props = {
   fields: Field[];
   layers: Layer[];
   problems: string[];
+  /** The datasets it may read (several once the layout combines projects). */
+  datasets?: DatasetInfo[];
   onChange: (w: WidgetSpec, coalesce?: string) => void;
   onType: (type: string) => void;
   onNudge: (dir: Dir) => void;
@@ -238,6 +241,18 @@ export function Inspector(props: Props) {
           })}
         </select>
       </Labeled>
+      {base && (props.datasets?.length ?? 0) > 1 && (
+        <Labeled label="Dataset" hint="Which data it counts: a project, or projects combined. Its questions are below.">
+          <select value={datasetOf(props.spec, w)} onChange={(e) => {
+            const v = e.target.value;
+            set("dataset", v === (props.spec.dataset ?? MAIN) ? undefined : v, false);
+          }}>
+            {props.datasets!.map((d) => (
+              <option key={d.id} value={d.id}>{d.id === MAIN && d.label === MAIN ? "The first project" : d.label}</option>
+            ))}
+          </select>
+        </Labeled>
+      )}
       {w.type !== "text" && <TextBox label="Title" value={w.title} onChange={(v) => set("title", v)} placeholder="Shown above the figure" />}
       {base && <TextBox label="Note" value={w.note} onChange={(v) => set("note", v)} placeholder="Optional, under the title" />}
 

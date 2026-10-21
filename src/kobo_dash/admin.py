@@ -23,6 +23,7 @@ from kobo_dash import (
     house,
     owners,
     settings,
+    tables,
     views,
 )
 from kobo_dash.login import owner_id
@@ -30,6 +31,7 @@ from kobo_dash.models import (
     FAILING,
     NEEDS_ACCOUNT,
     NO_ACCESS,
+    NOT_MANAGER,
     OK,
     TOKEN_REFUSED,
     TOO_LARGE,
@@ -47,6 +49,7 @@ STATUS_LABELS = {
     NEEDS_ACCOUNT: "Needs a dashboard account",
     TOKEN_REFUSED: "Dashboard account's token refused",
     NO_ACCESS: "No access to the project",
+    NOT_MANAGER: "You no longer own or manage the project",
     TOO_LARGE: "Project too large",
     FAILING: "Kobo unavailable; retrying",
 }
@@ -171,8 +174,8 @@ def _dashboard_card(d, p, csrf: str) -> str:
     return f"""<li class="dash-card">
   <div class="dash-card-main">
     <a class="dash-card-title" href="/admin/d/{slug}">{esc(d.title)}</a>
-    <div class="meta">{_badge(d)}{_status(p)}</div>
-    <div class="hint">Project {esc(d.asset_uid)}</div>
+    <div class="meta">{_badge(d)}{_status(dashboards.shown(d))}</div>
+    <div class="hint">{_projects_line(d)}</div>
   </div>
   <div class="dash-card-actions">
     <a class="btn primary" href="/admin/d/{slug}/layout">Edit layout</a>
@@ -195,8 +198,11 @@ async def home(request: Request, *, error: str = "", notice: str = "") -> Respon
                 await dashboards.owned(s, owner.id, d.slug)
                 for d in await dashboards.for_owner(s, owner.id)
             ]
+            library = await tables.library(s, owner.id)
     except _NotSignedIn:
         return _to_login()
+    from kobo_dash import tables_admin  # it uses this module's helpers
+
     csrf = esc(_csrf(request))
     rows = "".join(_dashboard_card(d, p, csrf) for d, p in items)
     listing = (
@@ -213,7 +219,8 @@ async def home(request: Request, *, error: str = "", notice: str = "") -> Respon
     body = f"""
 {_messages(error, notice)}
 {listing}
-{_account(cred, csrf)}"""
+{_account(cred, csrf)}
+{tables_admin.card(library, csrf)}"""
     return page("Dashboards", body, 400 if error else 200, account=_bar(owner), heading=heading)
 
 
@@ -244,9 +251,8 @@ async def refresh(request: Request) -> Response:
     try:
         async with db.session() as s:
             owner = await _owner(request, s)
-            _, project = await dashboards.owned(s, owner.id, request.path_params["slug"])
-            if project is not None:
-                await dashboards.request_refresh(s, project)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            await dashboards.refresh_all(s, d)
     except _NotSignedIn:
         return _to_login()
     except (dashboards.InvalidRequest, dashboards.TooSoon) as exc:
@@ -274,6 +280,82 @@ def _layers(layers: list, a: str, h: str) -> str:
     return f"<ul class='rows'>{out}</ul>" if out else none
 
 
+def _source_line(x) -> str:
+    if x.table is not None:
+        t = x.table
+        return (
+            f"table <a href='/admin/tables/{esc(t.key)}'>{esc(t.name)}</a> "
+            f"<span class='hint'>{t.row_count} rows, version {t.version}</span>"
+        )
+    return (
+        f"{esc(x.project.name or 'Not read yet')} "
+        f"<span class='hint'>{esc(x.project.asset_uid)}</span>"
+        f"<div class='meta'>{_status(x.project)}</div>"
+    )
+
+
+def _data_card(reports: list, a: str) -> str:
+    """The layout's datasets and what each found in the data (datasets.report_lines)."""
+    if not reports:
+        return ""
+    items = "".join(
+        f"<li><div><b>{esc(r['label'])}</b> <span class='hint'>{esc(r['id'])} · "
+        + (esc(r["error"]) if "error" in r else f"{r['rows']} rows")
+        + "</span>"
+        + (
+            "<ul class='report'>" + "".join(f"<li>{esc(x)}</li>" for x in r["lines"]) + "</ul>"
+            if r.get("lines")
+            else ""
+        )
+        + "</div></li>"
+        for r in reports
+    )
+    return f"""<section class="card" id="data">
+<h2>Data</h2>
+<p class="hint">The layout's datasets combine its projects and tables. Here is what each
+found in the data: check it before trusting the numbers. Change them in the
+<a href="{a}/layout">layout editor</a>'s Data panel, or ask your assistant.</p>
+<ul class="rows">{items}</ul>
+</section>"""
+
+
+def _projects_line(d) -> str:
+    names = [
+        esc(x.project.name or x.project.asset_uid) if x.project else esc(f"table {x.table.key}")
+        for x in d.sources
+    ]
+    return ("Project " if len(names) == 1 else "Projects: ") + ", ".join(names)
+
+
+def _sources(d, a: str, h: str, library: list) -> str:
+    """Each project and table the dashboard reads, with its state; all but the last
+    project can go."""
+    from kobo_dash import tables_admin
+
+    projects = len(dashboards.projects(d))
+    out = "".join(
+        f"<li><div><b>{esc(x.alias)}</b> {_source_line(x)}</div>"
+        + (
+            f"<form method='post' action='{a}/sources/remove'>{h}"
+            f"<input type='hidden' name='alias' value='{esc(x.alias)}'>"
+            "<button class='btn small' type='submit'>Remove</button></form>"
+            if x.table is not None or projects > 1
+            else ""
+        )
+        + "</li>"
+        for x in d.sources
+    )
+    return f"""<section class="card" id="sources">
+<h2>Projects</h2>
+<ul class="rows">{out}</ul>
+<p class="hint">To add another project you own or manage in KoboToolbox, ask your
+assistant: it shares the project with your dashboard account first. Widgets read the
+first project unless the layout combines projects into a dataset (rounds appended,
+questions matched up). Removing one never changes anything in KoboToolbox.</p>
+{tables_admin.add_form(library, d, h, a)}
+</section>"""
+
+
 def _messages(error: str, notice: str) -> str:
     return (f'<p class="flash error">{esc(error)}</p>' if error else "") + (
         f'<p class="flash notice">{esc(notice)}</p>' if notice else ""
@@ -288,6 +370,8 @@ SECTIONS = (
     ("layout", "Layout"),
     ("access", "Who can see it"),
     ("updates", "Updates"),
+    ("sources", "Projects"),
+    ("data", "Data"),
     ("presentation", "Presentation and data"),
     ("branding", "Logo and map layers"),
     ("history", "History"),
@@ -313,6 +397,9 @@ async def dashboard_page(
                     f = await views.form(s, p, spec.language)
                 except views.NotReady:
                     f = None
+            checked = (await views.check(s, d, spec))[1] if spec is not None else {}
+            library = await tables.library(s, owner.id)
+            reports = await views.dataset_reports(s, d, spec) if spec is not None else []
             revs = await settings.revisions(s, d)
             layers = await boundaries.layers(s, d)
     except _NotSignedIn:
@@ -432,7 +519,7 @@ async def dashboard_page(
     {" checked" if settings.approved_only(spec) else ""}> Only approved submissions</label>
   <div class="form-actions"><button class="btn primary" type="submit">Save</button></div>
 </form>"""
-        items = settings.exposure(spec, f) if f else []
+        items = settings.exposure(spec, checked)
         if items:
             flag = " <span class='badge badge-bad'>free text or identifying</span>"
             rows_ = "".join(
@@ -482,6 +569,7 @@ async def dashboard_page(
     toc = "".join(
         f"<a href='#{k}'{' class=danger' if k == 'delete' else ''}>{esc(label)}</a>"
         for k, label in SECTIONS
+        if k != "data" or reports
     )
     view_link = (
         f"<a class='btn' href='{esc(view)}' target='_blank' rel='noopener'>Open ↗</a>"
@@ -492,7 +580,7 @@ async def dashboard_page(
 <div class="page-head">
   <div>
     <h1>{esc(d.title)}</h1>
-    <div class="meta">{_badge(d)}{_status(p)}</div>
+    <div class="meta">{_badge(d)}{_status(dashboards.shown(d))}</div>
     <p class="link">Link: <a href="{esc(view)}">{esc(view)}</a></p>
   </div>
   <div class="actions">{view_link}
@@ -574,6 +662,9 @@ async def dashboard_page(
   <span class="hint">Open dashboards update by themselves.</span>
 </form>
 </section>
+
+{_sources(d, a, h, library)}
+{_data_card(reports, a)}
 
 <section class="card" id="presentation">
 <h2>Presentation and data</h2>
@@ -728,8 +819,8 @@ async def set_refresh_interval(request: Request) -> Response:
         except ValueError:
             raise settings.SettingProblem("Choose a refresh interval.") from None
         settings.set_refresh(d, seconds)
-        if p is not None and seconds:
-            await dashboards.request_refresh(s, p, force=True)
+        if seconds:
+            await dashboards.refresh_all(s, d, force=True)
         return f"It now checks {settings.REFRESH_CHOICES[seconds].lower()}."
 
     return await _dashboard_form(request, apply)
@@ -857,6 +948,20 @@ async def remove_boundary(request: Request) -> Response:
     return await _dashboard_form(request, apply)
 
 
+async def remove_source(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        alias = str(form.get("alias", ""))
+        try:
+            gone = await dashboards.remove_source(s, d, alias)
+        except dashboards.InvalidRequest as exc:
+            raise settings.SettingProblem(str(exc)) from None
+        if gone.project_id:
+            await settings.purge_unused(s, gone.project_id)
+        return f"Removed {alias}. Nothing in KoboToolbox changed."
+
+    return await _dashboard_form(request, apply)
+
+
 async def restore(request: Request) -> Response:
     async def apply(s, d, p, form) -> str:
         try:
@@ -876,20 +981,24 @@ async def delete(request: Request) -> Response:
     async def apply(s, d, p, form):
         token = str(form.get("confirm", ""))
         if not token:
-            others = 0
-            if p is not None:
-                others = len(
-                    [
-                        x
-                        for x in await dashboards.for_owner(s, d.owner_id)
-                        if x.project_id == p.id and x.id != d.id
-                    ]
-                )
+            mine = {x.project_id for x in d.sources if x.project_id}
+            shared = {
+                x.project_id
+                for other in await dashboards.for_owner(s, d.owner_id)
+                if other.id != d.id
+                for x in other.sources
+            }
+            going = [x.project for x in d.sources if x.project and x.project_id not in shared]
             cache = (
-                f"the cached copy of the project's {p.row_count} submissions"
-                if p is not None and not others
-                else "nothing else (another dashboard still uses the project's data)"
+                "the cached copy of "
+                + ", ".join(
+                    f"{(x.name or x.asset_uid)!r}'s {x.row_count} submissions" for x in going
+                )
+                if going
+                else "nothing else (another dashboard still uses the data)"
             )
+            if going and len(going) < len(mine):
+                cache += " (another dashboard still uses the rest)"
             body = f"""<div class="card card-danger">
 <p>Delete <b>{esc(d.title)}</b>? Its link stops working at once, and its layout history
 goes. Also deleted: {esc(cache)}.</p>

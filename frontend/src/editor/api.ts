@@ -4,7 +4,7 @@
 import type { Theme } from "../house";
 import { activeFilters, sources } from "../api";
 import type { Basemap, FilterValues, PagePayload, TablePayload } from "../types";
-import type { Field, Layer, Spec } from "./spec";
+import type { DatasetInfo, Field, Layer, Source, Spec } from "./spec";
 
 export const slug = decodeURIComponent(location.pathname.split("/")[3] || "");
 const base = `/admin/api/d/${encodeURIComponent(slug)}`;
@@ -36,6 +36,8 @@ export type Loaded = {
   spec: Spec | null;
   revision: number | null;
   fields: Field[];
+  datasets: DatasetInfo[];
+  sources: Source[];
   languages: string[];
   boundaries: Layer[];
   logo: string | null;
@@ -51,7 +53,7 @@ export async function load(): Promise<Loaded> {
   return out;
 }
 
-export type Preview = PagePayload & { problems: string[] };
+export type Preview = PagePayload & { problems: string[]; datasets?: DatasetInfo[] };
 
 export function preview(spec: Spec, page: string, filters: FilterValues, language: string | undefined, signal: AbortSignal) {
   return call<Preview>("POST", "/preview", { spec, page, filters: activeFilters(filters), language }, signal);

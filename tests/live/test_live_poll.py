@@ -22,7 +22,8 @@ from kobo_dash import assertions, credentials, dashboards, db, owners, poller
 from kobo_dash.models import NO_ACCESS, OK, Submission
 
 pytestmark = pytest.mark.live
-KOBO_MCP = Path(__file__).parents[3] / "kobo-mcp"
+# KOBO_MCP_DIR: a kobo-mcp checkout other than the sibling one (e.g. a worktree).
+KOBO_MCP = Path(os.environ.get("KOBO_MCP_DIR") or Path(__file__).parents[3] / "kobo-mcp")
 KF = "https://kf.kobotoolbox.org"
 
 
@@ -68,7 +69,7 @@ async def test_live_poll(project):
         cred = await credentials.save(s, owner, os.environ["KOBO_TOKEN_3"])
         assert cred.username == project["dash_username"]
         d = await dashboards.create(s, owner, uid, "Live poll test")
-        pid = d.project_id
+        pid = d.sources[0].project_id
 
     result = await poller.poll(pid)
     assert result.status == OK, result.error

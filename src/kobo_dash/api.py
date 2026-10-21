@@ -1,8 +1,9 @@
 """The owner API that kobo-mcp's dashboard tools call. Every request carries a fresh owner
 assertion, `Authorization: Bearer <assertion>` with purpose "api"; each works once.
 
-Creating a dashboard also needs the assertion's `asset` claim to be that project:
-kobo-mcp sets it only after checking, with the owner's own token, that they own it.
+Creating a dashboard, or adding a project to one, also needs the assertion's `asset`
+claim to be that project: kobo-mcp sets it only after checking, with the owner's own
+token, that they own or manage it. The poller checks that again on every run.
 """
 
 import json
@@ -23,9 +24,9 @@ from kobo_dash import (
     engine,
     owners,
     settings,
+    tables,
     views,
 )
-from kobo_dash import form as forms
 from kobo_dash import spec as specs
 from kobo_dash.config import get_settings
 from kobo_dash.models import Owner
@@ -51,9 +52,9 @@ async def _caller(request: Request, s: AsyncSession) -> tuple[assertions.Caller,
     return caller, await owners.upsert(s, caller)
 
 
-async def _json(request: Request) -> dict[str, Any]:
+async def _json(request: Request, limit: int = MAX_BODY) -> dict[str, Any]:
     raw = await request.body()
-    if len(raw) > MAX_BODY:
+    if len(raw) > limit:
         raise dashboards.InvalidRequest("The request is too large.")
     try:
         value = json.loads(raw or b"{}")
@@ -105,16 +106,26 @@ async def _details(s: AsyncSession, d, project) -> dict[str, Any]:
     except views.NotReady:
         out["problems"], out["shown_as_written"] = [], []
         return out
-    content = await views.form_content(s, project) if project is not None else None
-    if content is None:
-        out["problems"], out["shown_as_written"] = [], []
-        return out
-    form = forms.build(content, spec.language)
-    out["problems"] = specs.check(spec, form, {b["key"]: set() for b in out["boundaries"]})
+    out["problems"], found = await views.check(s, d, spec)
     out["shown_as_written"] = [
         {"field": e.field, "label": e.label, "where": e.where, "sensitive": e.sensitive}
-        for e in settings.exposure(spec, form)
+        for e in settings.exposure(spec, found)
     ]
+    if spec.datasets:
+        out["datasets"] = await _reports(s, d, spec)
+    return out
+
+
+async def _reports(s: AsyncSession, d, spec: specs.Spec) -> list[dict[str, Any]]:
+    """Each defined dataset's data report (datasets.py), for the owner's agent: it may
+    hold sample values, so it is never in a viewer's payload."""
+    out = []
+    for x in spec.datasets:
+        try:
+            got = await views.data(s, d, spec, spec.language, only=[x.id])
+            out.append({"id": x.id, "report": got.reports[x.id]})
+        except views.NotReady as exc:
+            out.append({"id": x.id, "error": str(exc)})
     return out
 
 
@@ -215,14 +226,14 @@ async def delete_dashboard(request: Request) -> JSONResponse:
 
 
 async def refresh_dashboard(request: Request) -> JSONResponse:
-    """Ask the worker to poll the dashboard's project now; it answers 202 at once."""
+    """Ask the worker to poll the dashboard's projects now; it answers 202 at once."""
     try:
         async with db.session() as s:
             _, owner = await _caller(request, s)
             d, project = await dashboards.owned(s, owner.id, request.path_params["slug"])
             if project is None:
                 return _error(409, "This dashboard has no project to poll.")
-            await dashboards.request_refresh(s, project)
+            await dashboards.refresh_all(s, d)
             return _ok(dashboards.summary(d, project), 202)
     except assertions.InvalidAssertion as exc:
         return _error(401, str(exc))
@@ -407,8 +418,8 @@ async def patch_settings(request: Request) -> JSONResponse:
                 if value not in REFRESH_CHOICES:
                     return _error(400, f"refresh_seconds is one of {list(REFRESH_CHOICES)}.")
                 d.refresh_seconds = value
-                if project is not None and value:
-                    await dashboards.request_refresh(s, project, force=True)
+                if value:
+                    await dashboards.refresh_all(s, d, force=True)
             if "access" in body:
                 await access.set_access(s, d, str(body["access"]))
                 if d.access == "password" and not d.password_hash:
@@ -427,3 +438,165 @@ async def patch_settings(request: Request) -> JSONResponse:
         return _error(404, str(exc))
     except access.PasswordProblem as exc:
         return _error(400, str(exc))
+
+
+async def add_source(request: Request) -> JSONResponse:
+    """Another project for the dashboard to read, for kobo-mcp's add_dashboard_source.
+    As for creating a dashboard, the assertion's `asset` claim must be that project:
+    kobo-mcp sets it only after checking that the caller owns or manages it."""
+    try:
+        body = await _json(request)
+        async with db.session() as s:
+            caller, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            alias = str(body.get("alias", "")).strip()
+            try:
+                if body.get("table") is not None:
+                    # A table of the owner's own library: no Kobo check needed.
+                    source = await dashboards.add_table(s, d, owner, str(body["table"]), alias)
+                else:
+                    asset_uid = str(body.get("asset_uid", ""))
+                    if caller.claims.get("asset") != asset_uid:
+                        return _error(403, "The assertion doesn't cover this project.")
+                    source = await dashboards.add_source(s, d, owner, asset_uid, alias)
+            except dashboards.InvalidRequest as exc:
+                return _error(400, str(exc))
+            out = dashboards.summary(d, dashboards.main(d))
+            out["added"] = source.alias
+            return _ok(out, 201)
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+
+
+async def remove_source(request: Request) -> JSONResponse:
+    """Stop reading a project; its cache goes if no other dashboard reads it. Kobo is
+    never touched (the share with the dashboard account stays until the owner removes
+    it there)."""
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            try:
+                gone = await dashboards.remove_source(s, d, request.path_params["alias"])
+            except dashboards.InvalidRequest as exc:
+                return _error(400, str(exc))
+            cache = bool(gone.project_id) and await settings.purge_unused(s, gone.project_id)
+            out = dashboards.summary(d, dashboards.main(d))
+            out["removed"] = request.path_params["alias"]
+            out["cache_deleted"] = cache
+            return _ok(out)
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+
+
+async def preview_dataset(request: Request) -> JSONResponse:
+    """Build an unsaved dataset definition ({"dataset": {...}}) from the dashboard's
+    sources, for kobo-mcp's preview_dataset: fields, rows, the data report and
+    problems. Nothing is saved."""
+    try:
+        body = await _json(request)
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            try:
+                return _ok(await views.preview_dataset(s, d, body.get("dataset")))
+            except ValidationError as exc:
+                return JSONResponse(
+                    {"error": "The dataset isn't valid.", "problems": _problems(exc)},
+                    status_code=400,
+                    headers=_HEADERS,
+                )
+            except views.NotReady as exc:
+                return _error(409, str(exc))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+
+
+# -- tables (tables.py): the owner's library, for kobo-mcp's put_dashboard_table -------
+
+MAX_TABLE_BODY = 1_200_000  # MAX_AGENT_ROWS rows of about 1 MB, as JSON
+
+
+async def list_tables(request: Request) -> JSONResponse:
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            found = await tables.library(s, owner.id)
+            return _ok({"tables": [tables.summary(t) for t in found]})
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+
+
+async def get_table(request: Request) -> JSONResponse:
+    """A table's columns, its first rows (the owner's own data, for their agent) and
+    the dashboards that read it."""
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            t = await tables.get(s, owner.id, request.path_params["key"])
+            first = [r for _, r in (await tables.rows(s, t))[:10]]
+            return _ok(
+                {**tables.summary(t), "sample": first, "read_by": await tables.readers(s, t)}
+            )
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except tables.TableProblem as exc:
+        return _error(404, str(exc))
+
+
+async def put_table(request: Request) -> JSONResponse:
+    """Create or replace a table from {name?, columns, rows} (at most MAX_AGENT_ROWS
+    rows: larger tables are uploaded in the admin page)."""
+    try:
+        body = await _json(request, MAX_TABLE_BODY)
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            columns, data = tables.declared(body.get("columns"), body.get("rows"))
+            t = await tables.put(
+                s,
+                owner,
+                request.path_params["key"],
+                str(body.get("name") or "")[:200],
+                columns,
+                data,
+            )
+            return _ok(tables.summary(t))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except (dashboards.InvalidRequest, tables.TableProblem) as exc:
+        return _error(400, str(exc))
+
+
+async def patch_table_columns(request: Request) -> JSONResponse:
+    try:
+        body = await _json(request)
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            t = await tables.get(s, owner.id, request.path_params["key"])
+            t = await tables.set_columns(s, t, body.get("columns"))
+            return _ok(tables.summary(t))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except (dashboards.InvalidRequest, tables.TableProblem) as exc:
+        return _error(400, str(exc))
+
+
+async def describe_sources(request: Request) -> JSONResponse:
+    """For kobo-mcp's describe_dashboard_sources: each source's fields, repeat groups
+    and key candidates; how fields line up across them and which could link them
+    (describe.py). Owner only: it holds sample values."""
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            return _ok(await views.describe_sources(s, d))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
