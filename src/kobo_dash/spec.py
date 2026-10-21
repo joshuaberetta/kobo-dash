@@ -196,8 +196,23 @@ class Tipped(Base):
         return self
 
 
+class Reference(Strict):
+    """A source's figure beside ours (secondary-evidence-plan.md, "Triangulation"): a
+    finding from the owner's evidence library, shown with its citation. On a bar or
+    tiles it names the answer it compares with; on a choropleth, the finding's area."""
+
+    finding: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_]{0,59}$")]
+    choice: Annotated[str, Field(min_length=1, max_length=300)] | None = None
+    # Default: the source's organisation and year, e.g. "OCHA 2026".
+    label: Text | None = None
+
+
+References_ = Annotated[list[Reference], Field(max_length=5)]
+
+
 class Kpi(Base):
     type: Literal["kpi"]
+    reference: References_ = []
     measure: Measure = Measure()
     decimals: Annotated[int, Field(ge=0, le=6)] = 1
     # A goal to show progress towards, e.g. 500 interviews.
@@ -224,6 +239,7 @@ class Bar(Tipped):
     field: Xpath
     by: Xpath | None = None
     options: BarOptions = BarOptions()
+    reference: References_ = []
 
 
 class Donut(Tipped):
@@ -239,6 +255,7 @@ class Tiles(Tipped):
     type: Literal["tiles"]
     field: Xpath
     options: BarOptions = BarOptions(top=12, sort="form")
+    reference: References_ = []
 
 
 class HistogramOptions(Strict):
@@ -331,6 +348,7 @@ class Choropleth(Tipped):
     measure: Literal["count", "pct"] = "count"
     # Off by default: shaded areas read best on a plain ground.
     basemap: bool = False
+    reference: References_ = []
 
 
 class Custom(Strict):
@@ -375,8 +393,11 @@ class Narrative(Strict):
     id: Id
     type: Literal["narrative"]
     title: Text | None = None
-    # primary: about this survey's data; secondary: about the sources; synthesis: both.
-    kind: Literal["primary", "secondary", "synthesis"] = "synthesis"
+    # primary: about this survey's data; secondary: about the sources; synthesis: both;
+    # assessment: the author's judgment of how the two compare, with an optional verdict.
+    kind: Literal["primary", "secondary", "synthesis", "assessment"] = "synthesis"
+    # The author's, never computed: shown as "Author's assessment" (open question 3).
+    verdict: Literal["consistent", "partly", "differs", "gap"] | None = None
     values: Annotated[list[NarrativeValue], Field(max_length=MAX_NARRATIVE_VALUES)] = []
     body: Text
     min_n: Annotated[int, Field(ge=1, le=1000)] | None = None
@@ -386,6 +407,8 @@ class Narrative(Strict):
         ids = [v.id for v in self.values]
         if len(set(ids)) != len(ids):
             raise ValueError("narrative value ids must be unique")
+        if self.verdict is not None and self.kind != "assessment":
+            raise ValueError("only an assessment (kind: assessment) takes a verdict")
         texts = [self.body] if isinstance(self.body, str) else list(self.body.values())
         if not texts or not all(t.strip() for t in texts):
             raise ValueError("a narrative needs a body")

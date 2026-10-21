@@ -7,7 +7,9 @@ import { Markdown, type TokenRender } from "../components/Markdown";
 import { num, pct } from "../format";
 import type { Citation, FilterValues, NarrativePayload, NarrativeValue } from "../types";
 
-const KIND = { primary: "Survey findings", secondary: "Secondary sources", synthesis: "Synthesis" };
+const KIND = { primary: "Survey findings", secondary: "Secondary sources", synthesis: "Synthesis",
+  assessment: "Author's assessment" };
+const VERDICT = { consistent: "Consistent", partly: "Partly consistent", differs: "Differs", gap: "Evidence gap" };
 const STATE = { draft: "Draft", published: "Published", changed: "Changed since publishing" };
 const STATE_TIP = {
   draft: "Only you see this until it is published",
@@ -110,6 +112,9 @@ export function Narrative({ w, filters }: { w: NarrativePayload; filters?: Filte
       <div className={`narrative narrative-${w.kind}`}>
         <div className="narrative-head">
           <span className="narrative-kind">{KIND[w.kind]}</span>
+          {w.kind === "assessment" && w.verdict && (
+            <span className="verdict" title="The author's judgment of how the survey and the sources compare">{VERDICT[w.verdict]}</span>
+          )}
           {w.draft && (
             <span className={`narrative-draft state-${w.publication?.state ?? "draft"}`}
               title={STATE_TIP[w.publication?.state ?? "draft"]}>{STATE[w.publication?.state ?? "draft"]}</span>

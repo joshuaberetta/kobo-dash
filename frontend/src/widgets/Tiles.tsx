@@ -4,6 +4,7 @@
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { useCross } from "../cross";
+import { refValue, RefNotes } from "../components/Refs";
 import { num, pct } from "../format";
 import { categoryTip, tipCells, tipHead } from "../tips";
 import type { BarPayload } from "../types";
@@ -27,10 +28,14 @@ export function Tiles({ w }: { w: BarPayload }) {
             <div className={`tile-value${flash ? " changed" : ""}`}>{c.count === null ? "—" : num(c.count)}</div>
             <div className="tile-meter" aria-hidden="true"><span style={{ width: `${c.pct ?? 0}%` }} /></div>
             <div className="tile-pct">{c.suppressed ? "hidden" : pct(c.pct)}</div>
+            {(w.reference ?? []).filter((r) => r.choice === c.name && !r.missing).map((r) => (
+              <div key={r.finding} className="tile-ref">◆ {r.label}: {refValue(r)}<sup className="cite">{r.n}</sup></div>
+            ))}
           </div>
         ))}
       </div>
       {w.more ? <div className="more-note">{w.more} more not shown</div> : null}
+      <RefNotes refs={w.reference} choices={new Map(w.categories.map((c) => [c.name, c.label]))} />
       {nLine(w.n, w.denominator)}
     </Figure>
   );

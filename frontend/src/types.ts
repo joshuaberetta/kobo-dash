@@ -15,8 +15,23 @@ export type Tipped = { tip?: Record<string, number | string | null>; tip_hidden?
 
 export type Denominator = { kind: "respondents" | "submissions" | "answers"; value: number };
 
+/** A reference marker (narrative.marker): a cited finding's figure beside ours. */
+export type RefMark = {
+  finding: string;
+  n: number;
+  choice?: string | null;
+  label?: string;
+  value?: number | null;
+  unit?: string | null;
+  claim?: string | null;
+  area?: string | null;
+  citable?: boolean;
+  missing?: boolean;
+};
+
 type Common = {
   id: string;
+  reference?: RefMark[];
   /** The field a click on this widget cross-filters by (cross.tsx). */
   cross?: string;
   title?: string | null;
@@ -163,7 +178,8 @@ export type NarrativePayload = {
   id: string;
   type: "narrative";
   title?: string | null;
-  kind: "primary" | "secondary" | "synthesis";
+  kind: "primary" | "secondary" | "synthesis" | "assessment";
+  verdict?: "consistent" | "partly" | "differs" | "gap" | null;
   body: string;
   values: Record<string, NarrativeValue>;
   cites: string[];

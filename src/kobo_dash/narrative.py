@@ -221,6 +221,7 @@ def payload(
         "type": "narrative",
         "title": engine.text_for(n.title, language),
         "kind": n.kind,
+        "verdict": n.verdict,
         "body": body,
         "values": resolve(n, rows, spec, form, language),
         "cites": list(dict.fromkeys(citations(body))),
@@ -321,6 +322,20 @@ def check(spec: specs.Spec, form: forms.Form) -> list[str]:
                         f"{where} ({lang}): every language needs the same placeholders and "
                         f"citations as {first_lang}; {detail}."
                     )
+    for w in referencing(spec):
+        where = f"widget {w.id} (reference)"
+        for r in w.reference:
+            if w.type in ("bar", "tiles"):
+                if r.choice is None:
+                    problems.append(
+                        f"{where}: [[{r.finding}]] needs the `choice` it compares with."
+                    )
+                    continue
+                known = _choices(form, w.field)
+                if known is not None and r.choice not in known:
+                    problems.append(f"{where}: {r.choice!r} isn't a choice of {w.field!r}.")
+            elif r.choice is not None:
+                problems.append(f"{where}: a {w.type} takes no `choice`; drop it.")
     return problems
 
 
@@ -387,12 +402,70 @@ def check_evidence(spec: specs.Spec, library: dict[str, dict[str, Any]]) -> list
     return problems
 
 
+_PCT_OPS = ("pct_of_respondents", "pct_of_answers")
+
+
+def reference_problems(
+    spec: specs.Spec,
+    library: dict[str, dict[str, Any]],
+    layer_codes: dict[str, set[str] | None] | None = None,
+) -> list[str]:
+    """Reference markers against the library: each a citable finding whose figure fits
+    the chart (a share beside a share), and on a choropleth an area the layer has."""
+    problems: list[str] = []
+    for w in referencing(spec):
+        where = f"widget {w.id} (reference)"
+        for r in w.reference:
+            f = library.get(r.finding)
+            if f is None:
+                problems.append(f"{where}: [[{r.finding}]] isn't in the evidence library.")
+                continue
+            if not f["citable"]:
+                problems.append(f"{where}: [[{r.finding}]] is archived, so it can't be shown.")
+                continue
+            if w.type == "choropleth":
+                code = (f.get("area") or {}).get("code")
+                if not code:
+                    problems.append(f"{where}: [[{r.finding}]] has no area code to place it.")
+                    continue
+                known = (layer_codes or {}).get(w.boundary)
+                if known is not None and code not in known:
+                    problems.append(
+                        f"{where}: [[{r.finding}]]'s area {code!r} isn't in the {w.boundary} layer."
+                    )
+                continue
+            if f["value"] is None:
+                problems.append(f"{where}: [[{r.finding}]] has no value to show beside ours.")
+                continue
+            ours_pct = w.type in ("bar", "tiles") or (
+                w.type == "kpi"
+                and (w.measure.op in _PCT_OPS or (w.measure.op == "ratio" and w.measure.percent))
+            )
+            if ours_pct != (f["unit"] == "pct"):
+                ours = "a share (%)" if ours_pct else "not a share"
+                problems.append(
+                    f"{where}: [[{r.finding}]] is in {f['unit']}, and this widget shows {ours}; "
+                    "compare like with like."
+                )
+    return problems
+
+
 def cited_keys_of(n: specs.Narrative) -> set[str]:
     return {k for _, text in bodies(n.body) for k in citations(text)}
 
 
+REFERENCED = ("kpi", "bar", "tiles", "choropleth")
+
+
+def referencing(spec: specs.Spec) -> list[Any]:
+    return [w for w in spec.widgets() if w.type in REFERENCED and w.reference]
+
+
 def cited_keys(spec: specs.Spec) -> set[str]:
-    return {k for n in narratives(spec) for k in cited_keys_of(n)}
+    """Every finding the spec cites: in narratives' text, and as reference markers."""
+    return {k for n in narratives(spec) for k in cited_keys_of(n)} | {
+        r.finding for w in referencing(spec) for r in w.reference
+    }
 
 
 def citation(
@@ -478,3 +551,27 @@ def drift(
                 f"{{{{{path}}}}} was {_shown(a, kind)} when published, now {_shown(b, kind)}."
             )
     return reasons
+
+
+def marker(
+    ref: dict[str, Any], c: dict[str, Any], f: dict[str, Any] | None, language: str | None
+) -> dict[str, Any]:
+    """A reference marker as a chart draws it: the finding's value and unit, its label
+    (default: the source's organisation and year), and its citation number."""
+    out = {"finding": ref["finding"], "n": c["n"], "choice": ref.get("choice")}
+    if f is None:
+        return {**out, "missing": True}
+    src = f["source_record"]
+    year = (src.get("published") or "")[:4]
+    label = engine.text_for(ref.get("label"), language) or " ".join(
+        x for x in (src["org"], year) if x
+    )
+    return {
+        **out,
+        "label": label,
+        "value": f["value"],
+        "unit": f["unit"],
+        "claim": engine.text_for(f["claim"], language),
+        "area": (f.get("area") or {}).get("code"),
+        "citable": f["citable"],
+    }

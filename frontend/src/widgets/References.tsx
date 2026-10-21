@@ -24,7 +24,7 @@ export function References({ w }: { w: ReferencesPayload }) {
               </div>
               <ul className="narrative-sources">
                 {findings.map((f) => (
-                  <li key={f.n} className={`narrative-source${f.citable === false ? " archived" : ""}`}>
+                  <li key={f.n} id={`source-${f.n}`} className={`narrative-source${f.citable === false ? " archived" : ""}`}>
                     <span className="cite-n">{f.n}</span>
                     <span>
                       {f.claim}

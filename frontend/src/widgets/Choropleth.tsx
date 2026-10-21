@@ -6,6 +6,7 @@ import { fetchBoundary, type Feature } from "../api";
 import { useCross } from "../cross";
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
+import { refValue, RefNotes } from "../components/Refs";
 import { num, pct } from "../format";
 import { tipCells, tipFor, tipHead, who } from "../tips";
 import type { Basemap, ChoroplethPayload } from "../types";
@@ -32,7 +33,13 @@ export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Base
   const max = Math.max(1e-9, ...w.areas.map((a) => (w.measure === "pct" ? a.pct : a.count) ?? 0));
   const cls = (v: number) => Math.min(5, 1 + Math.floor((v / max) * 5 - 1e-9));
   const fmt = (v: number | null) => (w.measure === "pct" ? pct(v) : num(v));
+  const areaRefs = (code: string) => (w.reference ?? []).filter((r) => r.area === code && !r.missing);
   const areaTip = (code: string, label: string, v: number | null | undefined) => {
+    const t = baseTip(code, label, v);
+    // Other sources' figures for this area, after the area's own rows.
+    return { ...t, rows: [...t.rows, ...areaRefs(code).map((r) => ({ value: refValue(r), label: `${r.label} [${r.n}]` }))] };
+  };
+  const baseTip = (code: string, label: string, v: number | null | undefined) => {
     const a = byCode.get(code);
     const usual = v === null || v === undefined ? (a?.suppressed ? "hidden" : "no answers") : fmt(v);
     const shown = (s: string) => (!a ? "no answers" : a.count === null ? "hidden" : s);
@@ -75,6 +82,7 @@ export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Base
       <div className="scale-legend">
         <span>0</span>{[1, 2, 3, 4, 5].map((c) => <span key={c} className="key" style={{ background: `var(--ord-${c})` }} />)}<span>{fmt(max)}</span>
       </div>
+      <RefNotes refs={(w.reference ?? []).map((r) => ({ ...r, label: r.area ? `${r.label}, ${layer?.find((f) => f.code === r.area)?.name ?? r.area}` : r.label }))} />
       {nLine(w.n, w.denominator)}
     </Figure>
   );

@@ -122,9 +122,13 @@ async def spec_problems(
     owner's evidence library."""
     found = specs.check(spec, f, await boundaries.keys(s, d))
     keys = narrative.cited_keys(spec)
-    if narrative.narratives(spec):
-        found += narrative.check_evidence(spec, await evidence.index(s, d.owner_id, keys))
-    return found
+    if not keys and not narrative.narratives(spec):
+        return found
+    library = await evidence.index(s, d.owner_id, keys)
+    found += narrative.check_evidence(spec, library)
+    layers = {w.boundary for w in narrative.referencing(spec) if w.type == "choropleth"}
+    codes = {key: await boundaries.codes(s, d, key) for key in layers}
+    return found + narrative.reference_problems(spec, library, codes)
 
 
 async def save_spec(
@@ -288,10 +292,17 @@ async def page(
                 }
             else:
                 payload = one(w)
+            if getattr(w, "reference", None):
+                payload = {
+                    **payload,
+                    "reference": [
+                        r.model_dump(mode="json", exclude_none=True) for r in w.reference
+                    ],
+                }
             out_row.append(payload)
         if out_row:
             widgets.append(out_row)
-    await _cite(s, d, widgets, language)
+    await _cite(s, d, widgets, language, owner_view)
     return {
         "title": engine.text_for(spec.title, language) or d.title,
         "language": f.language,
@@ -432,18 +443,34 @@ async def published_payload(
 
 
 async def _cite(
-    s: AsyncSession, d: Dashboard, rows: list[list[dict[str, Any]]], language: str | None
+    s: AsyncSession,
+    d: Dashboard,
+    rows: list[list[dict[str, Any]]],
+    language: str | None,
+    owner_view: bool = False,
 ) -> None:
-    """Number the page's citations in order of first use, fill them in from the
-    library, and give a references block the sources they come from."""
-    stories = [p for r in rows for p in r if p["type"] == "narrative"]
-    keys = {k for p in stories for k in p["cites"]}
+    """Number the page's citations in order of first use (narratives' and reference
+    markers'), fill them in from the library, and give a references block the sources
+    they come from. Viewers don't get a marker whose finding can't be cited."""
+    keys = {k for r in rows for p in r for k in p.get("cites", [])} | {
+        x["finding"] for r in rows for p in r for x in p.get("reference", [])
+    }
     library = await evidence.index(s, d.owner_id, keys) if keys else {}
     numbers: dict[str, int] = {}
     cited: list[dict[str, Any]] = []
     has_references = any(p["type"] == "references" for r in rows for p in r)
     for r in rows:
         for i, p in enumerate(r):
+            if p.get("reference"):
+                marks = []
+                for x in p["reference"]:
+                    f = library.get(x["finding"])
+                    if not owner_view and (f is None or not f["citable"]):
+                        continue
+                    c = narrative.citation(x["finding"], f, numbers, language)
+                    cited.append(c)
+                    marks.append(narrative.marker(x, c, f, language))
+                p = r[i] = {**p, "reference": marks}
             if p["type"] != "narrative":
                 continue
             found = [narrative.citation(k, library.get(k), numbers, language) for k in p["cites"]]

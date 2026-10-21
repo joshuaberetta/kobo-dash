@@ -340,7 +340,13 @@ export function Inspector(props: Props) {
       {w.type === "narrative" && (
         <>
           <Choice label="Kind" value={w.kind ?? "synthesis"} onChange={(v) => set("kind", v, false)}
-            options={[["primary", "Survey findings"], ["secondary", "Secondary sources"], ["synthesis", "Synthesis"]]} />
+            options={[["primary", "Survey findings"], ["secondary", "Secondary sources"], ["synthesis", "Synthesis"],
+              ["assessment", "Author's assessment"]]} />
+          {w.kind === "assessment" && (
+            <Choice label="Verdict" value={w.verdict ?? ""} onChange={(v) => set("verdict", v || undefined, false)}
+              options={[["", "None (prose only)"], ["consistent", "Consistent"], ["partly", "Partly consistent"],
+                ["differs", "Differs"], ["gap", "Evidence gap"]]} />
+          )}
           <TextBox label="Text" multiline value={w.body} onChange={(v) => set("body", v ?? "")} />
           <small className="ed-hint">
             Survey numbers are placeholders such as {"{{w1.n}}"} or {"{{w2.pct:yes}}"}, filled from the data;
