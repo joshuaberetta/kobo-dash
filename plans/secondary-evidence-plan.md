@@ -1,6 +1,6 @@
 # Desk research, triangulation and narrative in dashboards — Plan
 
-Status: **steps 1–5 done** (2026-10-21), on branches `evidence-1` to `evidence-5` here (`dash-evidence-1` to `dash-evidence-5` in kobo-mcp), each from the one before; step 0 (a manual dry run in Claude Desktop) and step 6 are still to do. `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets".
+Status: **steps 1–6 built** (2026-10-21), on branches `evidence-1` to `evidence-6` here (`dash-evidence-1` to `dash-evidence-6` in kobo-mcp), each from the one before; not merged. Two things wait for the user, both manual: step 0 (the dry run in Claude Desktop, now better done with the built tools) and step 6's acceptance chat. `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets".
 
 Progress:
 - **Step 1: done** (2026-10-19).
@@ -94,6 +94,24 @@ Progress:
     - **The assessment is a narrative kind,** not its own widget (above).
     - **Markers show without publishing,** like any widget. They show a finding the owner's library already checked against its quote, beside a live number. Only prose, with its claims about what the numbers mean, waits for a publish.
     - **Archiving a finding used by a marker is allowed;** the marker disappears for viewers. Publications still refuse it.
+- **Step 6: built** (2026-10-21), on branch `evidence-6` and `dash-evidence-6`; **its acceptance chat is still to do.**
+  - kobo-mcp:
+    - the **`desk_review(dashboard, themes?)` prompt** ("Desk review for a dashboard"), registered when dashboards are on. It gives the workflow and the rules under "MCP tools", in the tools' order.
+    - its homepage mention (in the `dash` block);
+    - **`scripts/verify_desk_review.py`.**
+  - kobo-dash's homepage has a **Desk research and narratives** section, two example prompts, the evidence and narrative tools in the tool table, and their limits.
+  - **Scripted run: passed live on kf, 2026-10-21** (`scripts/verify_desk_review.py`, with kobo-dash's web and poller running locally from this branch on a scratch database). The tools ran in the prompt's order:
+    1. A fresh project and dashboard.
+    2. `get_narrative_context` (swim 50.0%).
+    3. `save_evidence`, which refuses a rounded claim and saves a sourced one.
+    4. `update_dashboard`: a reference marker on the bar, a narrative and a sources block. No problems.
+    5. A draft hidden from viewers.
+    6. `publish_narrative` in two calls: the preview text with its source, then viewers get the narrative with citation 1 and the bar its marker.
+    7. Two new submissions move swim to 33.3%, and `get_dashboard` lists the text as needing review, with the viewers' note (4 responses then, 6 now).
+    8. `withdraw_narrative`, `delete_dashboard`, and the project deleted.
+  - **Tests:** kobo-dash 568 pass with the browser tests, the homepage's included; kobo-mcp 915 pass (the prompt's test).
+  - **Still to do, by the user (step 6's acceptance):** in one Claude Desktop chat on a fresh kf project, "do a desk review and add a narrative" ends in a published, cited narrative, with real sources the agent found, whose numbers update after a new submission is polled. The owner's only steps should be reading the preview and saying yes. Note what the agent gets wrong (step 0's questions: invented links, rounded figures, missing quotes, typed numbers, whether its fetch reaches ReliefWeb PDFs), and change the prompt or the checks to suit.
+  - **Before merging:** the `sources` branch's migration `0007` and this branch's `0007_evidence` both follow `0006`: re-point whichever merges second (see "Data model"). `README.md`'s "what was built after the steps" and `dashboards-plan.md` gain an entry at merge time.
 
 ## What ven-eq-rna did, and what carries over
 

@@ -59,6 +59,7 @@
     <li><a href="#calculated">Calculated fields</a></li>
     <li><a href="#areas">Areas from locations</a></li>
     <li><a href="#filtering">Filters and cross-filtering</a></li>
+    <li><a href="#narratives">Desk research and narratives</a></li>
     <li><a href="#editor">Layout editor</a></li>
     <li><a href="#styles">Styles</a></li>
     <li><a href="#sharing">Sharing</a></li>
@@ -119,6 +120,8 @@
   <li><q>Make it public, but first tell me what it shows as written.</q><small><code>get_dashboard</code>, <code>set_dashboard_settings</code></small></li>
   <li><q>What does the dashboard show right now? Summarise it for my report.</q><small><code>get_dashboard_data</code></small></li>
   <li><q>Undo the last change to the layout.</q><small><code>list_dashboard_revisions</code>, <code>revert_dashboard</code></small></li>
+  <li><q>Do a desk review on water and shelter for this dashboard: find recent OCHA and IOM figures, compare them with the survey, and write a short cited narrative.</q><small><code>get_narrative_context</code>, <code>save_evidence</code>, <code>update_dashboard</code>, <code>publish_narrative</code></small></li>
+  <li><q>Which published texts need another look since the new data came in?</q><small><code>get_dashboard</code>, <code>get_narrative_context</code></small></li>
 </ul>
 </section>
 
@@ -181,6 +184,18 @@
   <li><strong>Cross-filtering:</strong> viewers click a bar, a donut slice, a tile or an area, and everything else on the dashboard shows only those submissions. Clicking “Male” on a sex chart, for example, filters every other chart to men. The clicked chart stays whole and marks the pick. Picks on several charts combine, and the chips above the charts clear them. You can turn it off for a dashboard.</li>
   <li><strong>Breakdowns:</strong> split a bar chart by a second question for a breakdown with percentages within each group, such as age groups by sex or main sport by region.</li>
   <li><strong>For the whole dashboard:</strong> count only approved submissions, and hide groups smaller than a size you choose (5 is common for public dashboards), so small groups can't identify people.</li>
+</ul>
+</section>
+
+<section id="narratives">
+<h2>Desk research and narratives</h2>
+<p>Your assistant can research other sources for a dashboard, set them beside the survey's numbers, and write text about both, with citations. It does the research with its own tools and model (web search, pages it opens, files you give it); this site stores what it finds, checks it, and shows it. The <strong>Desk review for a dashboard</strong> prompt in your client walks it through.</p>
+<ul>
+  <li><strong>Your evidence library.</strong> Each source (the organisation, title, link and the date it was read) and the findings taken from it: a claim, the passage it quotes word for word, and where in the document. <strong>Every figure in a claim must be a figure in its quote</strong>, so a rounded or invented number is refused, in any language (“4,1 millones” backs “4.1 million”). Check and archive them on the admin page's <a href="$url/admin/evidence">Evidence page</a>.</li>
+  <li><strong>Narratives.</strong> The survey's numbers in the text are placeholders filled from the live data, over all responses. A source's figures appear only with a citation, numbered, with the source, its quote and a link under the text or in a <strong>Sources</strong> block. Any other number is flagged before it can be published. A text can be about the survey, about the sources, both, or the author's own assessment of how they compare, with a verdict you choose.</li>
+  <li><strong>Side by side on charts.</strong> A source's figure can sit beside a number, a bar (as a tick at its share), a tile, or an area's tooltip on a map, with its citation. The dashboard compares like with like and never judges whether they agree.</li>
+  <li><strong>Drafts, then publishing.</strong> Viewers see a text only once it is published. The assistant shows you how it reads, sources included, and publishes when you say so; or publish it yourself in the dashboard's settings. Viewers keep that text, its numbers up to date, until it is published again or withdrawn.</li>
+  <li><strong>When the data moves.</strong> If new submissions move its numbers (a share by 5 points, another number by 20%), or a source it cites is edited, the text is flagged for review. Viewers see when it was written and how many responses there were then, or, if you choose, don't see it until you've read it again.</li>
 </ul>
 </section>
 
@@ -265,6 +280,12 @@
     <tr><td><code>get_dashboard_data</code></td><td>The numbers a dashboard page shows right now.</td></tr>
     <tr><td><code>list_dashboard_revisions</code></td><td>A dashboard's layout history.</td></tr>
     <tr><td><code>revert_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Bring back an earlier layout.</td></tr>
+    <tr><td><code>save_evidence</code> <span class="tag tag--write">Changes</span></td><td>Save sources from desk research, and the findings that quote them, to your evidence library.</td></tr>
+    <tr><td><code>list_evidence</code></td><td>Your evidence library, by theme or source.</td></tr>
+    <tr><td><code>archive_evidence</code> <span class="tag tag--write">Changes</span></td><td>Stop a source or finding being cited (it can be restored).</td></tr>
+    <tr><td><code>get_narrative_context</code></td><td>The survey's numbers as placeholders, the narratives and their problems, and your evidence.</td></tr>
+    <tr><td><code>publish_narrative</code> <span class="tag tag--write">Changes</span></td><td>Publish narratives, after showing you how they read.</td></tr>
+    <tr><td><code>withdraw_narrative</code> <span class="tag tag--write">Changes</span></td><td>Take a published narrative off the dashboard; its draft stays.</td></tr>
     <tr><td><code>delete_dashboard</code> <span class="tag tag--delete">Deletes</span></td><td>Delete a dashboard and its copy of the data, after you confirm. KoboToolbox data is never touched.</td></tr>
   </tbody>
 </table></div>
@@ -279,6 +300,8 @@
     <tr><td>Submissions per project</td><td>100 000</td></tr>
     <tr><td>Checking for new data</td><td>At most every 5 minutes; <strong>Refresh now</strong> once a minute</td></tr>
     <tr><td>Layout</td><td>20 pages, 200 widgets, 6 widgets per row, 50 calculated fields</td></tr>
+    <tr><td>Evidence library</td><td>500 sources and 2,000 findings; quotes and claims of 1,000 characters</td></tr>
+    <tr><td>Narratives</td><td>4,000 characters per language, 20 typed values, 5 reference markers per chart</td></tr>
     <tr><td>Questions in repeat groups</td><td>Not supported yet</td></tr>
     <tr><td>Map layers</td><td>5000 areas each; uploads under 3 MB; up to 10 countries per fetched layer</td></tr>
     <tr><td>Logo</td><td>PNG, JPEG or WebP, under 200 KB</td></tr>
