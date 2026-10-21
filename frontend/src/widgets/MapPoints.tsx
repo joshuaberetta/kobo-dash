@@ -4,12 +4,13 @@
 import { useEffect, useState } from "react";
 import { fetchBoundary, type Feature } from "../api";
 import { Figure, nLine } from "../components/Figure";
+import { useMarks } from "../cross";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { num } from "../format";
 import { tipCells, tipFor, tipHead } from "../tips";
 import type { Basemap, MapPayload } from "../types";
-import { boxOf, fit, union } from "./geo";
-import { MapFrame } from "./MapFrame";
+import { boxOf, fit, focusBox, union } from "./geo";
+import { MapFrame, useZoomBy } from "./MapFrame";
 import { useWidth } from "./useWidth";
 
 const NEAR = ["100 km", "10 km", "1 km", "100 m", "10 m", "1 m", "10 cm"];
@@ -18,13 +19,14 @@ export function MapPoints({ w, basemap }: { w: MapPayload; basemap: Basemap | nu
   const tip = useTooltip();
   const [ref, width] = useWidth<HTMLDivElement>();
   const [layer, setLayer] = useState<Feature[]>([]);
-  const [extra, setExtra] = useState(0);
+  const { focus } = useMarks();
+  const [extra, zoomBy] = useZoomBy(JSON.stringify(focus));
   useEffect(() => {
     if (w.boundary) fetchBoundary(w.boundary).then((g) => setLayer(g.features)).catch(() => setLayer([]));
   }, [w.boundary]);
   const tiles = w.basemap !== false ? basemap : null;
   const maxZoom = tiles?.max_zoom ?? 17;
-  const box = union(w.bounds, boxOf(layer));
+  const box = focusBox(focus, layer) ?? union(w.bounds, boxOf(layer));
   const max = Math.max(1, ...w.points.map((p) => p.count));
   // Coordinates are the heading when shown; without them, the count leads.
   const pointTip = (p: MapPayload["points"][number]) => {
@@ -47,7 +49,7 @@ export function MapPoints({ w, basemap }: { w: MapPayload; basemap: Basemap | nu
           const view = fit(box, width, { maxZoom, extra });
           return (
             <MapFrame view={view} width={width} basemap={tiles} maxZoom={maxZoom}
-              zoomBy={(d) => setExtra((e) => e + d)} label={w.title ?? "Map"}>
+              zoomBy={zoomBy} label={w.title ?? "Map"}>
               {layer.map((f) => <path key={f.code} className="outline" d={view.path(f.geometry)} />)}
               {w.points.map((p) => {
                 const [x, y] = view.project(p.lon, p.lat);

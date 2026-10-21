@@ -138,7 +138,9 @@ export type TextPayload = { id: string; type: "text"; markdown: string;
 /** A scrolly row (views._scrolly): its graphic widgets, and each step's text, the
  * graphic widget it shows, and what that marks (worked out on the server). */
 export type Span = { from: number | string; to: number | string };
-export type StepPayload = { id: string; show: string; text: TextPayload; marks?: string[]; span?: Span; alt: string };
+/** Where a map step looks: areas of its layer, a box ([west, south, east, north]), or the map's own fit. */
+export type Focus = "all" | { areas: string[] } | { bounds: [number, number, number, number] };
+export type StepPayload = { id: string; show: string; text: TextPayload; marks?: string[]; span?: Span; focus?: Focus; alt: string };
 export type ScrollyPayload = { id: string; type: "scrolly"; side: "left" | "right"; graphic: Widget[]; steps: StepPayload[] };
 
 export type Widget =

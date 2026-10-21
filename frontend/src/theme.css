@@ -322,6 +322,7 @@ iframe.custom { width: 100%; border: 0; display: block; background: transparent;
 /* -- basemap ---------------------------------------------------------------- */
 .map-frame { position: relative; overflow: hidden; border-radius: 8px; background: var(--page); }
 .map-frame .tiles { position: absolute; inset: 0; }
+.map-frame .map-move { position: absolute; inset: 0; transform-origin: 0 0; }
 .map-frame .tiles img { position: absolute; max-width: none; user-select: none; }
 /* OpenStreetMap has no dark style: invert its light tiles, keeping water blue-ish. */
 .viz-dark .map-frame .tiles img { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85); }
@@ -363,7 +364,7 @@ svg.chart .area-shape.over-tiles { fill-opacity: 0.7; }
 .tile.pickable:hover { border-color: var(--accent); }
 .tile.picked { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 svg.chart path.picked { filter: brightness(1.08); }
-svg.chart .area-shape.picked { stroke: var(--text-primary); stroke-width: 2; }
+svg.chart .area-shape.picked, svg.chart .area-shape.marked { stroke: var(--text-primary); stroke-width: 2; }
 .legend .pickable { border-radius: 4px; padding: 0 2px; }
 .legend .picked { font-weight: 600; color: var(--text-primary); }
 .picks { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.55rem 1.5rem;

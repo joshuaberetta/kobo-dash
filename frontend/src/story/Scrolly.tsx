@@ -24,9 +24,8 @@ const STEP_LINE = 0.5;
 const NARROW_LINE = 0.8;
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 
-function marksOf(step: StepPayload): Marks | null {
-  if (step.span) return { span: step.span };
-  return step.marks ? { names: step.marks } : null;
+function marksOf(step: StepPayload): Marks {
+  return { step: step.id, names: step.marks, span: step.span, focus: step.focus };
 }
 
 export function Scrolly(props: Props) {

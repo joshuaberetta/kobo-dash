@@ -275,6 +275,8 @@ def _scrolly(row: specs.Row, shown: Any, language: str | None) -> dict[str, Any]
     by_id = {p["id"]: p for p in graphic}
     current = graphic[0]["id"]
     steps = []
+    # A map stays where a step put it until another step moves it.
+    focused: dict[str, Any] = {}
     for st in sc.steps:
         current = st.show or current
         out: dict[str, Any] = {"id": st.id, "show": current, "text": shown(st.text)}
@@ -283,6 +285,16 @@ def _scrolly(row: specs.Row, shown: Any, language: str | None) -> dict[str, Any]
             out["span"] = {"from": h.from_, "to": h.to}
         elif h is not None:
             out["marks"] = _top(p, h.top) if isinstance(h, specs.Top) else list(h)
+        if isinstance(st.focus, specs.AreaFocus):
+            focused[current] = {"areas": [st.focus.area]}
+        elif isinstance(st.focus, specs.AreasFocus):
+            focused[current] = {"areas": list(st.focus.areas)}
+        elif isinstance(st.focus, specs.BoundsFocus):
+            focused[current] = {"bounds": list(st.focus.bounds)}
+        elif st.focus == "all":
+            focused[current] = "all"
+        if current in focused:
+            out["focus"] = focused[current]
         out["alt"] = engine.text_for(st.alt, language) or _alt(p, out)
         steps.append(out)
     return {"id": row.id, "type": "scrolly", "side": sc.side, "graphic": graphic, "steps": steps}
@@ -294,6 +306,12 @@ def _items(p: dict[str, Any]) -> list[tuple[str, str, float]]:
         found = [(i["name"], i["label"], i["score"]) for i in p.get("items", [])]
     elif p["type"] == "matrix":
         found = [(r["field"], r["label"], r["n"]) for r in p.get("rows", [])]
+    elif p["type"] == "choropleth":
+        found = [
+            (a["code"], a["label"], a["count"])
+            for a in p.get("areas", [])
+            if a.get("count") is not None
+        ]
     else:
         found = [
             (c["name"], c["label"], c["count"])
@@ -310,13 +328,20 @@ def _top(p: dict[str, Any], n: int) -> list[str]:
 def _alt(p: dict[str, Any], step: dict[str, Any]) -> str:
     """What the graphic shows at this step, in words, for screen readers."""
     what = p.get("title") or p["type"]
+    labels = {name: label for name, label, _ in _items(p)}
+    said = []
     if "span" in step:
-        return f"{what}: {step['span']['from']} to {step['span']['to']} highlighted."
-    if step.get("marks"):
-        labels = {name: label for name, label, _ in _items(p)}
-        named = [labels.get(m, m) for m in step["marks"]]
-        return f"{what}: {', '.join(named)} highlighted."
-    return f"{what}."
+        said.append(f"{step['span']['from']} to {step['span']['to']} highlighted")
+    elif step.get("marks"):
+        said.append(f"{', '.join(labels.get(m, m) for m in step['marks'])} highlighted")
+    focus = step.get("focus")
+    if focus == "all":
+        said.append("the whole map")
+    elif isinstance(focus, dict) and "areas" in focus:
+        said.append(f"zoomed to {', '.join(labels.get(a, a) for a in focus['areas'])}")
+    elif isinstance(focus, dict):
+        said.append("zoomed in")
+    return f"{what}: {'; '.join(said)}." if said else f"{what}."
 
 
 def _around(c: _Context, d: Dashboard) -> dict[str, Any]:

@@ -3,6 +3,7 @@
 // charting the same field stay whole and mark the pick. One pick per field; clicking
 // it again clears it. Without a provider (the layout editor) nothing is clickable.
 import { createContext, useContext, type KeyboardEvent } from "react";
+import type { Focus } from "./types";
 
 export type Pick = { field: string; value: string; label: string; title?: string | null };
 type Ctx = { picks: Pick[]; toggle: (p: Pick) => void };
@@ -34,9 +35,15 @@ export function useCross(field: string | undefined, title?: string | null) {
   return { active, props, state };
 }
 
-/** What a story's step marks on its graphic (Scrolly.tsx): answers by name, or a span
- * of a histogram or timeline. The rest is dimmed; nothing is filtered. */
-export type Marks = { names?: string[]; span?: { from: number | string; to: number | string } };
+/** What a story's step does to its graphic (Scrolly.tsx): marks answers by name (a
+ * choropleth's areas by code) or a span of a histogram or timeline, the rest dimmed,
+ * nothing filtered; moves a map (focus); and, for a custom frame, says which step. */
+export type Marks = {
+  step?: string;
+  names?: string[];
+  span?: { from: number | string; to: number | string };
+  focus?: Focus;
+};
 export const MarkContext = createContext<Marks | null>(null);
 
 export function useMarks() {
@@ -46,5 +53,6 @@ export function useMarks() {
     /** A named mark's extra class: marked, dimmed (another is marked), or none. */
     named: (name: string) => (names ? (names.has(name) ? " marked" : " dimmed") : ""),
     span: m?.span ?? null,
+    focus: m?.focus ?? null,
   };
 }

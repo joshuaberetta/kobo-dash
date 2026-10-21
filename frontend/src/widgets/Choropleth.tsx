@@ -3,22 +3,23 @@
 // the table view.
 import { useEffect, useState } from "react";
 import { fetchBoundary, type Feature } from "../api";
-import { useCross } from "../cross";
+import { useCross, useMarks } from "../cross";
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { num, pct } from "../format";
 import { tipCells, tipFor, tipHead, who } from "../tips";
 import type { Basemap, ChoroplethPayload } from "../types";
-import { boxOf, fit } from "./geo";
-import { MapFrame } from "./MapFrame";
+import { boxOf, fit, focusBox } from "./geo";
+import { MapFrame, useZoomBy } from "./MapFrame";
 import { useWidth } from "./useWidth";
 
 export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Basemap | null }) {
   const tip = useTooltip();
   const cross = useCross(w.cross, w.title);
+  const marks = useMarks();
   const [ref, width] = useWidth<HTMLDivElement>();
   const [layer, setLayer] = useState<Feature[] | null>(null);
-  const [extra, setExtra] = useState(0);
+  const [extra, zoomBy] = useZoomBy(JSON.stringify(marks.focus));
   const tiles = w.basemap ? basemap : null;
   const maxZoom = tiles?.max_zoom ?? 17;
   useEffect(() => {
@@ -46,7 +47,7 @@ export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Base
     });
   };
   const unmatched = layer ? w.areas.filter((a) => !layer.some((f) => f.code === a.code)).length : 0;
-  const box = layer ? boxOf(layer) : null;
+  const box = layer ? focusBox(marks.focus, layer) ?? boxOf(layer) : null;
   return (
     <Figure title={w.title} subtitle={w.subtitle} note={w.note}
       table={{ head: ["Area", "Code", "Count", "%", ...tipHead(w.tooltip)],
@@ -58,12 +59,12 @@ export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Base
           const view = fit(box, width, { maxZoom, extra });
           return (
             <MapFrame view={view} width={width} basemap={tiles} maxZoom={maxZoom}
-              zoomBy={(d) => setExtra((e) => e + d)} label={w.title ?? "Map"}>
+              zoomBy={zoomBy} label={w.title ?? "Map"}>
               {layer.map((f) => {
                 const v = value(f.code);
                 const fill = v === null || v === undefined || v === 0 ? "var(--nodata)" : `var(--ord-${cls(v)})`;
                 const label = f.name ?? byCode.get(f.code)?.label ?? f.code;
-                return <path key={f.code} className={`area-shape mark${tiles ? " over-tiles" : ""}${cross ? ` ${cross.state(f.code)}` : ""}`}
+                return <path key={f.code} className={`area-shape mark${tiles ? " over-tiles" : ""}${cross ? ` ${cross.state(f.code)}` : ""}${marks.named(f.code)}`}
                   d={view.path(f.geometry)} style={{ fill }}
                   {...tipTarget(tip, areaTip(f.code, label, v))}
                   {...(cross ? cross.props(f.code, label) : {})} />;

@@ -389,9 +389,19 @@ body { margin: 0; }
 // <html data-theme> is "light" or "dark" and <html data-style> the house style, matching
 // the dashboard; the page's colours are on :root as var(--accent), var(--series-1) to
 // var(--series-8), var(--text-primary), var(--surface-1) and so on.
-window.dash = {data: {}};
+// As a story's scrolly graphic, it also gets {type: "dash:step", step, marks, span,
+// focus} as the reader reaches each step: window.dash.step holds the latest; listen with
+// addEventListener("dash:step", e => e.detail).
+window.dash = {data: {}, step: null};
 addEventListener("message", function (e) {
-  if (e.source !== parent || !e.data || e.data.type !== "dash:data") return;
+  if (e.source !== parent || !e.data) return;
+  if (e.data.type === "dash:step") {
+    window.dash.step = {step: String(e.data.step), marks: e.data.marks || null,
+      span: e.data.span || null, focus: e.data.focus || null};
+    dispatchEvent(new CustomEvent("dash:step", {detail: window.dash.step}));
+    return;
+  }
+  if (e.data.type !== "dash:data") return;
   window.dash.data = e.data.widgets || {};
   var root = document.documentElement;
   root.dataset.theme = e.data.theme === "dark" ? "dark" : "light";

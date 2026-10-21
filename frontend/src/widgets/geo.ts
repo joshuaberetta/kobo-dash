@@ -2,6 +2,7 @@
 // fit() picks the deepest whole zoom that shows the whole box (capped), centres it,
 // and lists the 256 px tiles that cover the view.
 import type { Feature } from "../api";
+import type { Focus } from "../types";
 
 export type Box = { south: number; west: number; north: number; east: number };
 const TILE = 256;
@@ -34,6 +35,8 @@ function world(lon: number, lat: number, z: number): [number, number] {
 
 export type View = {
   zoom: number;
+  /** Where the frame's top left is in world pixels at `zoom` (MapFrame's transition). */
+  origin: [number, number];
   height: number;
   project: (lon: number, lat: number) => [number, number];
   path: (geometry: Feature["geometry"]) => string;
@@ -78,7 +81,19 @@ export function fit(box: Box, width: number, opts: { maxZoom: number; extra?: nu
       tiles.push({ key: `${zoom}/${tx}/${ty}`, x, y: ty, left: tx * TILE - ox, top: ty * TILE - oy });
     }
   }
-  return { zoom, height, project, path, tiles, minZoom: Math.max(0, fitted - 3) };
+  return { zoom, origin: [ox, oy], height, project, path, tiles, minZoom: Math.max(0, fitted - 3) };
+}
+
+/** The box a story step's focus asks for (Scrolly.tsx): its areas of `features`, its
+ * bounds, or null for the map's own fit ("all", none, or codes the layer doesn't have). */
+export function focusBox(focus: Focus | null, features: Feature[]): Box | null {
+  if (!focus || focus === "all") return null;
+  if ("bounds" in focus) {
+    const [west, south, east, north] = focus.bounds;
+    return { west, south, east, north };
+  }
+  const codes = new Set(focus.areas);
+  return boxOf(features.filter((f) => codes.has(f.code)));
 }
 
 export function tileUrl(template: string, z: number, x: number, y: number): string {

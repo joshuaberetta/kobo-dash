@@ -505,14 +505,41 @@ class Span(Strict):
         return self
 
 
-Highlight = (
-    Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=50)] | Top | Span
-)
-# What each kind of highlight can mark, by the graphic's type.
-NAMED = {"bar", "donut", "tiles", "ranking", "matrix"}  # answers; a matrix's questions
-RANKED = {"bar", "donut", "tiles", "ranking"}
+Names = Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=50)]
+Highlight = Names | Top | Span
+# What each kind of highlight can mark, by the graphic's type: answers (a choropleth's
+# are area codes; a matrix's are its questions), the top n, or a span.
+NAMED = {"bar", "donut", "tiles", "ranking", "matrix", "choropleth"}
+RANKED = {"bar", "donut", "tiles", "ranking", "choropleth"}
 SPANNED = {"histogram", "timeline"}
 GRAPHIC_TYPES = {*NAMED, *SPANNED, "kpi", "map", "choropleth", "custom"}
+
+
+class AreaFocus(Strict):
+    area: Annotated[str, Field(max_length=300)]  # a code of the map's boundary layer
+
+
+class AreasFocus(Strict):
+    areas: Annotated[Names, Field(min_length=1)]
+
+
+class BoundsFocus(Strict):
+    """[west, south, east, north] in degrees."""
+
+    bounds: Annotated[list[float], Field(min_length=4, max_length=4)]
+
+    @model_validator(mode="after")
+    def _box(self) -> "BoundsFocus":
+        w, s, e, n = self.bounds
+        if not (-180 <= w < e <= 180 and -90 <= s < n <= 90):
+            raise ValueError("bounds are [west, south, east, north], west < east, south < north")
+        return self
+
+
+# Where a map step looks: an area or areas of its layer, a box, or "all" (the map's own
+# fit, after a step that zoomed in).
+Focus = AreaFocus | AreasFocus | BoundsFocus | Literal["all"]
+MAPS = {"map", "choropleth"}
 
 
 class Step(Strict):
@@ -524,6 +551,8 @@ class Step(Strict):
     show: Id | None = None
     # What it marks on that widget, the rest dimmed; nothing is filtered.
     highlight: Highlight | None = None
+    # Where a map graphic looks; it stays there until a step changes it.
+    focus: Focus | None = None
     # What changed in the graphic, for screen readers; generated when left out.
     alt: Text | None = None
 
@@ -549,6 +578,15 @@ class Scrolly(Strict):
                     raise ValueError(f"step {st.id} shows {st.show!r}, which isn't in the graphic")
                 current = shown[st.show]
             h, kind = st.highlight, current.type
+            if st.focus is not None:
+                if kind not in MAPS:
+                    raise ValueError(f"step {st.id}: focus moves a map or choropleth")
+                areas = isinstance(st.focus, AreaFocus | AreasFocus)
+                if areas and kind == "map" and not current.options.boundary:
+                    raise ValueError(
+                        f"step {st.id}: a map focuses on areas of its boundary layer; "
+                        f"{current.id} has none (options.boundary), so give bounds"
+                    )
             if h is None:
                 continue
             if isinstance(h, list) and kind not in NAMED:
@@ -783,7 +821,12 @@ def _highlight_problems(sc: Scrolly, form: forms.Form) -> list[str]:
     current = sc.graphic[0]
     for st in sc.steps:
         current = shown[st.show] if st.show else current
-        if not isinstance(st.highlight, list):
+        named = list(st.highlight) if isinstance(st.highlight, list) else []
+        if current.type == "choropleth" and isinstance(st.focus, AreaFocus):
+            named.append(st.focus.area)
+        elif current.type == "choropleth" and isinstance(st.focus, AreasFocus):
+            named += st.focus.areas
+        if not named or current.type == "map":
             continue
         if current.type == "matrix":
             known: set[str] | None = set(current.fields)
@@ -791,7 +834,7 @@ def _highlight_problems(sc: Scrolly, form: forms.Form) -> list[str]:
             field = current.fields[0] if current.type == "ranking" else current.field
             q = form.get(field)
             known = {*dict(q.choices), MISSING} if q is not None and q.choices else None
-        unknown = [n for n in st.highlight if known is not None and n not in known]
+        unknown = [n for n in dict.fromkeys(named) if known is not None and n not in known]
         if unknown:
             out.append(
                 f"step {st.id}: {current.id} has no {', '.join(map(repr, unknown))} to highlight."
