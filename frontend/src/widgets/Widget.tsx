@@ -7,6 +7,7 @@ import { Custom } from "./Custom";
 import { MapPoints } from "./MapPoints";
 import { Matrix } from "./Matrix";
 import { Ranking } from "./Ranking";
+import { Scrolly } from "../story/Scrolly";
 import { DataTable } from "./DataTable";
 import { Donut } from "./Donut";
 import { Histogram } from "./Histogram";
@@ -59,5 +60,7 @@ export function Widget({ w, hero, dark, basemap, filters, language, dataVersion 
       return <Choropleth w={w} basemap={basemap} />;
     case "custom":
       return <Custom w={w} dark={dark} />;
+    case "scrolly":
+      return <Scrolly w={w} dark={dark} basemap={basemap} filters={filters} language={language} dataVersion={dataVersion} />;
   }
 }

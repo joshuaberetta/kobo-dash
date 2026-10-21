@@ -4,7 +4,7 @@
 // stable slot so a filter never repaints a group.
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
-import { useCross } from "../cross";
+import { useCross, useMarks } from "../cross";
 import { num, pct, seriesColor } from "../format";
 import { categoryTip, tipCells, tipFor, tipHead, who } from "../tips";
 import type { BarPayload, Category } from "../types";
@@ -23,6 +23,7 @@ function value(count: number | null, p: number | null, mode: Opts["label"]) {
 export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
   const tip = useTooltip();
   const cross = useCross(w.cross, w.title);
+  const marks = useMarks();
   const flash = useChanged(w.categories.map((c) => c.count));
   const series = w.series ?? [];
   const usePct = opts.label !== "count";
@@ -76,7 +77,7 @@ export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
       {w.categories.length === 0 ? <div className="empty">No answers{w.suppressed ? " to show" : " yet"}.</div> : (
         <div className="bars">
           {w.categories.map((c) => (
-            <div className={`bar-row${cross && c.count !== null ? ` ${cross.state(c.name)}` : ""}`} key={c.name}
+            <div className={`bar-row${cross && c.count !== null ? ` ${cross.state(c.name)}` : ""}${marks.named(c.name)}`} key={c.name}
               {...(cross && c.count !== null ? cross.props(c.name, c.label) : {})}>
               <div className="bar-label">{c.label}</div>
               {series.length > 1 && opts.stack ? (

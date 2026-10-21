@@ -2,12 +2,14 @@
 // it first is in the tooltip and the table.
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
+import { useMarks } from "../cross";
 import { num } from "../format";
 import { tipFor } from "../tips";
 import type { RankingPayload } from "../types";
 
 export function Ranking({ w }: { w: RankingPayload }) {
   const tip = useTooltip();
+  const marks = useMarks();
   const max = Math.max(1e-9, ...w.items.map((i) => i.score));
   return (
     <Figure title={w.title} subtitle={w.subtitle} note={w.note}
@@ -17,7 +19,7 @@ export function Ranking({ w }: { w: RankingPayload }) {
       {w.items.length === 0 ? <div className="empty">{w.suppressed ? "Too few answers to show." : "No rankings yet."}</div> : (
         <div className="bars">
           {w.items.map((i) => (
-            <div className="bar-row" key={i.name}>
+            <div className={`bar-row${marks.named(i.name)}`} key={i.name}>
               <div className="bar-label">{i.label}</div>
               <div className="bar-track">
                 <div className="bar-fill mark" style={{ width: `${(i.score / max) * 80}%` }}

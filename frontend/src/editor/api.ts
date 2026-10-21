@@ -4,7 +4,7 @@
 import type { Theme } from "../house";
 import { activeFilters, sources } from "../api";
 import type { Basemap, FilterValues, PagePayload, TablePayload } from "../types";
-import type { Field, Layer, Spec } from "./spec";
+import { fromServer, toServer, type Field, type Layer, type Spec } from "./spec";
 
 export const slug = decodeURIComponent(location.pathname.split("/")[3] || "");
 const base = `/admin/api/d/${encodeURIComponent(slug)}`;
@@ -48,22 +48,22 @@ export type Loaded = {
 export async function load(): Promise<Loaded> {
   const out = await call<Loaded>("GET", "/layout");
   csrf = out.csrf;
-  return out;
+  return out.spec ? { ...out, spec: fromServer(out.spec) } : out;
 }
 
 export type Preview = PagePayload & { problems: string[] };
 
 export function preview(spec: Spec, page: string, filters: FilterValues, language: string | undefined, signal: AbortSignal) {
-  return call<Preview>("POST", "/preview", { spec, page, filters: activeFilters(filters), language }, signal);
+  return call<Preview>("POST", "/preview", { spec: toServer(spec), page, filters: activeFilters(filters), language }, signal);
 }
 
 export function save(spec: Spec, revision: number | null, note: string) {
-  return call<{ revision: number; problems: string[] }>("PUT", "/layout", { spec, revision, note });
+  return call<{ revision: number; problems: string[] }>("PUT", "/layout", { spec: toServer(spec), revision, note });
 }
 
 /** The draft the preview's tables page through. */
 export function setDraft(spec: Spec) {
-  draft = spec;
+  draft = toServer(spec);
 }
 
 sources.rows = (widget, args, filters, language) =>

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Figure, nLine } from "../components/Figure";
 import { tipText, useTooltip } from "../components/Tooltip";
+import { useMarks } from "../cross";
 import { num } from "../format";
 import { tipCells, tipFor, tipHead } from "../tips";
 import type { TimelinePayload } from "../types";
@@ -15,7 +16,10 @@ export function Timeline({ w }: { w: TimelinePayload }) {
   const tip = useTooltip();
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
+  const { span } = useMarks();
   const pts = w.points;
+  // A step's span: a band over the periods that start inside it.
+  const inSpan = span ? pts.map((p, i) => [p.start, i] as const).filter(([s]) => s >= String(span.from) && s <= String(span.to)) : [];
   const cumulative = pts.some((p) => p.cumulative !== undefined);
   const val = (p: (typeof pts)[number]) => (cumulative ? p.cumulative ?? 0 : p.count ?? 0);
   const max = Math.max(1, ...pts.map(val));
@@ -59,6 +63,10 @@ export function Timeline({ w }: { w: TimelinePayload }) {
               <text x={L - 4} y={y(t) + 3} textAnchor="end">{num(t)}</text>
             </g>
           ))}
+          {inSpan.length > 0 && (
+            <rect className="span-band" x={x(inSpan[0][1]) - 3} y={T} height={H - T - B}
+              width={Math.max(6, x(inSpan[inSpan.length - 1][1]) - x(inSpan[0][1]) + 6)} />
+          )}
           <path className="area" d={area} />
           <path className="line" d={line} />
           <text x={L} y={H - 6}>{pts[0].start}</text>

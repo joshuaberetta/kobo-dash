@@ -3,6 +3,7 @@
 // and the percentage inside a segment only when it fits.
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
+import { useMarks } from "../cross";
 import { num, pct } from "../format";
 import { tipCells, tipFor, tipHead, who } from "../tips";
 import type { MatrixPayload } from "../types";
@@ -10,6 +11,7 @@ import { diverging, onFill, ordinal } from "./colors";
 
 export function Matrix({ w }: { w: MatrixPayload }) {
   const tip = useTooltip();
+  const marks = useMarks();
   const k = w.scale.length;
   const color = (i: number) => (w.diverging ? diverging(i, k) : ordinal(i, k));
   return (
@@ -22,7 +24,7 @@ export function Matrix({ w }: { w: MatrixPayload }) {
       </div>
       <div className="matrix">
         {w.rows.map((r) => (
-          <div className="matrix-row" key={r.field}>
+          <div className={`matrix-row${marks.named(r.field)}`} key={r.field}>
             <div className="bar-label">{r.label} <span className="count">({num(r.n)})</span></div>
             <div className="stack100">
               {r.segments.map((s, i) => (s.pct ?? 0) > 0 && (

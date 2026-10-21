@@ -4,7 +4,10 @@
 
 export type Text = string | Record<string, string>;
 export type WidgetSpec = { id: string; type: string; title?: Text; [k: string]: any };
-export type RowSpec = { widgets: WidgetSpec[] };
+/** A row. A scrolly row (a story's) keeps its own graphic and steps, which the editor
+ * shows but doesn't edit yet; it has `widgets: []` here only (fromServer, toServer). */
+export type ScrollySpec = { side?: string; graphic: WidgetSpec[]; steps: { id: string; text: WidgetSpec; [k: string]: unknown }[] };
+export type RowSpec = { id?: string; width?: string; widgets: WidgetSpec[]; scrolly?: ScrollySpec };
 export type PageSpec = { id: string; title?: Text; rows: RowSpec[] };
 export type FilterSpec = { id: string; field: string; kind: "select" | "date_range" | "number_range"; label?: Text };
 export type Spec = {
@@ -98,7 +101,27 @@ export function plain(t: Text | undefined | null): string {
 }
 
 export function widgets(spec: Spec): WidgetSpec[] {
-  return spec.pages.flatMap((p) => p.rows.flatMap((r) => r.widgets));
+  return spec.pages.flatMap((p) => p.rows.flatMap((r) =>
+    r.scrolly ? [...r.scrolly.graphic, ...r.scrolly.steps.map((s) => s.text)] : r.widgets));
+}
+
+/** The spec as the server has it, and back: a scrolly row has no `widgets` there. */
+export function fromServer(spec: Spec): Spec {
+  return { ...spec, pages: spec.pages.map((p) => ({ ...p, rows: p.rows.map((r) => (r.scrolly ? { ...r, widgets: [] } : r)) })) };
+}
+
+export function toServer(spec: Spec): Spec {
+  return {
+    ...spec,
+    pages: spec.pages.map((p) => ({
+      ...p,
+      rows: p.rows.map((r) => {
+        if (!r.scrolly) return r;
+        const { widgets: _, ...rest } = r;
+        return rest as RowSpec;
+      }),
+    })),
+  };
 }
 
 export function freshId(taken: Iterable<string>, prefix: string): string {
@@ -263,7 +286,7 @@ const HOLE = "\u0000hole";
 function tidy(spec: Spec): Spec {
   for (const p of spec.pages) {
     for (const r of p.rows) r.widgets = r.widgets.filter((w) => w.id !== HOLE);
-    p.rows = p.rows.filter((r) => r.widgets.length);
+    p.rows = p.rows.filter((r) => r.scrolly || r.widgets.length);
   }
   return spec;
 }
@@ -278,7 +301,7 @@ function place(spec: Spec, w: WidgetSpec, t: Target) {
 export function fits(spec: Spec, t: Target, id: string | null): boolean {
   if (t.newRow) return true;
   const row = spec.pages[t.page]?.rows[t.row];
-  return !!row && row.widgets.filter((w) => w.id !== id).length < MAX_ROW;
+  return !!row && !row.scrolly && row.widgets.filter((w) => w.id !== id).length < MAX_ROW;
 }
 
 export function insert(spec: Spec, w: WidgetSpec, t: Target): Spec {

@@ -2,6 +2,7 @@
 // hairline grid, value on hover and in the table.
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
+import { useMarks } from "../cross";
 import { num, pct } from "../format";
 import { tipCells, tipFor, tipHead, who } from "../tips";
 import type { HistogramPayload } from "../types";
@@ -13,6 +14,10 @@ const H = 170, L = 30, B = 22, T = 8;
 export function Histogram({ w }: { w: HistogramPayload }) {
   const tip = useTooltip();
   const [ref, W] = useWidth<HTMLDivElement>();
+  const { span } = useMarks();
+  // A step's span marks the bins it overlaps.
+  const spanned = (b: { from: number; to: number }) =>
+    !span ? "" : b.to >= Number(span.from) && b.from <= Number(span.to) ? " marked" : " dimmed";
   const bins = w.bins;
   const label = (b: { from: number; to: number }) => (b.from === b.to ? num(b.from) : `${num(b.from, 1)}–${num(b.to, 1)}`);
   const max = Math.max(1, ...bins.map((b) => b.count ?? 0));
@@ -55,7 +60,7 @@ export function Histogram({ w }: { w: HistogramPayload }) {
                       pct: { value: b.count === null ? "hidden" : pct(b.pct), label: "of those who answered" },
                     },
                   }))} />
-                {d && <path d={d} className="col" pointerEvents="none" />}
+                {d && <path d={d} className={`col${spanned(b)}`} pointerEvents="none" />}
                 {(i === 0 || i === bins.length - 1 || bins.length <= 8) && (
                   <text x={x + bw / 2} y={H - 6} textAnchor="middle">{label(b)}</text>
                 )}

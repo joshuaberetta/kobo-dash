@@ -33,3 +33,18 @@ export function useCross(field: string | undefined, title?: string | null) {
   const state = (value: string) => (active === null ? "pickable" : active === value ? "pickable picked" : "pickable dimmed");
   return { active, props, state };
 }
+
+/** What a story's step marks on its graphic (Scrolly.tsx): answers by name, or a span
+ * of a histogram or timeline. The rest is dimmed; nothing is filtered. */
+export type Marks = { names?: string[]; span?: { from: number | string; to: number | string } };
+export const MarkContext = createContext<Marks | null>(null);
+
+export function useMarks() {
+  const m = useContext(MarkContext);
+  const names = m?.names ? new Set(m.names) : null;
+  return {
+    /** A named mark's extra class: marked, dimmed (another is marked), or none. */
+    named: (name: string) => (names ? (names.has(name) ? " marked" : " dimmed") : ""),
+    span: m?.span ?? null,
+  };
+}

@@ -83,6 +83,7 @@ body { background: var(--a-bg); color: var(--a-ink); font-family: system-ui, -ap
 .ed-row-bar > span { margin-right: 0.35rem; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
 .ed-row-bar .ed-icon { width: 22px; height: 22px; color: var(--text-muted); }
 .ed-row-bar .ed-link { color: var(--accent); }
+.ed-row-bar .ed-note { color: var(--text-muted); font-size: 0.8rem; }
 .ed-row .dash-row { margin-bottom: 0; }
 
 .ed-cell { position: relative; min-width: 0; border-radius: 12px; outline: 2px solid transparent; outline-offset: 3px;

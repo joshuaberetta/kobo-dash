@@ -283,6 +283,16 @@ table.data td.num { font-variant-numeric: tabular-nums; text-align: right; }
 .text-caveat .markdown { color: var(--text-secondary); }
 .text-quote .markdown { font-size: 1.25rem; line-height: 1.5; font-style: italic;
   border-left: 3px solid var(--accent); padding-left: 1rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* A story step's marks (cross.tsx useMarks): the rest dims, as under a cross-filter pick. */
+.bar-row.marked .bar-label, .matrix-row.marked .bar-label { color: var(--text-primary); font-weight: 600; }
+.tile.marked { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.legend .marked { font-weight: 600; color: var(--text-primary); }
+svg.chart .span-band { fill: var(--accent); opacity: 0.12; }
+@media (prefers-reduced-motion: no-preference) {
+  .marked, .dimmed, svg.chart .col { transition: opacity 300ms ease; }
+}
 .banner { padding: 0.6rem 1.5rem; background: var(--wash); color: var(--text-secondary);
   font-size: 0.875rem; }
 .footer { color: var(--text-muted); font-size: 0.8rem; padding: 0 1.5rem 2rem; }

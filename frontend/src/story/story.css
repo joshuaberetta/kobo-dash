@@ -104,3 +104,57 @@
   .figure, .story-row { break-inside: avoid; }
   .chapter-head { break-after: avoid; }
 }
+
+/* -- scrolly rows (Scrolly.tsx) --------------------------------------------------- */
+.story-cover-links { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-top: 1.25rem; }
+.story-cover-links .story-skip { margin-top: 0; }
+.story-view {
+  background: none; border: 1px solid var(--header-control-border); color: var(--header-text);
+  border-radius: 999px; padding: 0.25rem 0.8rem; cursor: pointer; font-size: 0.85rem;
+}
+.story-scrolly { display: block; }
+.scrolly { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 2.5rem; }
+/* The graphic gets the wider column, on its side. */
+.scrolly.side-right { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.scrolly.side-left .scrolly-graphic { order: 0; }
+.scrolly.side-right .scrolly-graphic { order: 1; }
+.scrolly-sticky {
+  position: sticky; top: calc(var(--nav-h) + 1rem); min-height: calc(100vh - var(--nav-h) - 2rem);
+  display: grid; align-items: center;
+}
+/* Every layer is laid out at full width (charts measure themselves); only one shows. */
+.scrolly-layer { grid-area: 1 / 1; visibility: hidden; opacity: 0; }
+.scrolly-layer.on { visibility: visible; opacity: 1; }
+.scrolly-steps { padding: 30vh 0 35vh; }
+.scrolly-step { margin-bottom: 65vh; scroll-margin-top: 35vh; }
+.scrolly-step:last-child { margin-bottom: 0; }
+.story .scrolly-step .figure.text {
+  background: var(--surface-1); border: 1px solid var(--border); border-left: 3px solid var(--border);
+  padding: 1rem 1.1rem; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.06);
+}
+.story .scrolly-step.on .figure.text { border-left-color: var(--accent); }
+.story .scrolly-step .text-body .markdown { font-size: 1.05rem; }
+.story .scrolly-step .markdown p:last-child { margin-bottom: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .scrolly-layer { transition: opacity 350ms ease, visibility 350ms; }
+}
+
+/* Narrow screens: the graphic sticky across the top, the steps scrolling over it. */
+@media (max-width: 760px) {
+  .scrolly { display: block; }
+  .scrolly-graphic { position: sticky; top: var(--nav-h); z-index: 1; }
+  .scrolly-sticky { position: static; min-height: 0; max-height: 60vh; padding: 0.5rem 0; background: var(--page); }
+  .scrolly-layer { overflow: hidden; max-height: calc(60vh - 1rem); }
+  /* A step is read below the graphic (Scrolly.tsx's narrow line), then scrolls over it. */
+  .scrolly-steps { position: relative; z-index: 2; padding: 45vh 0 20vh; }
+  .scrolly-step { margin-bottom: 45vh; scroll-margin-top: 70vh; }
+}
+
+/* The list view: each step's text, then its graphic in that state. */
+.scrolly-list { display: grid; gap: 2rem; }
+.scrolly-list-step { display: grid; gap: 0.75rem; max-width: var(--wide); }
+.scrolly-list-step > .figure.text { max-width: var(--measure); }
+@media print {
+  .story-view { display: none !important; }
+  .scrolly-list-step { break-inside: avoid; }
+}

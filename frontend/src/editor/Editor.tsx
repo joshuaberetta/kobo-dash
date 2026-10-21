@@ -298,10 +298,19 @@ export function Editor() {
                         onClick={() => change((s) => moveRow(s, pi, r, -1))}>↑</button>
                       <button type="button" className="ed-icon" aria-label={`Move row ${r + 1} down`} disabled={r === rows.length - 1}
                         onClick={() => change((s) => moveRow(s, pi, r, 1))}>↓</button>
-                      <button type="button" className="ed-link" disabled={row.widgets.length >= MAX_ROW}
-                        title={row.widgets.length >= MAX_ROW ? "A row holds 6 widgets at most" : undefined}
-                        onClick={() => startAdd({ page: pi, row: r, index: row.widgets.length })}>+ Add to this row</button>
+                      {row.scrolly ? <span className="ed-note">Scrolly section: ask your agent to edit its steps</span> : (
+                        <button type="button" className="ed-link" disabled={row.widgets.length >= MAX_ROW}
+                          title={row.widgets.length >= MAX_ROW ? "A row holds 6 widgets at most" : undefined}
+                          onClick={() => startAdd({ page: pi, row: r, index: row.widgets.length })}>+ Add to this row</button>
+                      )}
                     </div>
+                    {row.scrolly && row.id && (
+                      // Shown as its list of steps, as a dashboard shows it; not editable here yet.
+                      <div className="dash-row ed-scrolly">
+                        {payloads.get(row.id) && <Widget w={payloads.get(row.id)!} hero={false} dark={dark} basemap={meta?.basemap ?? null}
+                          filters={filters} language={language} dataVersion={view?.data_version ?? 0} />}
+                      </div>
+                    )}
                     <div className="dash-row">
                       {row.widgets.map((w, i) => (
                         <Cell key={w.id} w={w} payload={payloads.get(w.id)} selected={w.id === selected}

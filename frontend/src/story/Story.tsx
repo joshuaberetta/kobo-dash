@@ -5,6 +5,7 @@
 // Live updates: new data updates the numbers where they are, without moving the
 // reader. A new layout doesn't re-render under them: a pill offers the reload.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ApiError, fetchStory } from "../api";
 import { LanguageSelect, LiveStamp, StatusNote } from "../components/Meta";
 import { FigureHeading } from "../components/Figure";
@@ -15,10 +16,13 @@ import { useLive } from "../live";
 import type { StoryPayload } from "../types";
 import { Explore } from "./Explore";
 import { Rows } from "./Rows";
+import { StoryViewContext } from "./view";
 import "./story.css";
 
 /** How far down the viewport a chapter's top must come to be the current one. */
 const SPY_LINE = 0.35;
+/** The reader's choice of the list view, for this tab. */
+const LIST_KEY = "kd-story-list";
 
 /** "2026-10" in the story's language: "October 2026". */
 function storyDate(date: string, language: string | null): string {
@@ -86,6 +90,8 @@ export function Story() {
   // The chapter to come back to once a new language has rendered.
   const keep = useRef<string | null>(null);
   const landed = useRef(false);
+  const [list, setList] = useState(() => sessionStorage.getItem(LIST_KEY) === "1");
+  const [printing, setPrinting] = useState(false);
   const dark = useDark(story?.theme);
   useHouseVars(rootRef, story?.theme, dark);
 
@@ -119,7 +125,20 @@ export function Story() {
     landed.current = true;
     keep.current = null;
     if (target) document.getElementById(target)?.scrollIntoView();
-  }, [story]);
+  }, [story, list]);
+
+  // Print is the list view: every step with its graphic in that step's state. flushSync,
+  // so it has rendered before the browser lays out the printed page.
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true));
+    const after = () => setPrinting(false);
+    addEventListener("beforeprint", before);
+    addEventListener("afterprint", after);
+    return () => {
+      removeEventListener("beforeprint", before);
+      removeEventListener("afterprint", after);
+    };
+  }, []);
 
   // The current chapter's link stays in sight in a nav wider than the screen.
   useEffect(() => {
@@ -134,6 +153,12 @@ export function Story() {
   const s = story.story;
   const explore = story.chapters.find((c) => c.explore);
   const showNav = s.toc && story.chapters.length > 1;
+  const scrolly = story.chapters.some((c) => c.rows.some((r) => r[0]?.type === "scrolly"));
+  const toggleList = () => {
+    keep.current = active;
+    sessionStorage.setItem(LIST_KEY, list ? "0" : "1");
+    setList(!list);
+  };
   const changeLanguage = (l: string) => {
     keep.current = active;
     setLanguage(l);
@@ -159,7 +184,14 @@ export function Story() {
               <StatusNote status={status} />
               <LanguageSelect languages={story.languages} value={story.language} onChange={changeLanguage} />
             </div>
-            {explore && <a className="story-skip" href={`#${explore.id}`}>Skip to explore the data</a>}
+            <div className="story-cover-links">
+              {explore && <a className="story-skip" href={`#${explore.id}`}>Skip to explore the data</a>}
+              {scrolly && (
+                <button className="story-view" aria-pressed={list} onClick={toggleList}>
+                  {list ? "Read as a story" : "Read as a list"}
+                </button>
+              )}
+            </div>
           </div>
         </header>
         {(showNav || s.progress) && (
@@ -176,6 +208,7 @@ export function Story() {
           </nav>
         )}
         {error && <div className="banner">{error}</div>}
+        <StoryViewContext.Provider value={list || printing ? "list" : "scroll"}>
         <FigureHeading.Provider value="h3">
         <main className="story-main">
           {story.chapters.map((c) => (
@@ -199,6 +232,7 @@ export function Story() {
           ))}
         </main>
         </FigureHeading.Provider>
+        </StoryViewContext.Provider>
         <div className="footer">Built from KoboToolbox data{story.owner ? ` by ${story.owner}` : ""}.</div>
         {updated && (
           <div className="story-updated" role="status">

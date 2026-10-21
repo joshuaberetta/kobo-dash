@@ -135,7 +135,14 @@ export type TablePayload = Common & {
 export type TextPayload = { id: string; type: "text"; markdown: string;
   style?: "lede" | "callout" | "caveat" | "quote" };
 
+/** A scrolly row (views._scrolly): its graphic widgets, and each step's text, the
+ * graphic widget it shows, and what that marks (worked out on the server). */
+export type Span = { from: number | string; to: number | string };
+export type StepPayload = { id: string; show: string; text: TextPayload; marks?: string[]; span?: Span; alt: string };
+export type ScrollyPayload = { id: string; type: "scrolly"; side: "left" | "right"; graphic: Widget[]; steps: StepPayload[] };
+
 export type Widget =
+  | ScrollyPayload
   | MatrixPayload
   | RankingPayload
   | MapPayload

@@ -20,7 +20,8 @@ export function Rows({ rows, options, dark, basemap, filters, language, dataVers
       {rows.map((row, i) => {
         const o = options?.[i] ?? {};
         return (
-          <div className={`dash-row story-row w-${o.width ?? "wide"}`} id={o.id} key={o.id ?? i}>
+          <div className={`dash-row story-row w-${o.width ?? "wide"}${row[0]?.type === "scrolly" ? " story-scrolly" : ""}`}
+            id={o.id} key={o.id ?? i}>
             {row.map((w) => (
               <Widget key={w.id} w={w} dark={dark} basemap={basemap} hero={row.length === 1 && w.type === "kpi"}
                 filters={filters} language={language} dataVersion={dataVersion} />
