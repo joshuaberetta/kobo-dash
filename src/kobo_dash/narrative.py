@@ -252,7 +252,8 @@ def payload(
 
 
 def _choices(form: forms.Form, xpath: str | None) -> dict[str, str] | None:
-    q = form.get(xpath) if xpath else None
+    # No form: the dataset isn't known yet (its project not read), so nothing to check.
+    q = form.get(xpath) if form is not None and xpath else None
     return dict(q.choices) if q is not None and q.choices else None
 
 

@@ -3,8 +3,9 @@ HOME_SHOTS=1 it also retakes the homepage's screenshots (static/home/*.jpg: a da
 the editor and the style picker, from the sample survey, tests/sample.py; and for
 "Combining projects", a rounds dashboard, the editor's datasets, a data report and a
 table, from tests/sample_rounds.py; and for "Desk research and narratives", a page with
-reference markers, a published assessment and its sources, and the Evidence page), so
-they follow the look of the dashboards:
+reference markers, a published assessment and its sources, and the Evidence page; and
+for "Stories", a cover with a photo, a step on a phone, a map tour, a cited step and the
+editor's step panel), so they follow the look of the dashboards:
 
     HOME_SHOTS=1 uv run pytest -m browser tests/browser/test_home_browser.py
 """
@@ -54,6 +55,7 @@ async def test_homepage(server):  # noqa: F811
         await expect(page.locator("#areas")).to_be_in_viewport()
         await page.screenshot(path=str(SHOTS / "home.png"), full_page=True)
         await page.locator("#styles").screenshot(path=str(SHOTS / "home-styles.png"))
+        await page.locator("#stories").screenshot(path=str(SHOTS / "home-stories.png"))
         await page.locator("#combining").screenshot(path=str(SHOTS / "home-combining.png"))
         await page.locator("#narratives").screenshot(path=str(SHOTS / "home-narratives.png"))
         await browser.close()
@@ -356,4 +358,179 @@ async def test_retake_the_narrative_screenshots(server, kobo):  # noqa: F811
         await page.goto(f"{server}/admin/evidence")
         await expect(page.get_by_role("heading", name="Evidence", exact=True)).to_be_visible()
         await page.screenshot(path=str(IMAGES / "evidence.jpg"), type="jpeg", quality=72)
+        await browser.close()
+
+
+def _cover_photo() -> bytes:
+    """A stand-in cover photo, drawn: dusk over water. The upload re-encodes it."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    w, h = 1600, 900
+    im = Image.new("RGB", (w, h))
+    px = ImageDraw.Draw(im)
+    sky, glow, sea = (40, 70, 120), (240, 170, 110), (20, 45, 70)
+    for y in range(h):
+        t = y / (h * 0.62)
+        if t <= 1:
+            c = tuple(round(a + (b - a) * t) for a, b in zip(sky, glow, strict=True))
+        else:
+            u = min(1, (y - h * 0.62) / (h * 0.38))
+            c = tuple(round(a + (b - a) * u) for a, b in zip((90, 90, 110), sea, strict=True))
+        px.line([(0, y), (w, y)], fill=c)
+    px.ellipse([w * 0.62, h * 0.42, w * 0.74, h * 0.63], fill=(255, 214, 150))
+    for i in range(14):  # the sun's light on the water
+        y = h * 0.66 + i * 18
+        px.line([(w * 0.6 + i * 6, y), (w * 0.76 - i * 6, y)], fill=(230, 180, 120), width=3)
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=90)
+    return out.getvalue()
+
+
+SKIP = pytest.mark.skipif(
+    not os.environ.get("HOME_SHOTS"), reason="set HOME_SHOTS=1 to retake them"
+)
+
+
+async def _public(kobo, content, data, spec, setup=None) -> Dashboard:
+    """bob's dashboard of FakeKobo's one project, public, with `spec` saved."""
+    from kobo_dash import access
+
+    views.clear_caches()
+    kobo.load(content, data)
+    o = await helpers.owner("bob")
+    await helpers.account(o)
+    d, pid = await helpers.dashboard(o)
+    await poller.poll(pid)
+    async with db.session() as s:
+        d = await s.get(Dashboard, d.id)
+        if setup:
+            await setup(s, d)
+        _, problems = await views.save_spec(s, d, spec, "mcp")
+        assert problems == [], problems
+        await access.set_access(s, d, "public")
+    return d
+
+
+async def _browser(pw, url, owner_id, width=1280, height=760, **kw):
+    browser = await pw.chromium.launch()
+    context = await browser.new_context(
+        viewport={"width": width, "height": height}, device_scale_factor=2, **kw
+    )
+    await context.add_cookies(
+        [{"name": SESSION_COOKIE, "value": session_cookie(owner_id), "url": url}]
+    )
+    return browser, await context.new_page()
+
+
+async def _jpeg(page, name: str) -> None:
+    await page.mouse.move(0, 0)
+    await page.screenshot(path=str(IMAGES / name), type="jpeg", quality=72)
+
+
+@SKIP
+async def test_retake_the_story_screenshots(server, kobo):  # noqa: F811
+    """The "Stories" section's cover, editor and phone images (static/home/story-cover.jpg,
+    story-editor.jpg, story-phone.jpg), from examples/sports-story.json on
+    tests/sample.py, with a drawn cover photo."""
+    import copy
+
+    from kobo_dash import images
+    from tests.browser.test_story_browser import STORY, _to_step
+
+    IMAGES.mkdir(exist_ok=True)
+
+    async def photo(s, d):
+        await images.save(s, d, "dusk", _cover_photo())
+
+    story = copy.deepcopy(STORY)
+    story["story"]["cover"] = {"image": "dusk", "alt": "Dusk over the water"}
+    d = await _public(kobo, CONTENT, rows(), story, photo)
+    async with async_playwright() as pw:
+        browser, page = await _browser(pw, server, d.owner_id)
+        await page.goto(f"{server}/d/{d.slug}")
+        await page.wait_for_function(
+            "() => document.querySelector('img.story-cover-photo')?.naturalWidth > 0"
+        )
+        await page.wait_for_timeout(600)
+        await _jpeg(page, "story-cover.jpg")
+
+        await page.set_viewport_size({"width": 1440, "height": 900})
+        await page.goto(f"{server}/admin/d/{d.slug}/layout")
+        await page.get_by_role("tab", name="What people play").click()
+        await page.locator(".ed-steps .ed-step").nth(1).click()
+        panel = page.locator(".ed-panel")
+        await expect(panel.get_by_role("heading", name="Step 2 of 4")).to_be_visible()
+        await page.wait_for_timeout(1200)
+        await _jpeg(page, "story-editor.jpg")
+        await browser.close()
+
+        browser, page = await _browser(pw, server, d.owner_id, 390, 844, is_mobile=True)
+        await page.goto(f"{server}/d/{d.slug}")
+        await _to_step(page, "others")
+        await page.wait_for_timeout(1000)
+        await _jpeg(page, "story-phone.jpg")
+        await browser.close()
+
+
+@SKIP
+async def test_retake_the_story_map_screenshot(server, kobo):  # noqa: F811
+    """A map tour (static/home/story-map.jpg): tests/test_map_steps.py's tour on
+    tests/sample2.py, zoomed to the north."""
+    import copy
+    import json
+
+    from kobo_dash import boundaries
+    from tests.browser.test_story_browser import _to_step
+    from tests.sample2 import CONTENT as CONTENT2
+    from tests.sample2 import GEOJSON
+    from tests.sample2 import rows as rows2
+    from tests.test_map_steps import TOUR
+
+    async def layer(s, d):
+        await boundaries.save(s, d, "areas", json.dumps(GEOJSON).encode(), "pcode")
+
+    tour = copy.deepcopy(TOUR)
+    tour["title"] = "Where the answers came from"
+    tour["pages"][1]["rows"][0]["scrolly"]["steps"][1]["text"]["markdown"] = (
+        "Most answers came from the north, where the survey team started."
+    )
+    d = await _public(kobo, CONTENT2, rows2(), tour, layer)
+    async with async_playwright() as pw:
+        browser, page = await _browser(pw, server, d.owner_id)
+        await page.goto(f"{server}/d/{d.slug}")
+        await _to_step(page, "north")
+        await page.wait_for_timeout(1200)  # past the map's easing
+        await _jpeg(page, "story-map.jpg")
+        await browser.close()
+
+
+@SKIP
+async def test_retake_the_story_cited_screenshot(server, kobo):  # noqa: F811
+    """A published, cited step pointing at a source's figure (static/home/
+    story-cited.jpg): tests/test_story_evidence.py's story on tests/sample.py."""
+    import copy
+
+    from kobo_dash import evidence, publishing
+    from tests.browser.test_story_browser import _to_step
+    from tests.test_evidence import HNO, PIN
+    from tests.test_story_evidence import STORY as CITED
+    from tests.test_triangulation import SWIM
+
+    async def library(s, d):
+        await evidence.save(s, await s.get(Owner, d.owner_id), [HNO], [PIN, SWIM])
+
+    cited = copy.deepcopy(CITED)
+    cited["pages"][0]["rows"][0]["scrolly"]["graphic"][0]["title"] = "Main sport"
+    d = await _public(kobo, CONTENT, rows(), cited, library)
+    async with db.session() as s:
+        dd = await s.get(Dashboard, d.id)
+        await publishing.publish(s, dd, None, dd.spec_revision_id, "admin")
+    async with async_playwright() as pw:
+        browser, page = await _browser(pw, server, d.owner_id)
+        await page.goto(f"{server}/d/{d.slug}")
+        await _to_step(page, "theirs")
+        await page.wait_for_timeout(1000)
+        await _jpeg(page, "story-cited.jpg")
         await browser.close()

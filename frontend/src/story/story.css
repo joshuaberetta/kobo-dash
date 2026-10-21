@@ -139,14 +139,15 @@
   .scrolly-layer { transition: opacity 350ms ease, visibility 350ms; }
 }
 
-/* Narrow screens: the graphic sticky across the top, the steps scrolling over it. */
+/* Narrow screens: the graphic sticky across the top, each step read below it, then
+   passing under it as it leaves, so a card never covers the chart being read. */
 @media (max-width: 760px) {
   .scrolly { display: block; }
-  .scrolly-graphic { position: sticky; top: var(--nav-h, 0px); z-index: 1; }
+  .scrolly-graphic { position: sticky; top: var(--nav-h, 0px); z-index: 2; }
   .scrolly-sticky { position: static; min-height: 0; max-height: 60vh; padding: 0.5rem 0; background: var(--page); }
   .scrolly-layer { overflow: hidden; max-height: calc(60vh - 1rem); }
-  /* A step is read below the graphic (Scrolly.tsx's narrow line), then scrolls over it. */
-  .scrolly-steps { position: relative; z-index: 2; padding: 45vh 0 20vh; }
+  /* A step is read below the graphic (Scrolly.tsx's narrow line), then goes under it. */
+  .scrolly-steps { position: relative; z-index: 1; padding: 45vh 0 20vh; }
   .scrolly-step { margin-bottom: 45vh; scroll-margin-top: 70vh; }
 }
 

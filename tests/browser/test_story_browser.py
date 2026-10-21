@@ -382,14 +382,18 @@ async def test_scrolly_on_mobile_with_reduced_motion(server, kobo):  # noqa: F81
         await page.goto(f"{server}/d/{slug}")
         await _to_step(page, "others")
         tour = page.locator("#tour .scrolly")
-        # The graphic across the top under the nav, the step card over it.
+        # The graphic across the top under the nav, the step card below it.
         graphic = await tour.locator(".scrolly-graphic").bounding_box()
         nav = await page.locator(".story-nav").bounding_box()
         assert graphic and nav and abs(graphic["y"] - (nav["y"] + nav["height"])) < 2
         assert graphic["width"] > 340
         step = page.locator("#others")
-        z = await step.evaluate("e => getComputedStyle(e.parentElement).zIndex")
-        assert z == "2"
+        # The graphic is above the steps: a card leaving goes under it, never over it.
+        z_steps = await step.evaluate("e => getComputedStyle(e.parentElement).zIndex")
+        z_graphic = await tour.locator(".scrolly-graphic").evaluate(
+            "e => getComputedStyle(e).zIndex"
+        )
+        assert int(z_graphic) > int(z_steps)
         await expect(tour.locator(".scrolly-layer.on .bar-row.marked")).to_have_count(2)
         assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         # No fades.

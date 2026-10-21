@@ -52,6 +52,13 @@ Built so far:
   they are drafts until published (`publishing.py`), and flagged for review when their
   numbers move. `reference` markers put a source's figure beside a KPI, bar, tile or map
   area, and a `references` block lists the page's sources.
+- **Stories** ([`plans/story-plan.md`](plans/story-plan.md), steps 1–7 built; the
+  acceptance chat in Claude Desktop is still to do): `format: "story"` reads a dashboard
+  as one scrolling page, a story map: a cover (with an optional photo), its pages as
+  chapters, and scrolly rows where a chart or map stays pinned while steps scroll past,
+  each one changing what it shows and highlights, or moving a map. Step texts can be
+  cited narratives; images are uploaded in the admin page and re-encoded (`images.py`);
+  an `about` widget writes out where the numbers come from.
 
 ## Develop
 
@@ -186,6 +193,61 @@ is in [`plans/secondary-evidence-plan.md`](plans/secondary-evidence-plan.md).
   tests/browser/test_home_browser.py` retakes `narratives.jpg` and `evidence.jpg` with
   the rest.
 
+## Stories
+
+A dashboard read as a story map: one scrolling page of chapters, with charts and maps
+that stay pinned while the text scrolls past them. Owners' docs are on the homepage
+(`/#stories`); the design, with what changed while building each step, is in
+[`plans/story-plan.md`](plans/story-plan.md).
+
+- **The spec** (`spec.py`): `format` (`dashboard` or `story`) and `story` (dek, byline,
+  date, `cover` photo, toc, progress); a page is a chapter with `kicker`, `intro` and
+  `explore` (the one kind of chapter viewers filter); a row has an `id` and a `width`
+  (column, wide, full) and holds `widgets` or a `scrolly`: 1–6 `graphic` widgets and
+  1–20 steps (`ScrollyStep`: a `text` or `narrative` widget, `show`, `highlight` (names,
+  `{top}`, `{from, to}`, `{reference}`), `focus` for maps, `alt`). `Spec.widgets()`
+  reaches graphics and step texts, so computation, checks, narratives and publishing
+  are unchanged. Also `subtitle` on charts, text `style`, `image` and `about` widgets,
+  and `#` links. A spec without `format` gives the same payloads as before.
+- **Problems** (`story_problems`, `_highlight_problems`, `image_problems`): what doesn't
+  fit the format, links to nothing, answers or area codes the graphic's dataset doesn't
+  have, images not uploaded, and numbers typed into a story's text (they wouldn't follow
+  the data).
+- **Views** (`views.py`): `page()` and `story()` share `_prepare` and `_shown` (one
+  widget's payload as viewers get it: narratives' publications, frames, images,
+  `about`, reference markers). `_scrolly` makes a scrolly row one payload, each step's
+  marks worked out from the data (a `top` follows it), its map focus carried forward,
+  and an alt text; viewers don't get a step whose narrative isn't published. `story()`
+  computes every chapter in one request and numbers citations across them.
+- **Images** (`images.py`, `dashboard_images`): JPEG, PNG or WebP uploads in the admin
+  page (`/admin/d/{slug}/images`), 20 per dashboard, re-encoded with Pillow (upright, at
+  most 2400 px, WebP or PNG; no EXIF, so no GPS); served at `/api/d/{slug}/images/{key}`
+  under the dashboard's access, and to the owner at `/admin/api/d/{slug}/images/{key}`.
+  A public story's shell carries `og:image`.
+- **Viewer** (`frontend/src/story/`): `Story.tsx` (cover, sticky chapter nav with
+  scrollspy, progress, `#` links, the reload pill for a new layout), `Scrolly.tsx`
+  (sticky graphic, the step at a line, keyboard focus, a live region; the list view for
+  "Read as a list", print, dashboards and the editor), `Explore.tsx`; marks reuse the
+  cross-filter's dimming (`useMarks`), and maps ease between views with a transform
+  (`MapFrame.tsx`). The server writes the format into the shell, so a story's first
+  request is `GET /api/d/{slug}/story`.
+- **Editor** (`frontend/src/editor/StoryPanels.tsx`): the format and cover, chapters,
+  row widths, scrolly sections and a step's panel (text or narrative, what it shows,
+  highlight, map focus, alt), with steps as cards on the canvas or a scroll preview.
+- **For kobo-mcp:** `update_dashboard`'s ops (`add_scrolly`, `add_step`, `update_step`,
+  `move_step`, `remove_step`, `update_page`, `update_row`, …), `generate_dashboard_layout
+  (format="story")` (an outline from the form) and the `write_story` prompt.
+- **Tests:** `test_story.py`, `test_scrolly.py`, `test_map_steps.py`, `test_images.py`,
+  `test_story_evidence.py`, the story cases in `test_house.py` (contrast in every style,
+  the cover photo's scrim); browser tests `test_story_browser.py` (desktop, phone,
+  reduced motion, list view, print, styles, live updates, cited steps),
+  `test_map_steps_browser.py` and `test_story_editor_browser.py`.
+  `examples/sports-story.json` is the sample story.
+- **Homepage screenshots:** `HOME_SHOTS=1 uv run pytest -m browser
+  tests/browser/test_home_browser.py` retakes the story ones (`story.jpg`,
+  `story-cover.jpg`, `story-phone.jpg`, `story-map.jpg`, `story-cited.jpg`,
+  `story-editor.jpg`) with the rest.
+
 ## How owners are identified
 
 kobo-dash never receives an owner's own Kobo token. kobo-mcp signs short-lived Ed25519
@@ -232,6 +294,14 @@ Merging into `main` deploys it. The pre-deploy job runs migrations `0009` (the e
 library) and `0010` (narrative publications). No new secrets; `DRIFT_PCT_POINTS` (5) and
 `DRIFT_RELATIVE` (0.2) are optional. Deploy kobo-dash before kobo-mcp: kobo-mcp's
 evidence and narrative tools need the new routes, and nothing old changes.
+
+## Deploying stories
+
+Merging into `main` deploys it. The pre-deploy job runs migration `0011` (dashboard
+images); the image needs Pillow, which `uv sync` installs from `pyproject.toml`. No new
+secrets. Deploy kobo-dash before kobo-mcp: kobo-mcp's story ops and outline write specs
+that only the new kobo-dash accepts, and nothing old changes (a spec without `format`
+renders as before).
 
 ## Deploy (staging)
 

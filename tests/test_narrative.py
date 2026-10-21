@@ -385,3 +385,27 @@ async def test_values_and_placeholders_on_another_dataset(client, dash):
     values = {k: v["value"] for k, v in page["rows"][1][0]["values"].items()}
     # North: rows 1 3 5 7 9; sport swim swim swim golf tennis.
     assert values == {"nsport.pct:swim": 60.0, "nsport.n": 5, "v.golf_north": 20.0}
+
+
+def test_paths_on_a_dataset_not_known_yet_are_not_checked():
+    """A narrative on a widget whose dataset's form isn't known yet (its project not
+    read): its choices can't be checked, and the check doesn't fail on it."""
+    spec = specs.parse(
+        {
+            "schema": 1,
+            "pages": [
+                {
+                    "id": "p",
+                    "rows": [
+                        {"widgets": [{"id": "s", "type": "bar", "field": "g/sport"}]},
+                        {
+                            "widgets": [
+                                {"id": "n", "type": "narrative", "body": "{{s.pct:swim}} swim."}
+                            ]
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    assert narrative.check(spec, {}) == []
