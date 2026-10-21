@@ -1,18 +1,15 @@
 """evidence library
 
-Revision ID: 0007_evidence
-Revises: 0006
-
-The sources branch (datasets-plan.md) adds a 0007 too: whichever merges second
-re-points its down_revision to the other, so there is one head.
+Revision ID: 0009
+Revises: 0008
 """
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0007_evidence"
-down_revision = "0006"
+revision = "0009"
+down_revision = "0008"
 branch_labels = None
 depends_on = None
 

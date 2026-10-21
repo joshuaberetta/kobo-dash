@@ -6,7 +6,9 @@ claims cite findings in the owner's evidence library.
     4.1 million people in need of WASH assistance [[hno_wash_pin]].
 
 Placeholders are typed paths into a widget's payload, computed over the dashboard's
-`base` only, never a viewer's filters: the text describes all the data.
+`base` only, never a viewer's filters: the text describes all the data. Each widget
+reads its own dataset (datasets-plan.md), and so does each of the narrative's `values`;
+the functions here take the rows and forms by dataset.
 
     <widget>.n                         any widget whose payload counts its data
     <widget>.value                     kpi
@@ -153,21 +155,29 @@ def _whole(w: Any) -> Any:
     return w
 
 
+Rows = dict[str, list[engine.Row]]
+Forms = dict[str, forms.Form]
+
+
 def widget_values(
     w: Any, rows: list[engine.Row], spec: specs.Spec, form: forms.Form, language: str | None
 ) -> dict[str, dict[str, Any]]:
-    """`available` for a widget, computed over `base` alone."""
+    """`available` for a widget, computed over `base` alone, on its dataset's rows."""
     payload = engine.compute(_whole(w), rows, spec, form, None, language, None)
     return available(w, payload, form)
 
 
 def own_values(
-    n: specs.Narrative, rows: list[engine.Row], spec: specs.Spec, form: forms.Form
+    n: specs.Narrative, rows: Rows, spec: specs.Spec, forms_by: Forms
 ) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     min_n = n.min_n or spec.min_n
     for v in n.values:
-        chosen = engine.select_rows(rows, spec, form, None, v.where)
+        ds = v.dataset or spec.dataset
+        if ds not in rows or ds not in forms_by:
+            continue  # resolve marks them missing
+        form = forms_by[ds]
+        chosen = engine.select_rows(rows[ds], spec, form, None, v.where, dataset=ds)
         got = engine.measure(v.measure, chosen, form)
         value = got["value"]
         hidden = v.measure.field is not None and bool(min_n) and got["n"] < (min_n or 0)
@@ -185,9 +195,9 @@ def own_values(
 
 def resolve(
     n: specs.Narrative,
-    rows: list[engine.Row],
+    rows: Rows,
     spec: specs.Spec,
-    form: forms.Form,
+    forms_by: Forms,
     language: str | None,
 ) -> dict[str, dict[str, Any]]:
     """The value of every placeholder in a narrative's body (any language), keyed by
@@ -196,34 +206,43 @@ def resolve(
     wanted = list(dict.fromkeys(t for _, text in bodies(n.body) for t in tokens(text)))
     out: dict[str, dict[str, Any]] = {}
     if any(t.startswith(f"{VALUES}.") for t in wanted):
-        out.update(own_values(n, rows, spec, form))
+        out.update(own_values(n, rows, spec, forms_by))
     for wid in sorted({t.split(".", 1)[0] for t in wanted} - {VALUES}):
         w = spec.widget(wid)
-        if w is not None and w.type not in NO_NUMBERS:
-            out.update(widget_values(w, rows, spec, form, language))
+        ds = spec.dataset_of(w) if w is not None else None
+        if w is not None and w.type not in NO_NUMBERS and ds in rows and ds in forms_by:
+            out.update(widget_values(w, rows[ds], spec, forms_by[ds], language))
     return {t: out.get(t) or {"value": None, "kind": "number", "missing": True} for t in wanted}
+
+
+def responses(rows: Rows, spec: specs.Spec, forms_by: Forms) -> int | None:
+    """The submissions a narrative describes: every one of the spec's dataset that
+    `base` keeps."""
+    ds = spec.dataset
+    if ds not in rows or ds not in forms_by:
+        return None
+    return len(engine.select_rows(rows[ds], spec, forms_by[ds], None, []))
 
 
 def payload(
     n: specs.Narrative,
-    rows: list[engine.Row],
+    rows: Rows,
     spec: specs.Spec,
-    form: forms.Form,
+    forms_by: Forms,
     language: str | None,
 ) -> dict[str, Any]:
     """A narrative's payload: its body in `language`, the value of each placeholder, and
     the keys it cites in order of first use (views.page adds what they are)."""
     body = engine.text_for(n.body, language) or ""
     return {
-        # The submissions it describes: every one `base` keeps.
-        "responses": len(engine.select_rows(rows, spec, form, None, [])),
+        "responses": responses(rows, spec, forms_by),
         "id": n.id,
         "type": "narrative",
         "title": engine.text_for(n.title, language),
         "kind": n.kind,
         "verdict": n.verdict,
         "body": body,
-        "values": resolve(n, rows, spec, form, language),
+        "values": resolve(n, rows, spec, forms_by, language),
         "cites": list(dict.fromkeys(citations(body))),
         "describes": "all",
     }
@@ -237,7 +256,7 @@ def _choices(form: forms.Form, xpath: str | None) -> dict[str, str] | None:
     return dict(q.choices) if q is not None and q.choices else None
 
 
-def path_problem(path: str, n: specs.Narrative, spec: specs.Spec, form: forms.Form) -> str | None:
+def path_problem(path: str, n: specs.Narrative, spec: specs.Spec, forms_by: Forms) -> str | None:
     """Why a placeholder path can't work, or None."""
     tok = "{{" + path + "}}"
     if path.startswith(f"{VALUES}."):
@@ -257,6 +276,7 @@ def path_problem(path: str, n: specs.Narrative, spec: specs.Spec, form: forms.Fo
     w = spec.widget(m["w"])
     if w is None:
         return f"{tok}: there is no widget {m['w']!r}."
+    form = forms_by.get(spec.dataset_of(w))  # None: not known yet, so choices aren't checked
     if w.type in NO_NUMBERS:
         return f"{tok}: a {w.type} widget has no numbers."
     if m["value"] and w.type != "kpi":
@@ -283,8 +303,9 @@ def path_problem(path: str, n: specs.Narrative, spec: specs.Spec, form: forms.Fo
     return None
 
 
-def check(spec: specs.Spec, form: forms.Form) -> list[str]:
-    """Placeholders against the spec and form, and tokens across languages."""
+def check(spec: specs.Spec, forms_by: Forms) -> list[str]:
+    """Placeholders against the spec and each dataset's form, and tokens across
+    languages."""
     problems: list[str] = []
     for n in narratives(spec):
         where = f"widget {n.id}"
@@ -294,7 +315,7 @@ def check(spec: specs.Spec, form: forms.Form) -> list[str]:
                 if path in seen:
                     continue
                 seen.add(path)
-                if (why := path_problem(path, n, spec, form)) is not None:
+                if (why := path_problem(path, n, spec, forms_by)) is not None:
                     problems.append(f"{where}: {why}")
             for key in citations(text):
                 if not CITE_KEY.match(key):
@@ -331,7 +352,7 @@ def check(spec: specs.Spec, form: forms.Form) -> list[str]:
                         f"{where}: [[{r.finding}]] needs the `choice` it compares with."
                     )
                     continue
-                known = _choices(form, w.field)
+                known = _choices(forms_by.get(spec.dataset_of(w)), w.field)
                 if known is not None and r.choice not in known:
                     problems.append(f"{where}: {r.choice!r} isn't a choice of {w.field!r}.")
             elif r.choice is not None:

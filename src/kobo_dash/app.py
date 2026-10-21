@@ -12,7 +12,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from kobo_dash import admin, api, db, editor, login, pages, viewer
+from kobo_dash import admin, api, db, editor, login, pages, tables_admin, viewer
 from kobo_dash.assertions import check_public_key
 from kobo_dash.config import get_settings
 from kobo_dash.crypto import keyring
@@ -57,6 +57,10 @@ def build_app() -> Starlette:
         Route("/api/evidence", api.get_evidence, methods=["GET"]),
         Route("/api/evidence", api.put_evidence, methods=["PUT"]),
         Route("/api/evidence/archive", api.archive_evidence, methods=["POST"]),
+        Route("/api/tables", api.list_tables, methods=["GET"]),
+        Route("/api/tables/{key}", api.get_table, methods=["GET"]),
+        Route("/api/tables/{key}", api.put_table, methods=["PUT"]),
+        Route("/api/tables/{key}/columns", api.patch_table_columns, methods=["PATCH"]),
         Route("/api/dashboards/{slug}/revisions", api.list_revisions, methods=["GET"]),
         Route(
             "/api/dashboards/{slug}/revisions/{revision}/restore",
@@ -98,6 +102,12 @@ def build_app() -> Starlette:
         Route(
             "/admin/d/{slug}/narratives/hide-stale", admin.hide_stale_narratives, methods=["POST"]
         ),
+        Route("/admin/d/{slug}/sources/remove", admin.remove_source, methods=["POST"]),
+        Route("/admin/d/{slug}/sources/table", tables_admin.add_to_dashboard, methods=["POST"]),
+        Route("/admin/tables", tables_admin.upload, methods=["POST"]),
+        Route("/admin/tables/{key}", tables_admin.show, methods=["GET"]),
+        Route("/admin/tables/{key}/columns", tables_admin.set_columns, methods=["POST"]),
+        Route("/admin/tables/{key}/delete", tables_admin.delete, methods=["POST"]),
         Route("/admin/d/{slug}/layout", editor.shell, methods=["GET"]),
         Route("/admin/api/d/{slug}/layout", editor.load, methods=["GET"]),
         Route("/admin/api/d/{slug}/layout", editor.save, methods=["PUT"]),
@@ -113,6 +123,10 @@ def build_app() -> Starlette:
         Route("/admin/d/{slug}/boundaries/fetch", admin.fetch_boundary, methods=["POST"]),
         Route("/api/dashboards/{slug}/boundaries", api.fetch_boundaries, methods=["POST"]),
         Route("/api/dashboards/{slug}/settings", api.patch_settings, methods=["PATCH"]),
+        Route("/api/dashboards/{slug}/sources", api.describe_sources, methods=["GET"]),
+        Route("/api/dashboards/{slug}/sources", api.add_source, methods=["POST"]),
+        Route("/api/dashboards/{slug}/datasets/preview", api.preview_dataset, methods=["POST"]),
+        Route("/api/dashboards/{slug}/sources/{alias}", api.remove_source, methods=["DELETE"]),
         Route("/d/{slug}", viewer.show, methods=["GET"]),
         Route("/d/{slug}/password", viewer.password, methods=["POST"]),
         Route("/api/d/{slug}/page", viewer.page, methods=["GET"]),

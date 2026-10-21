@@ -59,6 +59,7 @@
     <li><a href="#calculated">Calculated fields</a></li>
     <li><a href="#areas">Areas from locations</a></li>
     <li><a href="#filtering">Filters and cross-filtering</a></li>
+    <li><a href="#combining">Combining projects</a></li>
     <li><a href="#narratives">Desk research and narratives</a></li>
     <li><a href="#editor">Layout editor</a></li>
     <li><a href="#styles">Styles</a></li>
@@ -77,7 +78,7 @@
 <section id="overview">
 <h2>Overview</h2>
 <p>KoboToolbox Dashboards hosts live dashboards of <a href="https://www.kobotoolbox.org">KoboToolbox</a> projects at <code>$url</code>. You design a dashboard with your AI assistant, through the <a href="$mcp_url">KoboToolbox MCP server</a>, or in this site's layout editor, or both. This site keeps a copy of the project's submissions, refreshed on the schedule you choose, and works out every chart and number from it.</p>
-<p>Dashboards work with projects on the Global server (<code>kf.kobotoolbox.org</code>) and the EU server (<code>eu.kobotoolbox.org</code>), and only for projects you own.</p>
+<p>Dashboards work with projects on the Global server (<code>kf.kobotoolbox.org</code>) and the EU server (<code>eu.kobotoolbox.org</code>), and only for projects you own, or have <strong>Manage project</strong> permission on.</p>
 </section>
 
 <section id="start">
@@ -96,7 +97,7 @@
 
 <section id="make">
 <h2>Make a dashboard</h2>
-<p>Ask your assistant: <q>Make a dashboard of my sports survey.</q> It checks that you own the project and shows what it is about to do. Then it shares the project with your dashboard account, view-only, and makes a first layout from the form:</p>
+<p>Ask your assistant: <q>Make a dashboard of my sports survey.</q> It checks that you own the project, or manage it, and shows what it is about to do. Then it shares the project with your dashboard account, view-only, and makes a first layout from the form:</p>
 <ul>
   <li>a count of responses and a timeline of submissions;</li>
   <li>a bar chart for each choice question, and averages for number questions;</li>
@@ -111,6 +112,7 @@
 <ul class="prompts">
   <li><q>Make a dashboard of my sports survey, with a filter on region and on the submission date.</q><small><code>create_dashboard</code>, <code>update_dashboard</code></small></li>
   <li><q>Show submissions by validation status as tiles, with “Not validated” for the ones nobody has checked.</q><small><code>update_dashboard</code></small></li>
+  <li><q>Add my round 2 project, merge it with round 1, and compare the rounds.</q><small><code>add_dashboard_source</code>, <code>describe_dashboard_sources</code>, <code>preview_dataset</code>, <code>update_dashboard</code></small></li>
   <li><q>Group ages into under 18, 18–34, 35–59 and 60 or more, and chart them by sex.</q><small><code>update_dashboard</code></small></li>
   <li><q>Which county is each submission's location in? Chart them, and shade a map of Kenya's counties.</q><small><code>fetch_dashboard_boundaries</code>, <code>update_dashboard</code></small></li>
   <li><q>Add a number for interviews done, with a target of 500, and the average interview length in minutes.</q><small><code>update_dashboard</code></small></li>
@@ -187,6 +189,26 @@
 </ul>
 </section>
 
+<section id="combining">
+<h2>Combining projects</h2>
+<p>A dashboard can read several projects you own or manage, and tables you upload, and combine them. Ask your assistant: <q>Add my round 2 project to this dashboard, merge it with round 1, and link it to the beneficiary list.</q> The <strong>Combine projects</strong> prompt in the KoboToolbox connector walks it through this.</p>
+<figure><img src="/static/home/rounds.jpg" width="1280" height="760" alt="A dashboard of two survey rounds appended: households and people per household across both, households by round, and the main water source and the region with one bar for each round."><figcaption>Two rounds of a survey in one dashboard: each chart compares them, and a Round filter shows one at a time.</figcaption></figure>
+<ul>
+  <li><strong>Rounds</strong> of a survey are appended into one dataset, each row marked with its round, so a chart can compare round 1 with round 2. Questions renamed between rounds are matched up, and choices coded differently are recoded to one code.</li>
+  <li><strong>Linked records:</strong> a household's registration, its survey and its follow-up visits can be joined on the household's id, even when the id is typed differently in each (<code>HH-01</code>, <code>hh01</code>). A repeat group, such as the members of a household, can be counted per household (its size, its children under 5) or charted on its own.</li>
+  <li><strong>Cleaning</strong> is done in steps the assistant writes and you can read: rename, recode, convert to numbers or dates, fill one question from another, tidy ids, leave out test submissions, keep the latest visit of each household.</li>
+  <li><strong>Before saving, the assistant tells you what it found:</strong> how many rows each round has, which codes didn't match, how many ids weren't found on the other side (with a few of them). It asks you when two questions could be the same, and never guesses which field links the projects.</li>
+  <li><strong>Tables</strong>, under Tables on the admin home page: upload a CSV file (UTF-8, with a header row; a KoboToolbox export works). Each column's kind is worked out, and you can correct it. Uploading again with the same key replaces the rows, and dashboards using the table update. The assistant can also store a small table it wrote, such as targets per district; lists of people are better uploaded, so they don't pass through the chat.</li>
+  <li><strong>Check it</strong> in the dashboard's settings, under Data, or in the layout editor's Data panel: each combined dataset lists what it found in the data.</li>
+</ul>
+<div class="figures">
+<figure><img src="/static/home/data-report.jpg" width="345" height="474" alt="The layout editor's Data panel for a dataset called Both rounds, 9 rows: rows per input, a question not in round 1, one answer the recode didn't cover (well), one row left out by a condition, one duplicate row merged."><figcaption>What a combined dataset found, in the editor's Data panel. The settings page shows the same.</figcaption></figure>
+<figure><img src="/static/home/table.jpg" width="696" height="504" alt="An uploaded table's columns: code and name as text, target as a number, visit date as a date written dd/mm/yyyy, and region as categories (Kisumu, Nairobi), each with a label to edit."><figcaption>An uploaded table's columns: each kind was worked out from the values, and you can change it.</figcaption></figure>
+</div>
+<figure><img src="/static/home/datasets.jpg" width="1440" height="900" alt="The layout editor with a bar chart selected: its panel shows a Dataset choice, Both rounds, and the question and the split by round come from that dataset."><figcaption>In the layout editor, a widget's <strong>Dataset</strong> choice decides which data it counts; its questions follow.</figcaption></figure>
+<p>If you stop managing a project, the dashboard stops showing its data at the next check, and this site deletes its copy a week later.</p>
+</section>
+
 <section id="narratives">
 <h2>Desk research and narratives</h2>
 <p>Your assistant can research other sources for a dashboard, set them beside the survey's numbers, and write text about both, with citations. It does the research with its own tools and model (web search, pages it opens, files you give it); this site stores what it finds, checks it, and shows it. The <strong>Desk review for a dashboard</strong> prompt in your client walks it through.</p>
@@ -207,6 +229,7 @@
   <li><strong>Move</strong> a widget by dragging its handle beside another, or between rows for a row of its own. Up to 6 widgets share a row; rows move up and down.</li>
   <li><strong>Add, duplicate, delete</strong> widgets, or change one's type, keeping what still fits. The panel offers the questions that fit each widget.</li>
   <li><strong>Tooltip</strong>, in a chart's panel: its usual line or chosen rows, extra values, a caption, or none. Hover the chart to see it.</li>
+  <li><strong>Datasets:</strong> when the layout combines projects, a widget's panel has a <strong>Dataset</strong> choice, and its questions are that dataset's. The <strong>Data</strong> panel shows what each dataset found in the data, and its definition as JSON under Advanced.</li>
   <li><strong>Pages, filters and calculated fields</strong> are in the panel when no widget is selected. Calculated fields start from templates: validation status, number bands, choices counted, interview length, the area of a location.</li>
   <li><strong>Undo and redo</strong> while you work. Nothing changes for viewers until you <strong>Save</strong>, and each save can be undone from History.</li>
   <li>If your assistant changed the layout while you were editing, Save says so instead of overwriting its change.</li>
@@ -269,10 +292,18 @@
 <div class="table-scroll"><table>
   <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
   <tbody>
-    <tr><td><code>create_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Make a dashboard of a project you own: shows what it will share first, then shares it view-only with your dashboard account and lays it out.</td></tr>
+    <tr><td><code>create_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Make a dashboard of a project you own or manage: shows what it will share first, then shares it view-only with your dashboard account and lays it out.</td></tr>
     <tr><td><code>generate_dashboard_layout</code> <span class="tag tag--write">Changes</span></td><td>Replace a layout with one made from the form, for all questions or some.</td></tr>
     <tr><td><code>get_dashboard</code></td><td>A dashboard's settings, data status, layout, problems against the form and what it shows as written.</td></tr>
     <tr><td><code>list_dashboards</code></td><td>Your dashboards, with their links and access.</td></tr>
+    <tr><td><code>add_dashboard_source</code> <span class="tag tag--write">Changes</span></td><td>Add another project you own or manage to a dashboard, such as a later round: shares it view-only with your dashboard account first. Combine them with a dataset (see <code>preview_dataset</code>).</td></tr>
+    <tr><td><code>describe_dashboard_sources</code></td><td>Before combining a dashboard's projects: their questions side by side, which look the same and which codes differ, and which ids could link them, with how many match.</td></tr>
+    <tr><td><code>preview_dataset</code></td><td>Try combining a dashboard's projects, such as rounds of one survey, or households linked to a registry by their id and to their members in a repeat group, and see what it finds (rows per round, codes that didn't match, duplicates merged, the share of ids that matched) before saving it.</td></tr>
+    <tr><td><code>put_dashboard_table</code> <span class="tag tag--write">Changes</span></td><td>Store a small table the assistant wrote (targets per district, a code list) in your library. Lists of people are better uploaded under <strong>Tables</strong> in the admin page, so they don't pass through the chat.</td></tr>
+    <tr><td><code>set_table_columns</code> <span class="tag tag--write">Changes</span></td><td>Fix a table's column kinds, labels or choice labels.</td></tr>
+    <tr><td><code>list_dashboard_tables</code></td><td>Your tables, with their columns and first rows.</td></tr>
+    <tr><td><code>add_dashboard_table</code> <span class="tag tag--write">Changes</span></td><td>Let a dashboard read one of your tables, to show it or join it to a project.</td></tr>
+    <tr><td><code>remove_dashboard_source</code> <span class="tag tag--write">Changes</span></td><td>Stop a dashboard reading one of its projects. Nothing in KoboToolbox changes.</td></tr>
     <tr><td><code>update_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Add, change, move or remove widgets, pages, filters and calculated fields; set the style.</td></tr>
     <tr><td><code>set_dashboard_settings</code> <span class="tag tag--write">Changes</span></td><td>Make it public, password-protected or offline; how often it checks for new data.</td></tr>
     <tr><td><code>fetch_dashboard_boundaries</code> <span class="tag tag--write">Changes</span></td><td>Get a country's regions or districts as a map layer.</td></tr>
@@ -300,9 +331,11 @@
     <tr><td>Submissions per project</td><td>100 000</td></tr>
     <tr><td>Checking for new data</td><td>At most every 5 minutes; <strong>Refresh now</strong> once a minute</td></tr>
     <tr><td>Layout</td><td>20 pages, 200 widgets, 6 widgets per row, 50 calculated fields</td></tr>
+    <tr><td>Questions in repeat groups</td><td>Through a dataset of the repeat group (see <a href="#combining">Combining projects</a>)</td></tr>
+    <tr><td>Combining</td><td>10 projects and tables per dashboard; 10 datasets; 300 000 rows read and 200 000 rows per dataset</td></tr>
+    <tr><td>Tables</td><td>CSV or TSV in UTF-8, under 10 MB, 50 000 rows and 200 columns; 5000 rows when the assistant stores one</td></tr>
     <tr><td>Evidence library</td><td>500 sources and 2,000 findings; quotes and claims of 1,000 characters</td></tr>
     <tr><td>Narratives</td><td>4,000 characters per language, 20 typed values, 5 reference markers per chart</td></tr>
-    <tr><td>Questions in repeat groups</td><td>Not supported yet</td></tr>
     <tr><td>Map layers</td><td>5000 areas each; uploads under 3 MB; up to 10 countries per fetched layer</td></tr>
     <tr><td>Logo</td><td>PNG, JPEG or WebP, under 200 KB</td></tr>
     <tr><td>Cross-filtering</td><td>One pick per question, 5 at a time</td></tr>

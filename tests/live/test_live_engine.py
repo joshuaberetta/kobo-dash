@@ -53,7 +53,7 @@ async def test_engine_matches_summarize_submissions(project):  # noqa: F811
         owner = await owners.upsert(s, assertions.Caller(KF, project["owner"], {}))
         await credentials.save(s, owner, os.environ["KOBO_TOKEN_3"])
         d = await dashboards.create(s, owner, uid, "Live engine test")
-        pid, slug = d.project_id, d.slug
+        pid, slug = d.sources[0].project_id, d.slug
     assert (await poller.poll(pid)).fetched == 6
     views.clear_caches()
     async with db.session() as s:

@@ -30,6 +30,11 @@ _SOURCE_KINDS = {
 Areas = dict[str, geo.Index]
 
 
+def _defs(where: Any) -> list[Any]:
+    """The calculated fields: a list of them, or a spec's top-level ones (for `main`)."""
+    return where if isinstance(where, list) else where.calculated
+
+
 def key(c: Any) -> str:
     return specs.CALC_PREFIX + c.id
 
@@ -59,12 +64,14 @@ def question(c: Any, language: str | None, areas: Areas | None = None) -> forms.
     return forms.Question(key(c), CALCULATED, forms.SELECT_ONE, label, key(c), choices=choices)
 
 
-def form(spec: specs.Spec, f: forms.Form, areas: Areas | None = None) -> forms.Form:
-    """The form with the spec's calculated fields as questions, in its language."""
-    if not spec.calculated:
+def form(spec: Any, f: forms.Form, areas: Areas | None = None) -> forms.Form:
+    """The form with the calculated fields (a list, or a spec's) as questions, in its
+    language."""
+    defs = _defs(spec)
+    if not defs:
         return f
     questions = dict(f.questions)
-    for c in spec.calculated:
+    for c in defs:
         questions[key(c)] = question(c, f.language, areas)
     return replace(f, questions=questions)
 
@@ -80,7 +87,7 @@ def _sources(c: Any) -> list[str]:
 
 
 def check(
-    spec: specs.Spec, f: forms.Form, boundaries: dict[str, Any] | None = None
+    spec: Any, f: forms.Form, boundaries: dict[str, Any] | None = None
 ) -> tuple[list[str], forms.Form]:
     """Problems with the calculated fields' sources (missing, in a repeat, the wrong
     type, a calculated field not defined before, a boundary layer that doesn't exist
@@ -88,7 +95,7 @@ def check(
     problems: list[str] = []
     questions = dict(f.questions)
     so_far = replace(f, questions=questions)
-    for c in spec.calculated:
+    for c in _defs(spec):
         where = f"calculated {c.id}"
         if c.kind == "area" and boundaries is not None and c.boundary not in boundaries:
             problems.append(f"{where}: there is no boundary layer {c.boundary!r}; add it first.")
@@ -164,16 +171,17 @@ def value(c: Any, row: engine.Row, f: forms.Form, areas: Areas | None = None) ->
 
 
 def rows(
-    spec: specs.Spec, f: forms.Form, data: list[engine.Row], areas: Areas | None = None
+    spec: Any, f: forms.Form, data: list[engine.Row], areas: Areas | None = None
 ) -> list[engine.Row]:
     """The rows with the calculated fields' values added (new dicts; the cached rows
     are shared). `f` is the form from `form()`."""
-    if not spec.calculated:
+    defs = _defs(spec)
+    if not defs:
         return data
     out = []
     for r in data:
         row = dict(r)
-        for c in spec.calculated:
+        for c in defs:
             v = value(c, row, f, areas)
             if v is not None:
                 row[key(c)] = v

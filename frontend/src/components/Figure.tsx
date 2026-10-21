@@ -1,9 +1,14 @@
 // A widget's card, after ven-eq-rna's Figure: Chart / Table / Details tabs, with
 // Copy-as-TSV of the table. Every number on the chart is in the table, so tooltips
 // never gate a value and the light-palette contrast relief holds.
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { tsv } from "../format";
 import type { Denominator } from "../types";
+
+/** The page's filters' labels, by id (App), and the ones that don't reach the
+ * widget being drawn (its payload's not_filtered: it reads another dataset). */
+export const FilterLabels = createContext<Record<string, string>>({});
+export const Unfiltered = createContext<string[]>([]);
 
 export type TableView = { head: string[]; rows: (string | number | null)[][] };
 
@@ -27,6 +32,18 @@ export function Figure(props: {
   children: ReactNode;
 }) {
   const [tab, setTab] = useState<"chart" | "table" | "details">("chart");
+  const unfiltered = useContext(Unfiltered);
+  const details = props.details || unfiltered.length ? (
+    <>
+      {props.details}
+      {unfiltered.length > 0 && (
+        <p className="details-note">
+          Not filtered by {unfiltered.join(", ")}: {unfiltered.length > 1 ? "they don't" : "it doesn't"} apply
+          to this chart's data.
+        </p>
+      )}
+    </>
+  ) : null;
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     if (!props.table) return;
@@ -35,7 +52,7 @@ export function Figure(props: {
     setTimeout(() => setCopied(false), 1500);
   };
   const tabs = [["chart", "Chart"], ...(props.table ? [["table", "Table"]] : []),
-    ...(props.details ? [["details", "Details"]] : [])] as [typeof tab, string][];
+    ...(details ? [["details", "Details"]] : [])] as [typeof tab, string][];
   return (
     <section className="figure">
       <div className="figure-head">
@@ -59,7 +76,7 @@ export function Figure(props: {
       <div className="figure-body">
         {tab === "chart" && props.children}
         {tab === "table" && props.table && <SimpleTable {...props.table} />}
-        {tab === "details" && <div className="details">{props.details}</div>}
+        {tab === "details" && <div className="details">{details}</div>}
       </div>
     </section>
   );

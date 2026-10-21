@@ -1,15 +1,15 @@
 """narrative publications
 
-Revision ID: 0008_narratives
-Revises: 0007_evidence
+Revision ID: 0010
+Revises: 0009
 """
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0008_narratives"
-down_revision = "0007_evidence"
+revision = "0010"
+down_revision = "0009"
 branch_labels = None
 depends_on = None
 

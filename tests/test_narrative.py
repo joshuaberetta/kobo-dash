@@ -23,6 +23,8 @@ from tests.test_evidence import HNO, PIN
 
 FORM = forms.build(CONTENT)
 ROWS = rows()
+# By dataset, as views.data gives them: here only the implicit main.
+BY_ROWS, BY_FORMS = {specs.MAIN: ROWS}, {specs.MAIN: FORM}
 
 
 def make(body, values=(), extra=(), **spec_keys):
@@ -44,7 +46,7 @@ def make(body, values=(), extra=(), **spec_keys):
 
 def values(spec):
     n = spec.widget("n1")
-    return {k: v["value"] for k, v in narrative.resolve(n, ROWS, spec, FORM, None).items()}
+    return {k: v["value"] for k, v in narrative.resolve(n, BY_ROWS, spec, BY_FORMS, None).items()}
 
 
 # -- placeholder values ----------------------------------------------------------------
@@ -95,19 +97,18 @@ def test_values_are_over_base_not_filters():
         "{{sport.n}} {{sport.pct:swim}}", base=[{"field": "region", "op": "eq", "value": "north"}]
     )
     assert values(spec) == {"sport.n": 5, "sport.pct:swim": 60.0}
-    # The payload ignores viewer filters altogether.
-    from kobo_dash import engine
-
+    # The payload has no filters to take: a narrative describes all the data.
     f = [{"id": "f1", "field": "region", "kind": "select"}]
     spec = make("{{sport.n}}", filters=f)
-    got = engine.compute(spec.widget("n1"), ROWS, spec, FORM, {"f1": ["south"]}, None)
+    got = narrative.payload(spec.widget("n1"), BY_ROWS, spec, BY_FORMS, None)
     assert got["values"]["sport.n"]["value"] == 9 and got["describes"] == "all"
+    assert got["responses"] == 10
 
 
 def test_payload_in_a_language():
     spec = make({"en": "{{sport.top1.label}} [[a_key]]", "es": "{{sport.top1.label}} [[a_key]]"})
     es = forms.build(CONTENT, "es")
-    got = narrative.payload(spec.widget("n1"), ROWS, spec, es, es.language)
+    got = narrative.payload(spec.widget("n1"), BY_ROWS, spec, {specs.MAIN: es}, es.language)
     assert got["body"].startswith("{{sport.top1.label}}") and got["cites"] == ["a_key"]
     assert got["values"]["sport.top1.label"]["value"] == "Natación"
 
@@ -334,3 +335,53 @@ async def test_context_needs_a_layout_and_the_owner(client, dash):
     assert resp.status_code == 409
     resp = await client.get(f"/api/dashboards/{slug}/narrative-context", headers=bearer(sign()))
     assert resp.status_code == 404
+
+
+async def test_values_and_placeholders_on_another_dataset(client, dash):
+    """With datasets (datasets-plan.md): a widget on a defined dataset gives its
+    placeholders from that dataset, and a narrative value reads the dataset it names."""
+    slug = dash
+    north = {
+        "id": "north",
+        "from": [{"source": "main"}],
+        "steps": [
+            {"op": "where", "conditions": [{"field": "region", "op": "eq", "value": "north"}]}
+        ],
+    }
+    story = {
+        "id": "n1",
+        "type": "narrative",
+        "values": [
+            {
+                "id": "golf_north",
+                "dataset": "north",
+                "measure": {"op": "pct_of_respondents", "field": "g/sport", "value": "golf"},
+            }
+        ],
+        "body": "{{nsport.pct:swim}} of {{nsport.n}} in the north swim, and {{v.golf_north}} golf.",
+    }
+    spec = {
+        "datasets": [north],
+        "pages": [
+            {
+                "id": "p1",
+                "rows": [
+                    {
+                        "widgets": [
+                            {"id": "nsport", "type": "bar", "field": "g/sport", "dataset": "north"}
+                        ]
+                    },
+                    {"widgets": [story]},
+                ],
+            }
+        ],
+    }
+    resp = await client.put(
+        f"/api/dashboards/{slug}/spec", json={"spec": spec}, headers=bearer(sign(**BOB))
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["problems"] == []
+    page = (await client.get(f"/api/dashboards/{slug}/widgets", headers=bearer(sign(**BOB)))).json()
+    values = {k: v["value"] for k, v in page["rows"][1][0]["values"].items()}
+    # North: rows 1 3 5 7 9; sport swim swim swim golf tennis.
+    assert values == {"nsport.pct:swim": 60.0, "nsport.n": 5, "v.golf_north": 20.0}

@@ -118,6 +118,9 @@ class Question:
     repeat: str | None = None
     # choice name -> label, in form order
     choices: dict[str, str] = field(default_factory=dict)
+    # "table" for a column of an uploaded table (tables.py): its answers are the
+    # owner's data, flagged when shown as written.
+    origin: str | None = None
 
 
 @dataclass

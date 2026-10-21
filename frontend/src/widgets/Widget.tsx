@@ -1,4 +1,5 @@
-import { Figure } from "../components/Figure";
+import { useContext } from "react";
+import { Figure, FilterLabels, Unfiltered } from "../components/Figure";
 import { Markdown } from "../components/Markdown";
 import type { BarPayload, Basemap, FilterValues, Widget as W } from "../types";
 import { Bars } from "./Bars";
@@ -33,7 +34,14 @@ function slots(w: BarPayload): Map<string, number> {
   return m;
 }
 
-export function Widget({ w, hero, dark, basemap, filters, language, dataVersion }: Props) {
+export function Widget(props: Props) {
+  const labels = useContext(FilterLabels);
+  const ids: string[] = ("not_filtered" in props.w && props.w.not_filtered) || [];
+  const unfiltered = ids.map((id) => labels[id] ?? id);
+  return <Unfiltered.Provider value={unfiltered}>{inner(props)}</Unfiltered.Provider>;
+}
+
+function inner({ w, hero, dark, basemap, filters, language, dataVersion }: Props) {
   switch (w.type) {
     case "kpi":
       return <Kpi w={w} hero={hero} />;

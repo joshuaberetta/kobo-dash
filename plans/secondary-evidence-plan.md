@@ -1,6 +1,6 @@
 # Desk research, triangulation and narrative in dashboards — Plan
 
-Status: **steps 1–6 built** (2026-10-21), on branches `evidence-1` to `evidence-6` here (`dash-evidence-1` to `dash-evidence-6` in kobo-mcp), each from the one before; not merged. Two things wait for the user, both manual: step 0 (the dry run in Claude Desktop, now better done with the built tools) and step 6's acceptance chat. `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets".
+Status: **steps 1–6 built and merged into `main`** (2026-10-21), on top of `datasets-plan.md`'s work; the acceptance chat in Claude Desktop (step 6, which also answers step 0's questions) is still to do, by the user. `dashboards-plan.md` points here from "Later". See "With datasets" and "Merged with datasets".
 
 Progress:
 - **Step 1: done** (2026-10-19).
@@ -111,7 +111,15 @@ Progress:
     8. `withdraw_narrative`, `delete_dashboard`, and the project deleted.
   - **Tests:** kobo-dash 568 pass with the browser tests, the homepage's included; kobo-mcp 915 pass (the prompt's test).
   - **Still to do, by the user (step 6's acceptance):** in one Claude Desktop chat on a fresh kf project, "do a desk review and add a narrative" ends in a published, cited narrative, with real sources the agent found, whose numbers update after a new submission is polled. The owner's only steps should be reading the preview and saying yes. Note what the agent gets wrong (step 0's questions: invented links, rounded figures, missing quotes, typed numbers, whether its fetch reaches ReliefWeb PDFs), and change the prompt or the checks to suit.
-  - **Before merging:** the `sources` branch's migration `0007` and this branch's `0007_evidence` both follow `0006`: re-point whichever merges second (see "Data model"). `README.md`'s "what was built after the steps" and `dashboards-plan.md` gain an entry at merge time.
+  - **Merged into `main`** (2026-10-21), after the datasets work: see "Merged with datasets".
+
+- **Merged with datasets** (2026-10-21, branch `evidence-merge`). `main` already had all of `datasets-plan.md`, so the narrative code moved onto its data model:
+  - `narrative.resolve`, `payload`, `check` and `path_problem` take rows and forms **by dataset**. Each placeholder reads its widget's dataset, and a narrative value can name its own (`values[].dataset`). `views.used` builds those datasets too. `base` applies on the spec's dataset only, as for widgets.
+  - **Viewers' payloads:** narratives are computed in `views.page` from `views.data`, and `engine.compute` refuses one. Payloads are cached on the sources' versions (`Data.versions`). A publication is computed from its revision's spec, with that revision's datasets.
+  - **Problems:** `views.check` (from datasets) plus `views.evidence_problems` are `views.spec_problems`, and saving reports both.
+  - **Versions:** publishing and the narrative context use `dashboards.data_version` over every source, not one project's `data_version`.
+  - **Migrations** renumbered to `0009` and `0010` (see "Data model").
+  - **Tests:** kobo-dash 628 pass with the browser tests, with a new one for placeholders and a value on a defined dataset.
 
 ## What ven-eq-rna did, and what carries over
 
@@ -338,7 +346,7 @@ Three new widget types in `spec.py`, and one option on existing charts:
 - `evidence_findings(id, owner_id, source_id → restrict, key, claim jsonb, quote, locator, value double, unit, area_code, area_name, period, themes jsonb, archived, created_at, updated_at)`, unique `(owner_id, key)`
 - `narrative_publications(…)` as above, indexed on `(dashboard_id, widget_id, withdrawn_at)`
 - `narrative_citations(publication_id, finding_id)`: finds what cites a finding, and blocks deletes (restrict).
-- **Migrations:** step 1's is `0007_evidence`, after `0006`. The `sources` branch (`datasets-plan.md` step 1) also adds a `0007`. Whichever merges second re-points its `down_revision` to the other, so Alembic keeps one head.
+- **Migrations:** `0009` (the evidence library) and `0010` (publications), after `datasets-plan.md`'s `0007` and `0008`. They were `0007_evidence` and `0008_narratives` on the branches, renumbered at the merge (nothing deployed had run them).
 
 ## With datasets
 

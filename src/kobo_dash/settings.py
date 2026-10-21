@@ -26,6 +26,7 @@ from kobo_dash.models import (
     PUBLIC,
     Boundary,
     Dashboard,
+    DashboardSource,
     FormVersion,
     NarrativeCitation,
     NarrativePublication,
@@ -65,51 +66,78 @@ class Exposure:
     sensitive: bool
 
 
-def exposure(spec: specs.Spec, form: forms.Form) -> list[Exposure]:
+def exposure(spec: specs.Spec, form: forms.Form | dict[str, forms.Form] | None) -> list[Exposure]:
     """Fields whose answers reach viewers as they were written, not as counts: table
     columns, free-text answers in bars (their top values), free-text select filters
     (their values become the choices), the enumerator's username, and tooltip values
-    per map cell or as a free-text mode."""
-    found: dict[str, Exposure] = {}
+    per map cell or as a free-text mode. `form`: main's, or each dataset's; a field
+    on a dataset other than the spec's is named with it (`dataset.field`). Flagged
+    besides: an uploaded table's columns (the owner's own data) and join keys (ids are
+    personal data more often than not)."""
+    found: dict[tuple[str, str], Exposure] = {}
+    keys = {
+        x
+        for d in spec.datasets
+        for st in [*d.steps, *(st for i in d.from_ for st in i.steps)]
+        if st.op in ("lookup", "rollup")
+        for pair in st.on
+        for x in (pair.field, pair.other)
+    }
 
-    def add(xpath: str, where: str) -> None:
-        q = form.get(xpath)
+    def form_of(dataset: str) -> forms.Form | None:
+        return form.get(dataset) if isinstance(form, dict) else form
+
+    def add(dataset: str, xpath: str, where: str, sensitive: bool = False) -> None:
+        f = form_of(dataset)
+        q = f.get(xpath) if f else None
         label = (q.label if q else None) or xpath
-        sensitive = xpath == "_submitted_by" or (
-            q is not None and q.kind in (forms.TEXT, forms.GEO)
+        sensitive = (
+            sensitive
+            or xpath == "_submitted_by"
+            or xpath in keys
+            or (q is not None and (q.kind in (forms.TEXT, forms.GEO) or q.origin == "table"))
         )
-        if xpath not in found:
-            found[xpath] = Exposure(xpath, label, where, sensitive)
+        name = xpath if dataset == spec.dataset else f"{dataset}.{xpath}"
+        if (dataset, xpath) not in found:
+            found[(dataset, xpath)] = Exposure(name, label, where, sensitive)
+        elif sensitive:
+            found[(dataset, xpath)].sensitive = True
+
+    def kind(dataset: str, xpath: str | None) -> str | None:
+        f = form_of(dataset)
+        q = f.get(xpath) if f and xpath else None
+        return q.kind if q else None
 
     for w in spec.widgets():
+        ds = spec.dataset_of(w)
         if w.type == "table":
             for c in w.columns:
-                add(c, f"table {w.title or w.id}")
-        elif w.type in ("bar", "donut"):
-            q = form.get(w.field)
-            if q is not None and q.kind == forms.TEXT:
-                add(w.field, f"chart {w.title or w.id}")
+                add(ds, c, f"table {w.title or w.id}")
+        elif w.type in ("bar", "donut") and kind(ds, w.field) == forms.TEXT:
+            add(ds, w.field, f"chart {w.title or w.id}")
     for f in spec.filters:
-        q = form.get(f.field)
-        if f.kind == "select" and q is not None and q.kind == forms.TEXT:
-            add(f.field, f"filter {f.id}")
+        if f.kind != "select":
+            continue
+        for ds, xpath in ((f.dataset or spec.dataset, f.field), *f.also.items()):
+            if kind(ds, xpath) == forms.TEXT:
+                add(ds, xpath, f"filter {f.id}")
     for w in spec.widgets():
         if w.type == "map" and w.options.precision >= 4:
             # Grouped to about 10 m or finer: close to where each person was.
-            add(w.field, f"map {w.title or w.id} (precision {w.options.precision})")
-            found[w.field].sensitive = True
+            where = f"map {w.title or w.id} (precision {w.options.precision})"
+            add(spec.dataset_of(w), w.field, where, sensitive=True)
     for w in spec.widgets():
         # Tooltip extras: a free-text mode is an answer as written, and a value per map
         # cell can be one person's answer at their location (tooltips-plan, decision 5).
+        ds = spec.dataset_of(w)
         tooltip = getattr(w, "tooltip", None)
         for x in tooltip.extra if tooltip else []:
-            q = form.get(x.measure.field) if x.measure.field else None
-            if q is None:
+            k = kind(ds, x.measure.field)
+            if k is None:
                 continue
-            if w.type == "map" or (x.measure.op == "mode" and q.kind == forms.TEXT):
-                add(q.xpath, f"tooltip on {w.title or w.id}")
-                if w.type == "map" and w.options.precision >= 4:
-                    found[q.xpath].sensitive = True
+            if w.type == "map" or (x.measure.op == "mode" and k == forms.TEXT):
+                sensitive = w.type == "map" and w.options.precision >= 4
+                add(ds, x.measure.field, f"tooltip on {w.title or w.id}", sensitive)
     return list(found.values())
 
 
@@ -270,13 +298,14 @@ def delete_token_ok(d: Dashboard, token: str) -> bool:
 
 
 async def delete_dashboard(s: AsyncSession, d: Dashboard) -> bool:
-    """Delete the dashboard and its revisions; if no other dashboard uses its project,
-    the project's cache too. Kobo is never touched. Returns whether the cache went."""
+    """Delete the dashboard, its revisions and its sources; the cache of each of its
+    projects that no other dashboard reads goes too. Kobo is never touched. Returns
+    whether any cache went."""
     await s.execute(
         text("SELECT pg_notify(:c, :m)"),
         {"c": access.ACCESS_CHANNEL, "m": f"{d.id}:{d.password_version}:{OFFLINE}"},
     )
-    project_id = d.project_id
+    project_ids = [x.project_id for x in d.sources if x.project_id]
     d.spec_revision_id = None
     await s.flush()
     gone = select(NarrativePublication.id).where(NarrativePublication.dashboard_id == d.id)
@@ -286,10 +315,16 @@ async def delete_dashboard(s: AsyncSession, d: Dashboard) -> bool:
     await s.execute(delete(Boundary).where(Boundary.dashboard_id == d.id))
     await s.delete(d)
     await s.flush()
-    if project_id is None:
-        return False
+    return any([await purge_unused(s, pid) for pid in project_ids])
+
+
+async def purge_unused(s: AsyncSession, project_id: int) -> bool:
+    """Delete a project's cache (submissions, form versions, poll runs) and its row if
+    no dashboard reads it any more. Returns whether it went."""
     others = await s.scalar(
-        select(func.count()).select_from(Dashboard).where(Dashboard.project_id == project_id)
+        select(func.count())
+        .select_from(DashboardSource)
+        .where(DashboardSource.project_id == project_id)
     )
     if others:
         return False

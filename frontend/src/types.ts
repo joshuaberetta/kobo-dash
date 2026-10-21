@@ -40,6 +40,8 @@ type Common = {
   denominator?: Denominator;
   suppressed?: boolean;
   tooltip?: TooltipSpec;
+  /** Filters that don't reach this widget's dataset (engine.compute). */
+  not_filtered?: string[];
 };
 
 export type Category = Tipped & {

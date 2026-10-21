@@ -222,3 +222,12 @@ ul.findings li { display: flex; gap: 1rem; justify-content: space-between; align
 .story ul.problems { margin: 0.4rem 0; padding-left: 1.2rem; font-size: 0.85rem; }
 .story .review ul { margin: 0.35rem 0; padding-left: 1.2rem; font-size: 0.85rem; }
 .story .review .hint { margin: 0.2rem 0 0.4rem; }
+/* Tables (tables_admin.py): the columns form and the first rows. */
+table.grid { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+table.grid th, table.grid td {
+  text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: middle;
+}
+table.grid th { font-weight: 600; color: var(--muted); font-size: 0.8rem; }
+table.grid input[type=text], table.grid select { min-width: 8rem; }
+ul.report { margin: 0.3rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; color: var(--muted); list-style: disc; }
+ul.rows ul.report li { display: list-item; border: 0; padding: 0.1rem 0; }

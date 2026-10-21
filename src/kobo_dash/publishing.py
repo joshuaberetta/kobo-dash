@@ -15,15 +15,13 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kobo_dash import engine, narrative, views
-from kobo_dash import form as forms
+from kobo_dash import dashboards, narrative, views
 from kobo_dash import spec as specs
 from kobo_dash.models import (
     Dashboard,
     EvidenceFinding,
     NarrativeCitation,
     NarrativePublication,
-    Project,
 )
 
 
@@ -82,21 +80,18 @@ def preview_text(payload: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-async def _setup(
-    s: AsyncSession, d: Dashboard
-) -> tuple[specs.Spec, int, Project, forms.Form, list[Any]]:
+async def _setup(s: AsyncSession, d: Dashboard) -> tuple[specs.Spec, int, views.Data, int]:
+    """The current layout, its datasets in its language, and the data's version now."""
     spec, rev = await views.current_spec(s, d)
-    project = await s.get(Project, d.project_id) if d.project_id else None
-    if project is None:
-        raise views.NotReady("This dashboard has no project.")
-    f, data = await views.computed(s, d, project, spec, spec.language)
-    return spec, rev.id, project, f, data
+    got = await views.data(s, d, spec, spec.language)
+    version = dashboards.data_version(dashboards.projects(d), dashboards.tables(d))
+    return spec, rev.id, got, version
 
 
 async def listing(s: AsyncSession, d: Dashboard, language: str | None = None) -> dict[str, Any]:
     """Every narrative in the layout: its state, its problems, and how it reads now."""
-    spec, rev_id, project, f, _ = await _setup(s, d)
-    problems = await views.spec_problems(s, d, spec, f)
+    spec, rev_id, _, version = await _setup(s, d)
+    problems = await views.spec_problems(s, d, spec)
     active = await views.publications(s, d.id)
     out = []
     for p in spec.pages:
@@ -115,12 +110,12 @@ async def listing(s: AsyncSession, d: Dashboard, language: str | None = None) ->
                         "page": p.id,
                         "title": payload.get("title"),
                         "kind": w.kind,
-                        **await views.publication_state(s, active.get(w.id), w, d, project),
+                        **await views.publication_state(s, active.get(w.id), w, d),
                         "problems": mine,
                         "preview": preview_text(payload),
                     }
                 )
-    return {"revision": rev_id, "data_version": project.data_version, "narratives": out}
+    return {"revision": rev_id, "data_version": version, "narratives": out}
 
 
 async def announce(s: AsyncSession, d: Dashboard) -> None:
@@ -160,19 +155,20 @@ async def publish(
     which must be `revision`, the one the owner previewed."""
     # One publish at a time per dashboard.
     await s.execute(select(Dashboard.id).where(Dashboard.id == d.id).with_for_update())
-    spec, rev_id, project, f, data = await _setup(s, d)
+    spec, rev_id, got, version = await _setup(s, d)
+    language = got.forms[spec.dataset].language if spec.dataset in got.forms else None
     if revision != rev_id:
         raise PublishProblem(
             "The layout changed since that preview; look at it again before publishing.",
             status=409,
         )
     chosen = _chosen(spec, widgets)
-    problems = await views.spec_problems(s, d, spec, f)
+    problems = await views.spec_problems(s, d, spec)
     blocking: list[str] = []
     resolved: dict[str, dict[str, Any]] = {}
     for n in chosen:
         blocking += [x for x in problems if _own(x, n.id)]
-        resolved[n.id] = narrative.resolve(n, data, spec, f, f.language)
+        resolved[n.id] = narrative.resolve(n, got.rows, spec, got.forms, language)
         blocking += [
             f"widget {n.id}: {{{{{k}}}}} has no value now."
             for k, v in sorted(resolved[n.id].items())
@@ -209,9 +205,9 @@ async def publish(
                     k: {"value": v.get("value"), "n": v.get("n"), "kind": v.get("kind")}
                     for k, v in resolved[n.id].items()
                 },
-                "responses": len(engine.select_rows(data, spec, f, None, [])),
+                "responses": narrative.responses(got.rows, spec, got.forms),
             },
-            data_version=project.data_version,
+            data_version=version,
             published_by=by,
         )
         s.add(pub)
@@ -239,12 +235,14 @@ async def withdraw(s: AsyncSession, d: Dashboard, widgets: Any) -> dict[str, Any
 
 async def needing_review(s: AsyncSession, d: Dashboard) -> list[dict[str, Any]]:
     """The dashboard's published texts that need review, with why."""
-    project = await s.get(Project, d.project_id) if d.project_id else None
-    if project is None:
+    if not d.sources:
         return []
     out = []
     for wid, pub in sorted((await views.publications(s, d.id)).items()):
-        got = await views.published_payload(s, d, project, pub, None)
+        try:
+            got = await views.published_payload(s, d, pub, None)
+        except views.NotReady:
+            continue
         if got is None:
             continue
         checked = await views.review(s, pub, got)

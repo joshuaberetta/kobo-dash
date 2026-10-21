@@ -24,6 +24,7 @@ from kobo_dash import (
     boundaries,
     calc,
     dashboards,
+    datasets,
     db,
     engine,
     house,
@@ -149,6 +150,31 @@ def fields(f: forms.Form) -> list[dict[str, Any]]:
     return out
 
 
+async def datasets_of(
+    s: Any, d: Any, spec: specs.Spec, language: str | None
+) -> list[dict[str, Any]]:
+    """Each dataset the editor can put widgets on (main, then the spec's), with its
+    fields and, for defined ones, its data report; or why it can't be built yet."""
+    names = ([] if spec.definition(specs.MAIN) else [specs.MAIN]) + [x.id for x in spec.datasets]
+    out = []
+    for name in names:
+        defn = spec.definition(name)
+        label = engine.text_for(defn.label, language) if defn and defn.label else None
+        item: dict[str, Any] = {"id": name, "label": label or name}
+        try:
+            got = await views.data(s, d, spec, language, only=[name])
+        except views.NotReady as exc:
+            item["error"] = str(exc)
+        else:
+            item["fields"] = fields(got.forms[name])
+            item["rows"] = len(got.rows[name])
+            if name in got.reports:
+                item["report"] = got.reports[name]
+                item["lines"] = datasets.report_lines(got.reports[name])
+        out.append(item)
+    return out
+
+
 async def shell(request: Request) -> Response:
     try:
         async with db.session() as s:
@@ -186,10 +212,14 @@ async def load(request: Request) -> Response:
             try:
                 f = await views.form(s, p, spec.language if spec else None)
                 if spec is not None:
-                    f = calc.form(spec, f, (await views.areas(s, d, spec))[0])
+                    # The fields of the spec's default dataset (main, until the editor
+                    # picks datasets: plans/datasets-plan.md, step 6).
+                    got = await views.data(s, d, spec, spec.language, only=[spec.dataset])
+                    f = got.forms[spec.dataset]
             except views.NotReady:
                 f = None
         layers = await boundaries.layers(s, d)
+        sets = await datasets_of(s, d, spec, spec.language) if spec is not None else []
     return JSONResponse(
         {
             "dashboard": {
@@ -204,6 +234,16 @@ async def load(request: Request) -> Response:
             "spec": saved,
             "revision": revision,
             "fields": fields(f) if f else [],
+            "datasets": sets,
+            # What datasets can read, by alias: the dashboard's projects and tables.
+            "sources": [
+                {
+                    "alias": x.alias,
+                    "kind": "table" if x.table else "project",
+                    "name": x.table.name if x.table else x.project.name,
+                }
+                for x in d.sources
+            ],
             "languages": [n for n in (f.languages if f else []) if n],
             "boundaries": [
                 {"key": b.key, "code_property": b.code_property, "areas": b.features}
@@ -239,13 +279,11 @@ async def preview(request: Request) -> Response:
             cross=body.get("cross"),
             owner_view=True,
         )
-        problems: list[str] = []
-        if p is not None:
-            content = await views.form_content(s, p)
-            if content is not None:
-                f = forms.build(content, draft.language)
-                problems = await views.spec_problems(s, d, draft, f)
-    return JSONResponse({**out, "problems": problems}, headers=_JSON)
+        problems = await views.spec_problems(s, d, draft) if p is not None else []
+        sets = await datasets_of(
+            s, d, draft, language if isinstance(language, str) else draft.language
+        )
+    return JSONResponse({**out, "problems": problems, "datasets": sets}, headers=_JSON)
 
 
 @_handled

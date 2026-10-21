@@ -185,3 +185,7 @@ body { background: var(--a-bg); color: var(--a-ink); font-family: system-ui, -ap
 .ed-filters li.ed-calc { flex-wrap: wrap; }
 .ed-calc-json { flex-basis: 100%; display: grid; gap: 0.35rem; padding: 0.4rem 0.25rem 0.25rem 0; }
 .ed-calc-json .btn { justify-self: start; }
+/* The Data section: each dataset's report, under its name. */
+.ed-report { flex-basis: 100%; margin: 0.15rem 0 0; padding-left: 1.1rem; font-size: 0.8rem; color: var(--a-muted); }
+.ed-report li { margin: 0.1rem 0; }
+.ed-datasets .ed-error { flex-basis: 100%; margin: 0.2rem 0 0; font-size: 0.85rem; }

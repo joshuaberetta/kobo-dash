@@ -25,6 +25,11 @@ class FakeKobo:
         self.calls: list[str] = []
         self.users = {GOOD: "bob_dash", OWNER_TOKEN: "bob"}
         self.content: dict[str, Any] = {"survey": [{"type": "text", "name": "sport"}]}
+        self.owner = "bob"
+        # username -> permission codenames, as permission rows on the asset (KB §10)
+        self.perms: dict[str, list[str]] = {"bob_dash": ["view_asset", "view_submissions"]}
+        # Other projects on the same server (`another`), each served by its own fake.
+        self.others: dict[str, FakeKobo] = {}
 
     def load(self, content: dict[str, Any], rows: list[dict[str, Any]]) -> None:
         """Serve this form and these submissions (each with its `_id`)."""
@@ -72,10 +77,28 @@ class FakeKobo:
             "deployment__submission_count": len(self.rows),
             "deployment__last_submission_time": max(times) if times else None,
             "content": self.content,
+            "owner__username": self.owner,
+            "permissions": [
+                {
+                    "user": f"{KF}/api/v2/users/{user}/?format=json",
+                    "permission": f"{KF}/api/v2/permissions/{codename}/?format=json",
+                }
+                for user, codenames in self.perms.items()
+                for codename in codenames
+            ],
         }
+
+    def another(self, uid: str) -> "FakeKobo":
+        """A second project on this server, sharing its users and tokens."""
+        other = self.others[uid] = FakeKobo(uid)
+        other.users = self.users
+        return other
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         url = urlsplit(str(request.url))
+        for uid, other in self.others.items():
+            if url.path.startswith(f"/api/v2/assets/{uid}/"):
+                return other.handle(request)
         self.calls.append(url.path)
         if self.status != 200:
             return httpx.Response(self.status, json={"detail": "nope"})

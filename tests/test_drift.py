@@ -37,9 +37,12 @@ async def poll_more(kobo, slug, *sports):
 
     for sport in sports:
         kobo.add(**{"g/sport": sport, "region": "north"})
+    from kobo_dash import dashboards
+
     async with db.session() as s:
         d = await s.scalar(select(Dashboard).where(Dashboard.slug == slug))
-    await poller.poll(d.project_id)
+        _, project = await dashboards.owned(s, d.owner_id, slug)
+    await poller.poll(project.id)
     views.clear_caches()
 
 
