@@ -1,6 +1,6 @@
 # Stories: a scrolling, narrated format for dashboards — Plan
 
-Status: **steps 1–3 done** (2026-10-21), on branches `story-1` to `story-3` here (`dash-story-1` to `dash-story-3` in kobo-mcp), each from the one before. Open questions resolved (2026-10-21). `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift: steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables, on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
+Status: **steps 1–4 done** (2026-10-21), on branches `story-1` to `story-4` here (`dash-story-1` to `dash-story-3` in kobo-mcp; step 4 needed nothing there), each from the one before. Open questions resolved (2026-10-21). `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift: steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables, on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
 
 Progress:
 - **Step 1: done** (2026-10-21).
@@ -130,6 +130,29 @@ Progress:
     - **Focus carries over on the server,** per graphic widget, rather than in the browser. Each step's payload says where its map is, which the list view and custom frames need too.
     - **Area codes are checked against the field's choices** (a choropleth's), not against the boundary layer. The server holds the layer's key, not its codes, when it checks a spec. A point map's area focus is not checked; codes the layer lacks leave the view as it was.
     - **A custom frame hears only the steps that show it,** since a hidden layer gets no marks.
+- **Step 4: done** (2026-10-21), on branch `story-4` (from `story-3`).
+  - kobo-dash (frontend only):
+    - `editor/spec.ts`:
+      - `locate` finds widgets in a scrolly graphic and in step texts. `replace` and `remove` work there; `move` and `nudge` don't move them out. Removing a graphic widget sends its steps back to the first graphic.
+      - new: `setFormat`, `setStory`, `setPage`, `setRow`, `addScrolly`, `addGraphic`, `moveGraphic`, `addStep`, `duplicateStep`, `moveStep`, `removeStep` (the last step takes its section with it), `updateStep`, `shownBy` and `anchors`.
+    - `editor/StoryPanels.tsx`:
+      - `StorySection`: the format switch, the cover (standfirst, byline, date, toc, progress) and the chapter (label, introduction, explore);
+      - `ScrollyCanvas`: steps as cards with the graphic in each step's state, or "Preview scrolling";
+      - `ScrollyPanel`: side, graphic widgets, steps, delete;
+      - `StepPanel`: text, shows, highlight, focus, alt, order, duplicate, delete. The highlight choices come from the preview's payload; the focus areas come from the boundary layer.
+    - `Editor.tsx`: row and step selections beside widget ones, a width select on each row in a story, "+ Add a scrolly section", and an `AddPanel` limited to graphic types.
+    - `Inspector.tsx`: a Subtitle field and a text Style; a graphic widget has no Position and goes back to its section.
+    - `Scrolly.tsx` listens to scrolls in capture, so it works inside the editor's own scrolling pane; the sticky offsets fall back to 0 without a story nav.
+  - **Tests:**
+    - `tests/browser/test_story_editor_browser.py`: switch the sports dashboard to a story; fill its cover, a chapter, a row width and a subtitle; build a section of a bar and a donut; give it a top-1 step and a step that shows the donut with Golf highlighted, the marks checked on the canvas cards; preview the scroll; save; check the stored spec; and play the step in the viewer.
+    - The step 2 editor test now finds the step cards. The older editor test's "Title" lookups are exact, since "Subtitle" also matched them.
+    - 636 unit and 18 browser tests pass (one skipped). `story-editor-steps.png` was checked by eye.
+  - **Acceptance: passed, 2026-10-21:** a two-step scrolly built from scratch in the editor, saved, and played in the viewer.
+  - **Changed from the design while building:**
+    - **The scroll preview is per section, inside the canvas,** not the whole story in another view. The canvas already shows chapters as pages, and a section is where scrolling needs checking.
+    - **There is no "fit to the current map view" for focus.** A box takes four numbers, and areas come from the layer.
+    - **Row ids aren't edited in the editor.** A scrolly section gets one when it's made; other rows' ids (for #links) stay an MCP or Advanced JSON edit.
+    - **The format switch is in the page panel,** as planned, and the cover settings sit beside it. The admin page doesn't show them.
 
 The idea: the same spec, the same widgets and the same live data, but read as **one long page that scrolls**, like an ArcGIS StoryMap or a newsroom explainer. It opens with a cover. Chapters run one after another. In scrollytelling sections a chart or map stays pinned while short passages of text scroll past it, and each passage changes what the chart shows. The narrative and desk research from the evidence work go in as step text, with live numbers and citations. An "explore" chapter at the end gives readers the filters.
 
