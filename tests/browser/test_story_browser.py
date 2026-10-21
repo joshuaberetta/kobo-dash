@@ -429,8 +429,8 @@ async def test_a_dashboard_and_the_editor_show_a_scrolly_as_its_list(server, kob
         # The editor shows it, keeps it through an edit elsewhere, and saves it whole.
         await page.goto(f"{server}/admin/d/{slug}/layout")
         await page.get_by_role("tab", name="What people play").click()
-        await expect(page.get_by_text("Scrolly section: ask your agent")).to_be_visible()
-        await expect(page.locator(".ed-scrolly .scrolly-list-step")).to_have_count(4)
+        await expect(page.get_by_role("button", name="Scrolly section")).to_be_visible()
+        await expect(page.locator(".ed-scrolly .ed-step")).to_have_count(4)
         await page.get_by_role("button", name="Move row 2 down").click()
         await page.get_by_role("button", name="Save").click()
         await expect(page.get_by_text("Saved · revision")).to_be_visible()

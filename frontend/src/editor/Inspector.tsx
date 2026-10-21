@@ -2,7 +2,7 @@
 // the form can't express (conditions, translated texts) is in "Advanced", as JSON.
 import { cloneElement, useEffect, useId, useState, type ReactElement, type ReactNode } from "react";
 import {
-  DATE, GEO, MAX_TIP_EXTRAS, NUMBER, SM, SO, TEXT, TIP_ROWS, TYPES, freshId, tidyTooltip, typeInfo, unavailable,
+  DATE, GEO, GRAPHIC, MAX_TIP_EXTRAS, NUMBER, SM, SO, TEXT, TIP_ROWS, TYPES, freshId, tidyTooltip, typeInfo, unavailable,
   usable, usedBy, widgets, type Field, type Layer, type Spec, type Text, type WidgetSpec,
 } from "./spec";
 
@@ -19,6 +19,9 @@ type Props = {
   onDuplicate: () => void;
   onDelete: () => void;
   onClose: () => void;
+  /** In a story's scrolly graphic: no row position, only graphic types, and a way back. */
+  inGraphic?: boolean;
+  onBack?: () => void;
 };
 
 export const MEASURES: { op: string; label: string; kinds?: string[] }[] = [
@@ -232,13 +235,14 @@ export function Inspector(props: Props) {
       )}
       <Labeled label="Type">
         <select value={w.type} onChange={(e) => props.onType(e.target.value)}>
-          {TYPES.map((t) => {
+          {TYPES.filter((t) => !props.inGraphic || GRAPHIC.includes(t.type)).map((t) => {
             const why = t.type === w.type ? null : unavailable(t.type, fields, layers);
             return <option key={t.type} value={t.type} disabled={!!why}>{t.label}{why ? ` (${why})` : ""}</option>;
           })}
         </select>
       </Labeled>
       {w.type !== "text" && <TextBox label="Title" value={w.title} onChange={(v) => set("title", v)} placeholder="Shown above the figure" />}
+      {base && <TextBox label="Subtitle" value={w.subtitle} onChange={(v) => set("subtitle", v)} placeholder="The figure's point, in a line" />}
       {base && <TextBox label="Note" value={w.note} onChange={(v) => set("note", v)} placeholder="Optional, under the title" />}
 
       {w.type === "kpi" && <KpiFields {...props} />}
@@ -334,7 +338,12 @@ export function Inspector(props: Props) {
       )}
 
       {w.type === "text" && (
-        <TextBox label="Markdown" multiline value={w.markdown} onChange={(v) => set("markdown", v ?? "")} />
+        <>
+          <TextBox label="Markdown" multiline value={w.markdown} onChange={(v) => set("markdown", v ?? "")} />
+          <Choice label="Style" value={w.style ?? "body"} onChange={(v) => set("style", v === "body" ? undefined : v, false)}
+            options={[["body", "Body text"], ["lede", "Lede (larger, for openings)"], ["callout", "Callout (a key finding)"],
+              ["caveat", "Caveat (what the numbers don't show)"], ["quote", "Pull quote"]]} />
+        </>
       )}
 
       {w.type === "custom" && (
@@ -361,7 +370,8 @@ export function Inspector(props: Props) {
           onChange={(v) => set("min_n", v)} />
       )}
 
-      <div className="ed-group">
+      {props.onBack && <button type="button" className="btn" onClick={props.onBack}>← The scrolly section</button>}
+      {!props.inGraphic && <div className="ed-group">
         <span className="ed-label">Position</span>
         <div className="ed-buttons">
           <button type="button" className="btn" onClick={() => props.onNudge("left")}>← Left</button>
@@ -371,7 +381,7 @@ export function Inspector(props: Props) {
           <button type="button" className="btn" onClick={() => props.onNudge("own")}>Own row</button>
         </div>
         <small className="ed-hint">Or drag it by the handle ⠿.</small>
-      </div>
+      </div>}
 
       <Advanced w={w} onApply={(v) => props.onChange(v)} />
 

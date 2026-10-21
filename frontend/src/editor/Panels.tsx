@@ -2,6 +2,7 @@
 // the dashboard's filters; and the picker for a new widget.
 import { useEffect, useState } from "react";
 import { FieldPick, TextBox } from "./Inspector";
+import { StorySection } from "./StoryPanels";
 import {
   DATE, NUMBER, SM, SO, TEXT, TYPES, calcTemplates, freshId, unavailable, usable, widgets,
   type Field, type FilterSpec, type Layer, type Spec,
@@ -12,7 +13,7 @@ const FILTER_KIND: Record<string, FilterSpec["kind"]> = {
 };
 const KIND_LABEL = { select: "Choices", date_range: "Date range", number_range: "Number range" };
 
-export function AddPanel(props: { fields: Field[]; layers: Layer[]; where: string; onPick: (type: string) => void; onClose: () => void }) {
+export function AddPanel(props: { fields: Field[]; layers: Layer[]; where: string; onPick: (type: string) => void; onClose: () => void; only?: string[] }) {
   return (
     <aside className="ed-panel" aria-label="Add a widget">
       <div className="ed-panel-head">
@@ -21,7 +22,7 @@ export function AddPanel(props: { fields: Field[]; layers: Layer[]; where: strin
       </div>
       <p className="ed-hint">{props.where}</p>
       <div className="ed-types">
-        {TYPES.map((t) => {
+        {TYPES.filter((t) => !props.only || props.only.includes(t.type)).map((t) => {
           const why = unavailable(t.type, props.fields, props.layers);
           return (
             <button key={t.type} type="button" className={`ed-type ed-type-${t.type}`} disabled={!!why} onClick={() => props.onPick(t.type)}
@@ -58,7 +59,7 @@ export function PagePanel({ spec, page, fields, layers, problems, onChange, onMo
     onChange(s);
   };
   const filterable = usable(fields).filter((f) => FILTER_KIND[f.kind]);
-  const count = p.rows.reduce((n, r) => n + r.widgets.length, 0);
+  const count = p.rows.reduce((n, r) => n + (r.scrolly ? r.scrolly.graphic.length + r.scrolly.steps.length : r.widgets.length), 0);
   return (
     <aside className="ed-panel" aria-label="Page and filters">
       {problems.length > 0 && (
@@ -68,9 +69,10 @@ export function PagePanel({ spec, page, fields, layers, problems, onChange, onMo
           <ul className="ed-problems">{problems.map((x) => <li key={x}>{x}</li>)}</ul>
         </section>
       )}
+      <StorySection spec={spec} page={page} onChange={onChange} />
       <section className="ed-section">
-        <h2>This page</h2>
-        <TextBox label="Tab title" value={p.title} placeholder={p.id}
+        <h2>{spec.format === "story" ? "Chapter" : "This page"}</h2>
+        <TextBox label={spec.format === "story" ? "Chapter title" : "Tab title"} value={p.title} placeholder={p.id}
           onChange={(v) => {
             const s = structuredClone(spec);
             if (v === undefined) delete s.pages[page].title;

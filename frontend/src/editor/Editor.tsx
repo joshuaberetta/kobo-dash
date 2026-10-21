@@ -11,9 +11,12 @@ import { EditorError, load, preview, save, setDraft, type Loaded, type Preview }
 import { Inspector } from "./Inspector";
 import { AddPanel, PagePanel } from "./Panels";
 import {
-  MAX_ROW, blank, calcFields, duplicate, fits, freshId, insert, locate, move, movePage, moveRow, newWidget, nudge, plain,
-  remove, removePage, replace, typeInfo, widgets, type Spec, type Target, type WidgetSpec,
+  GRAPHIC, MAX_ROW, addGraphic, addScrolly, addStep, blank, calcFields, duplicate, duplicateStep, findScrolly, findStep, fits,
+  freshId, insert, locate, move, moveGraphic, movePage, moveRow, moveStep, newWidget, nudge, plain, remove, removePage,
+  removeStep, replace, setRow, typeInfo, unavailable, widgets, type Spec, type Target, type WidgetSpec,
 } from "./spec";
+import { ScrollyCanvas, ScrollyPanel, StepPanel } from "./StoryPanels";
+import type { ScrollyPayload } from "../types";
 
 type History = { past: Spec[]; now: Spec; future: Spec[] };
 type Notice = { kind: "ok" | "error"; text: string; problems?: string[]; conflict?: boolean };
@@ -36,7 +39,11 @@ export function Editor() {
   const [saved, setSaved] = useState<{ spec: Spec; revision: number | null }>({ spec: blank(), revision: null });
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
+  // A story's scrolly row or step, selected instead of a widget (StoryPanels.tsx).
+  const [selRow, setSelRow] = useState<string | null>(null);
+  const [selStep, setSelStep] = useState<string | null>(null);
   const [adding, setAdding] = useState<Target | null>(null);
+  const [addingTo, setAddingTo] = useState<string | null>(null); // a scrolly row's graphic
   const [view, setView] = useState<Preview | null>(null);
   const [payloads, setPayloads] = useState<Map<string, Payload>>(new Map());
   const [invalid, setInvalid] = useState<{ text: string; problems: string[] } | null>(null);
@@ -130,17 +137,22 @@ export function Editor() {
         if (e.shiftKey) redo(); else undo();
       } else if (e.key === "Escape") {
         setSelected(null);
+        setSelRow(null);
+        setSelStep(null);
         setAdding(null);
+        setAddingTo(null);
       }
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [undo, redo]);
 
-  // A selection whose widget is gone (undo, removal) no longer applies.
+  // A selection whose widget, row or step is gone (undo, removal) no longer applies.
   useEffect(() => {
     if (selected && !locate(spec, selected)) setSelected(null);
-  }, [spec, selected]);
+    if (selRow && !findScrolly(spec, selRow)) setSelRow(null);
+    if (selStep && !findStep(spec, selStep)) setSelStep(null);
+  }, [spec, selected, selRow, selStep]);
 
   const doSave = async () => {
     setSaving(true);
@@ -159,14 +171,25 @@ export function Editor() {
     }
   };
 
-  const select = (id: string | null) => { setSelected(id); setAdding(null); };
-  const startAdd = (t: Target) => { setSelected(null); setAdding(t); };
+  const clear = () => { setSelected(null); setSelRow(null); setSelStep(null); setAdding(null); setAddingTo(null); };
+  const select = (id: string | null) => { clear(); setSelected(id); };
+  const selectRow = (id: string) => { clear(); setSelRow(id); };
+  const selectStep = (id: string) => { clear(); setSelStep(id); };
+  const startAdd = (t: Target) => { clear(); setAdding(t); };
   const pick = (type: string) => {
-    if (!adding) return;
     const w = newWidget(type, fields, layers, ids);
-    change((s) => insert(s, w, adding));
-    setAdding(null);
-    setSelected(w.id);
+    if (addingTo) change((s) => addGraphic(s, addingTo, w));
+    else if (adding) change((s) => insert(s, w, adding));
+    else return;
+    select(w.id);
+  };
+  const story = spec.format === "story";
+  /** A new scrolly row at the end of this page, starting from a chart that fits the form. */
+  const newScrolly = () => {
+    const type = ["bar", "choropleth", "histogram", "kpi"].find((t) => !unavailable(t, fields, layers)) ?? "kpi";
+    const made = addScrolly(spec, pi, rows.length, newWidget(type, fields, layers, ids));
+    change(() => made.spec);
+    selectRow(made.id);
   };
   const addPage = () => {
     const id = freshId(spec.pages.map((p) => p.id), "p");
@@ -208,6 +231,11 @@ export function Editor() {
   if (!meta) return <div className="ed-message"><p>Loading the layout…</p></div>;
 
   const sel = selected ? widgets(spec).find((w) => w.id === selected) ?? null : null;
+  const selAt = selected ? locate(spec, selected) : null;
+  const inGraphic = selAt?.in === "graphic" ? spec.pages[selAt.p].rows[selAt.r].id ?? null : null;
+  const stepAt = selStep ? findStep(spec, selStep) : null;
+  const stepRow = stepAt ? spec.pages[stepAt.p].rows[stepAt.r].id ?? null : null;
+  const scrollyPayload = (id: string | null | undefined) => (id ? payloads.get(id) as ScrollyPayload | undefined : undefined);
   const gap = (row: number) => (
     <div className={`ed-gap${drag ? " active" : ""}${over?.key === `gap:${row}` ? " over" : ""}`}
       onDragOver={(e) => overGap(e, row)} onDragLeave={() => over?.key === `gap:${row}` && setOver(null)} onDrop={drop}>
@@ -293,23 +321,30 @@ export function Editor() {
                 <Fragment key={r}>
                   <div className="ed-row">
                     <div className="ed-row-bar">
-                      <span>Row {r + 1}</span>
+                      {row.scrolly ? (
+                        <button type="button" className="ed-link ed-row-name" onClick={() => row.id && selectRow(row.id)}>Scrolly section</button>
+                      ) : <span>Row {r + 1}</span>}
                       <button type="button" className="ed-icon" aria-label={`Move row ${r + 1} up`} disabled={r === 0}
                         onClick={() => change((s) => moveRow(s, pi, r, -1))}>↑</button>
                       <button type="button" className="ed-icon" aria-label={`Move row ${r + 1} down`} disabled={r === rows.length - 1}
                         onClick={() => change((s) => moveRow(s, pi, r, 1))}>↓</button>
-                      {row.scrolly ? <span className="ed-note">Scrolly section: ask your agent to edit its steps</span> : (
+                      {story && (
+                        <select className="ed-width" aria-label={`Width of row ${r + 1}`} value={row.width ?? "wide"}
+                          onChange={(e) => change((s) => setRow(s, pi, r, { width: e.target.value }))}>
+                          <option value="column">Reading width</option>
+                          <option value="wide">Wide</option>
+                          <option value="full">Full width</option>
+                        </select>
+                      )}
+                      {row.scrolly ? <span className="ed-note">{row.scrolly.steps.length} steps · click a step to edit it</span> : (
                         <button type="button" className="ed-link" disabled={row.widgets.length >= MAX_ROW}
                           title={row.widgets.length >= MAX_ROW ? "A row holds 6 widgets at most" : undefined}
                           onClick={() => startAdd({ page: pi, row: r, index: row.widgets.length })}>+ Add to this row</button>
                       )}
                     </div>
                     {row.scrolly && row.id && (
-                      // Shown as its list of steps, as a dashboard shows it; not editable here yet.
-                      <div className="dash-row ed-scrolly">
-                        {payloads.get(row.id) && <Widget w={payloads.get(row.id)!} hero={false} dark={dark} basemap={meta?.basemap ?? null}
-                          filters={filters} language={language} dataVersion={view?.data_version ?? 0} />}
-                      </div>
+                      <ScrollyCanvas rowId={row.id} payload={scrollyPayload(row.id)} selectedStep={selStep} dark={dark} meta={meta}
+                        filters={filters} language={language} dataVersion={view?.data_version ?? 0} onSelectStep={selectStep} />
                     )}
                     <div className="dash-row">
                       {row.widgets.map((w, i) => (
@@ -334,18 +369,51 @@ export function Editor() {
                   + Add a widget in a new row
                 </button>
               )}
+              {story && (
+                <button type="button" className="ed-add-row" onClick={newScrolly}>+ Add a scrolly section</button>
+              )}
             </main>
           </TooltipProvider>
         </div>
 
         {sel ? (
           <Inspector key={sel.id} w={sel} spec={spec} fields={fields} layers={layers} problems={problemsOf(problems, sel.id)}
+            inGraphic={!!inGraphic}
+            onBack={inGraphic ? () => selectRow(inGraphic) : undefined}
             onChange={(w, coalesce) => change((s) => replace(s, sel.id, w), coalesce)}
             onType={(type) => change((s) => replace(s, sel.id, newWidget(type, fields, layers, ids, sel)))}
             onNudge={(dir) => change((s) => nudge(s, sel.id, dir))}
             onDuplicate={() => { const d = duplicate(spec, sel.id); change(() => d.spec); select(d.id); }}
             onDelete={() => change((s) => remove(s, sel.id))}
-            onClose={() => select(null)} />
+            onClose={() => (inGraphic ? selectRow(inGraphic) : select(null))} />
+        ) : selStep && stepAt ? (
+          <StepPanel key={selStep} spec={spec} fields={fields} stepId={selStep} payload={scrollyPayload(stepRow)}
+            problems={problems.filter((x) => x.startsWith(`step ${selStep}:`) || x.startsWith(`widget ${stepAt.step.text.id}:`))}
+            onChange={(s, coalesce) => change(() => s, coalesce)}
+            onText={(w) => change((s) => replace(s, w.id, w), `${w.id}.markdown`)}
+            onMove={(d) => change((s) => moveStep(s, selStep, d))}
+            onDuplicate={() => { const d = duplicateStep(spec, selStep); change(() => d.spec); selectStep(d.id); }}
+            onDelete={() => { const back = stepRow; change((s) => removeStep(s, selStep)); if (back) selectRow(back); }}
+            onBack={() => (stepRow ? selectRow(stepRow) : clear())} />
+        ) : selRow ? (
+          <ScrollyPanel spec={spec} fields={fields} rowId={selRow} onChange={(s, coalesce) => change(() => s, coalesce)}
+            onSide={(side) => { const at = findScrolly(spec, selRow); if (at) change((s) => setRow(s, at.p, at.r, { side })); }}
+            onSelect={(id) => select(id)} onSelectStep={selectStep}
+            onMoveGraphic={(id, d) => change((s) => moveGraphic(s, id, d))}
+            onRemoveGraphic={(id) => change((s) => remove(s, id))}
+            onAddGraphic={() => { setAddingTo(selRow); setSelRow(null); }}
+            onAddStep={() => { const d = addStep(spec, selRow); if (d.id) { change(() => d.spec); selectStep(d.id); } }}
+            onMoveStep={(id, d) => change((s) => moveStep(s, id, d))}
+            onRemove={() => {
+              const at = findScrolly(spec, selRow);
+              if (!at || !confirm("Delete this scrolly section and its steps? You can undo until you save.")) return;
+              change((s) => { const c = structuredClone(s); c.pages[at.p].rows.splice(at.r, 1); return c; });
+              clear();
+            }}
+            onClose={clear} />
+        ) : addingTo ? (
+          <AddPanel fields={fields} layers={layers} onPick={pick} only={GRAPHIC} onClose={() => selectRow(addingTo)}
+            where="It goes in the section's graphic; choose which steps show it." />
         ) : adding ? (
           <AddPanel fields={fields} layers={layers} onPick={pick} onClose={() => setAdding(null)}
             where={adding.newRow ? "It goes in a row of its own; drag it beside another widget later." : `It goes at the end of row ${adding.row + 1}.`} />

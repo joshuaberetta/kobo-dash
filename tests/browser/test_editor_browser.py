@@ -102,7 +102,7 @@ async def test_editor(server, kobo):  # noqa: F811
         await page.get_by_role("button", name="Bar chart").click()
         panel = page.get_by_label("Edit widget")
         await expect(panel.get_by_role("heading", name="Bar chart")).to_be_visible()
-        await panel.get_by_label("Title").fill("Regions")
+        await panel.get_by_label("Title", exact=True).fill("Regions")
         await panel.get_by_label("Question").select_option("region")
         added = page.locator(".ed-cell", has_text="Regions")
         await expect(added.locator(".bar-row")).to_have_count(2)
@@ -185,7 +185,7 @@ async def test_calculated_tiles_in_the_editor(server, kobo):  # noqa: F811
         await page.get_by_role("button", name="Tiles").click()
         panel = page.get_by_label("Edit widget")
         await panel.get_by_label("Question").select_option("calc:c1")
-        await panel.get_by_label("Title").fill("Validation")
+        await panel.get_by_label("Title", exact=True).fill("Validation")
         tiles = page.locator(".ed-cell", has_text="Validation").locator(".tile")
         await expect(tiles).to_have_count(4)
         await expect(tiles.filter(has_text="Not validated").locator(".tile-value")).to_have_text(

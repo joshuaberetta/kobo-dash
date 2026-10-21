@@ -4,11 +4,13 @@
 
 export type Text = string | Record<string, string>;
 export type WidgetSpec = { id: string; type: string; title?: Text; [k: string]: any };
-/** A row. A scrolly row (a story's) keeps its own graphic and steps, which the editor
- * shows but doesn't edit yet; it has `widgets: []` here only (fromServer, toServer). */
-export type ScrollySpec = { side?: string; graphic: WidgetSpec[]; steps: { id: string; text: WidgetSpec; [k: string]: unknown }[] };
+/** A step of a scrolly row: its text, and what it does to the graphic (spec.py Step). */
+export type StepSpec = { id: string; text: WidgetSpec; show?: string; highlight?: unknown; focus?: unknown; alt?: Text };
+/** A row. A scrolly row (a story's) has its graphic and steps instead of widgets; it
+ * has `widgets: []` here only (fromServer, toServer). */
+export type ScrollySpec = { side?: string; graphic: WidgetSpec[]; steps: StepSpec[] };
 export type RowSpec = { id?: string; width?: string; widgets: WidgetSpec[]; scrolly?: ScrollySpec };
-export type PageSpec = { id: string; title?: Text; rows: RowSpec[] };
+export type PageSpec = { id: string; title?: Text; kicker?: Text; intro?: Text; explore?: boolean; rows: RowSpec[] };
 export type FilterSpec = { id: string; field: string; kind: "select" | "date_range" | "number_range"; label?: Text };
 export type Spec = {
   schema: 1;
@@ -272,11 +274,18 @@ export function newWidget(type: string, fields: Field[], layers: Layer[], taken:
  * before row `row` (rows.length: at the end). */
 export type Target = { page: number; row: number; index: number; newRow?: false } | { page: number; row: number; newRow: true };
 
-export function locate(spec: Spec, id: string) {
+/** Where a widget is: in a row's widgets, or a scrolly row's graphic (`graphic`) or a
+ * step's text (`step`, i the step's index). */
+export function locate(spec: Spec, id: string): { p: number; r: number; i: number; in: "row" | "graphic" | "step" } | null {
   for (let p = 0; p < spec.pages.length; p++)
     for (let r = 0; r < spec.pages[p].rows.length; r++) {
-      const i = spec.pages[p].rows[r].widgets.findIndex((w) => w.id === id);
-      if (i >= 0) return { p, r, i };
+      const row = spec.pages[p].rows[r];
+      const i = row.widgets.findIndex((w) => w.id === id);
+      if (i >= 0) return { p, r, i, in: "row" };
+      const g = row.scrolly?.graphic.findIndex((w) => w.id === id) ?? -1;
+      if (g >= 0) return { p, r, i: g, in: "graphic" };
+      const st = row.scrolly?.steps.findIndex((x) => x.text.id === id) ?? -1;
+      if (st >= 0) return { p, r, i: st, in: "step" };
     }
   return null;
 }
@@ -312,7 +321,7 @@ export function insert(spec: Spec, w: WidgetSpec, t: Target): Spec {
 
 export function move(spec: Spec, id: string, t: Target): Spec {
   const at = locate(spec, id);
-  if (!at || !fits(spec, t, id)) return spec;
+  if (!at || at.in !== "row" || !fits(spec, t, id)) return spec;
   const s = structuredClone(spec);
   const row = s.pages[at.p].rows[at.r].widgets;
   const w = row[at.i];
@@ -323,9 +332,15 @@ export function move(spec: Spec, id: string, t: Target): Spec {
 
 export function remove(spec: Spec, id: string): Spec {
   const at = locate(spec, id);
-  if (!at) return spec;
+  if (!at || at.in === "step") return spec;
   const s = structuredClone(spec);
-  s.pages[at.p].rows[at.r].widgets.splice(at.i, 1);
+  if (at.in === "graphic") {
+    // A graphic keeps one widget at least, and steps that showed this one show the first.
+    const sc = s.pages[at.p].rows[at.r].scrolly!;
+    if (sc.graphic.length < 2) return spec;
+    sc.graphic.splice(at.i, 1);
+    for (const st of sc.steps) if (st.show === id) { delete st.show; delete st.highlight; delete st.focus; }
+  } else s.pages[at.p].rows[at.r].widgets.splice(at.i, 1);
   // A custom widget can't use what's gone.
   for (const w of widgets(s)) if (w.type === "custom" && Array.isArray(w.uses)) w.uses = w.uses.filter((u: string) => u !== id);
   return tidy(s);
@@ -335,7 +350,12 @@ export function replace(spec: Spec, id: string, w: WidgetSpec): Spec {
   const at = locate(spec, id);
   if (!at) return spec;
   const s = structuredClone(spec);
-  s.pages[at.p].rows[at.r].widgets[at.i] = w;
+  const row = s.pages[at.p].rows[at.r];
+  if (at.in === "graphic") {
+    row.scrolly!.graphic[at.i] = w;
+    for (const st of row.scrolly!.steps) if (st.show === id) st.show = w.id;
+  } else if (at.in === "step") row.scrolly!.steps[at.i].text = w;
+  else row.widgets[at.i] = w;
   if (w.id !== id)
     for (const x of widgets(s)) if (x.type === "custom" && Array.isArray(x.uses)) x.uses = x.uses.map((u: string) => (u === id ? w.id : u));
   return s;
@@ -343,7 +363,15 @@ export function replace(spec: Spec, id: string, w: WidgetSpec): Spec {
 
 export function duplicate(spec: Spec, id: string): { spec: Spec; id: string } {
   const at = locate(spec, id);
-  if (!at) return { spec, id };
+  if (!at || at.in === "step") return { spec, id };
+  if (at.in === "graphic") {
+    const sc = spec.pages[at.p].rows[at.r].scrolly!;
+    if (sc.graphic.length >= MAX_GRAPHIC) return { spec, id };
+    const copy = { ...structuredClone(sc.graphic[at.i]), id: freshId(widgets(spec).map((w) => w.id), "w") };
+    const s = structuredClone(spec);
+    s.pages[at.p].rows[at.r].scrolly!.graphic.splice(at.i + 1, 0, copy);
+    return { spec: s, id: copy.id };
+  }
   const copy = { ...structuredClone(spec.pages[at.p].rows[at.r].widgets[at.i]), id: freshId(widgets(spec).map((w) => w.id), "w") };
   return { spec: insert(spec, copy, { page: at.p, row: at.r, index: at.i + 1 }), id: copy.id };
 }
@@ -352,7 +380,7 @@ export function duplicate(spec: Spec, id: string): { spec: Spec; id: string } {
  * (at its end), or onto a row of its own. */
 export function nudge(spec: Spec, id: string, dir: "left" | "right" | "up" | "down" | "own"): Spec {
   const at = locate(spec, id);
-  if (!at) return spec;
+  if (!at || at.in !== "row") return spec;
   const rows = spec.pages[at.p].rows;
   const len = rows[at.r].widgets.length;
   switch (dir) {
@@ -407,3 +435,174 @@ export function removePage(spec: Spec, page: number): Spec {
 /** Who refers to a widget: custom widgets that use it. */
 export const usedBy = (spec: Spec, id: string) =>
   widgets(spec).filter((w) => w.type === "custom" && Array.isArray(w.uses) && w.uses.includes(id));
+
+// -- stories (plans/story-plan.md): rows, chapters, scrolly rows and their steps ----------
+
+export const MAX_GRAPHIC = 6, MAX_STEPS = 20;
+/** Graphic widget types (spec.py GRAPHIC_TYPES), and what a step can do on each. */
+export const GRAPHIC = ["kpi", "bar", "donut", "tiles", "histogram", "timeline", "matrix", "ranking", "map", "choropleth", "custom"];
+export const NAMED = ["bar", "donut", "tiles", "ranking", "matrix", "choropleth"];
+export const RANKED = ["bar", "donut", "tiles", "ranking", "choropleth"];
+export const SPANNED = ["histogram", "timeline"];
+export const MAPS = ["map", "choropleth"];
+
+/** Every id a row, page or step could clash with. */
+export function anchors(spec: Spec): string[] {
+  return [
+    ...spec.pages.map((p) => p.id),
+    ...spec.pages.flatMap((p) => p.rows.flatMap((r) => [r.id, ...(r.scrolly?.steps.map((st) => st.id) ?? [])])),
+  ].filter((x): x is string => !!x);
+}
+
+/** A row's width, or its scrolly's side; null removes one. */
+export function setRow(spec: Spec, page: number, row: number, patch: { width?: string | null; side?: string | null }): Spec {
+  const s = structuredClone(spec);
+  const r = s.pages[page].rows[row];
+  if ("width" in patch) { if (patch.width && patch.width !== "wide") r.width = patch.width; else delete r.width; }
+  if ("side" in patch && r.scrolly) { if (patch.side && patch.side !== "right") r.scrolly.side = patch.side; else delete r.scrolly.side; }
+  return s;
+}
+
+/** A page's (a chapter's) texts and its explore switch; undefined removes one. */
+export function setPage(spec: Spec, page: number, patch: Partial<Pick<PageSpec, "title" | "kicker" | "intro" | "explore">>): Spec {
+  const s = structuredClone(spec);
+  const p = s.pages[page] as Record<string, unknown>;
+  for (const [k, v] of Object.entries(patch)) if (v === undefined || v === false || v === "") delete p[k]; else p[k] = v;
+  return s;
+}
+
+/** A story's cover settings (`story`); undefined removes one, and the defaults aren't stored. */
+export function setStory(spec: Spec, patch: Record<string, unknown>): Spec {
+  const s = structuredClone(spec);
+  const story: Record<string, unknown> = { ...(s.story ?? {}) };
+  for (const [k, v] of Object.entries(patch)) if (v === undefined || v === "") delete story[k]; else story[k] = v;
+  if (story.toc === true) delete story.toc;
+  if (story.progress === true) delete story.progress;
+  if (Object.keys(story).length) s.story = story; else delete s.story;
+  return s;
+}
+
+export function setFormat(spec: Spec, format: "dashboard" | "story"): Spec {
+  const s = structuredClone(spec);
+  if (format === "story") s.format = "story"; else delete s.format;
+  return s;
+}
+
+/** A new scrolly row before row `row`: the graphic `first` and one step. */
+export function addScrolly(spec: Spec, page: number, row: number, first: WidgetSpec): { spec: Spec; id: string } {
+  const s = structuredClone(spec);
+  const taken = [...anchors(spec), ...widgets(spec).map((w) => w.id), first.id];
+  const id = freshId(taken, "scrolly");
+  const step = freshId([...taken, id], "step");
+  const text = freshId([...taken, id, step], "t");
+  s.pages[page].rows.splice(row, 0, {
+    id, widgets: [],
+    scrolly: { graphic: [first], steps: [{ id: step, text: { id: text, type: "text", markdown: "What this shows." } }] },
+  });
+  return { spec: s, id };
+}
+
+export function findScrolly(spec: Spec, rowId: string): { p: number; r: number; sc: ScrollySpec } | null {
+  for (let p = 0; p < spec.pages.length; p++)
+    for (let r = 0; r < spec.pages[p].rows.length; r++) {
+      const row = spec.pages[p].rows[r];
+      if (row.scrolly && row.id === rowId) return { p, r, sc: row.scrolly };
+    }
+  return null;
+}
+
+export function findStep(spec: Spec, stepId: string): { p: number; r: number; i: number; step: StepSpec; sc: ScrollySpec } | null {
+  for (let p = 0; p < spec.pages.length; p++)
+    for (let r = 0; r < spec.pages[p].rows.length; r++) {
+      const sc = spec.pages[p].rows[r].scrolly;
+      const i = sc?.steps.findIndex((x) => x.id === stepId) ?? -1;
+      if (sc && i >= 0) return { p, r, i, step: sc.steps[i], sc };
+    }
+  return null;
+}
+
+/** The graphic widget a step shows: its own `show`, else the step before's, else the first. */
+export function shownBy(sc: ScrollySpec, i: number): WidgetSpec {
+  for (let k = i; k >= 0; k--) {
+    const g = sc.steps[k].show && sc.graphic.find((w) => w.id === sc.steps[k].show);
+    if (g) return g;
+  }
+  return sc.graphic[0];
+}
+
+export function addGraphic(spec: Spec, rowId: string, w: WidgetSpec): Spec {
+  const at = findScrolly(spec, rowId);
+  if (!at || at.sc.graphic.length >= MAX_GRAPHIC) return spec;
+  const s = structuredClone(spec);
+  s.pages[at.p].rows[at.r].scrolly!.graphic.push(w);
+  return s;
+}
+
+/** Move a graphic widget up or down its list (the first is what the first step shows). */
+export function moveGraphic(spec: Spec, id: string, delta: number): Spec {
+  const at = locate(spec, id);
+  if (!at || at.in !== "graphic") return spec;
+  const to = at.i + delta;
+  if (to < 0 || to >= spec.pages[at.p].rows[at.r].scrolly!.graphic.length) return spec;
+  const s = structuredClone(spec);
+  const list = s.pages[at.p].rows[at.r].scrolly!.graphic;
+  list.splice(to, 0, ...list.splice(at.i, 1));
+  return s;
+}
+
+/** A new step after step `after` (or at the end); it shows what the one before shows. */
+export function addStep(spec: Spec, rowId: string, after?: string): { spec: Spec; id: string } {
+  const at = findScrolly(spec, rowId);
+  if (!at || at.sc.steps.length >= MAX_STEPS) return { spec, id: "" };
+  const taken = [...anchors(spec), ...widgets(spec).map((w) => w.id)];
+  const id = freshId(taken, "step");
+  const text = freshId([...taken, id], "t");
+  const s = structuredClone(spec);
+  const steps = s.pages[at.p].rows[at.r].scrolly!.steps;
+  const k = after ? steps.findIndex((x) => x.id === after) : -1;
+  steps.splice(k >= 0 ? k + 1 : steps.length, 0, { id, text: { id: text, type: "text", markdown: "The next point." } });
+  return { spec: s, id };
+}
+
+export function duplicateStep(spec: Spec, stepId: string): { spec: Spec; id: string } {
+  const at = findStep(spec, stepId);
+  if (!at || at.sc.steps.length >= MAX_STEPS) return { spec, id: stepId };
+  const taken = [...anchors(spec), ...widgets(spec).map((w) => w.id)];
+  const id = freshId(taken, "step");
+  const copy: StepSpec = { ...structuredClone(at.step), id, text: { ...structuredClone(at.step.text), id: freshId([...taken, id], "t") } };
+  const s = structuredClone(spec);
+  s.pages[at.p].rows[at.r].scrolly!.steps.splice(at.i + 1, 0, copy);
+  return { spec: s, id };
+}
+
+export function moveStep(spec: Spec, stepId: string, delta: number): Spec {
+  const at = findStep(spec, stepId);
+  if (!at) return spec;
+  const to = at.i + delta;
+  if (to < 0 || to >= at.sc.steps.length) return spec;
+  const s = structuredClone(spec);
+  const steps = s.pages[at.p].rows[at.r].scrolly!.steps;
+  steps.splice(to, 0, ...steps.splice(at.i, 1));
+  return s;
+}
+
+/** Remove a step; the last one goes with its whole scrolly row. */
+export function removeStep(spec: Spec, stepId: string): Spec {
+  const at = findStep(spec, stepId);
+  if (!at) return spec;
+  const s = structuredClone(spec);
+  const rows = s.pages[at.p].rows;
+  if (at.sc.steps.length < 2) rows.splice(at.r, 1);
+  else rows[at.r].scrolly!.steps.splice(at.i, 1);
+  return s;
+}
+
+/** Change a step's show, highlight, focus or alt; undefined removes one. */
+export function updateStep(spec: Spec, stepId: string, patch: Partial<Omit<StepSpec, "id" | "text">>): Spec {
+  const at = findStep(spec, stepId);
+  if (!at) return spec;
+  const s = structuredClone(spec);
+  const step = s.pages[at.p].rows[at.r].scrolly!.steps[at.i] as Record<string, unknown>;
+  for (const [k, v] of Object.entries(patch)) if (v === undefined) delete step[k]; else step[k] = v;
+  return s;
+}

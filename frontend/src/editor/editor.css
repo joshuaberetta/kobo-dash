@@ -186,3 +186,27 @@ body { background: var(--a-bg); color: var(--a-ink); font-family: system-ui, -ap
 .ed-filters li.ed-calc { flex-wrap: wrap; }
 .ed-calc-json { flex-basis: 100%; display: grid; gap: 0.35rem; padding: 0.4rem 0.25rem 0.25rem 0; }
 .ed-calc-json .btn { justify-self: start; }
+
+/* -- stories (StoryPanels.tsx) ----------------------------------------------------- */
+.ed-segment { display: inline-flex; border: 1px solid var(--a-line); border-radius: 8px; overflow: hidden; margin-bottom: 0.5rem; }
+.ed-segment button { border: 0; background: var(--a-card); padding: 0.35rem 0.9rem; cursor: pointer; font: inherit; color: var(--a-ink); }
+.ed-segment button[aria-checked="true"] { background: var(--a-primary); color: #fff; }
+.ed-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.6rem; }
+.ed-pair input { width: 100%; }
+.ed-row-bar .ed-width { font-size: 0.78rem; padding: 0.05rem 0.25rem; border-radius: 6px; }
+.ed-row-bar .ed-row-name { font-weight: 600; }
+.ed-scrolly { display: grid; gap: 0.6rem; }
+.ed-scrolly > .ed-buttons { justify-content: flex-end; }
+.ed-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.ed-step {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 0.75rem; align-items: start;
+  padding: 0.6rem; border: 1px dashed var(--border); border-radius: 12px; cursor: pointer;
+}
+.ed-step:hover { border-color: var(--accent); }
+.ed-step.selected { border: 2px solid var(--accent); padding: calc(0.6rem - 1px); }
+.ed-step-text { display: grid; gap: 0.35rem; }
+.ed-step-text .ed-kind { justify-self: start; }
+/* The real scroll view, in a box of its own so the canvas around it still scrolls. */
+.ed-scroll-preview { height: 75vh; overflow: auto; border: 1px solid var(--border); border-radius: 12px; padding: 0 1rem; }
+.ed-scroll-preview .scrolly-sticky { min-height: calc(75vh - 2rem); }
+@media (max-width: 1100px) { .ed-step { grid-template-columns: 1fr; } }

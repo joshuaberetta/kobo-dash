@@ -49,11 +49,12 @@ function ScrollView({ w, ...rest }: Props) {
     };
     const onScroll = () => { if (!frame) frame = requestAnimationFrame(update); };
     update();
-    addEventListener("scroll", onScroll, { passive: true });
+    // Captured, so a scroll inside any container counts too (the editor's preview pane).
+    document.addEventListener("scroll", onScroll, { passive: true, capture: true });
     addEventListener("resize", onScroll);
     return () => {
       cancelAnimationFrame(frame);
-      removeEventListener("scroll", onScroll);
+      document.removeEventListener("scroll", onScroll, { capture: true });
       removeEventListener("resize", onScroll);
     };
   }, [count]);

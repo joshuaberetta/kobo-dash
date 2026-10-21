@@ -119,7 +119,7 @@
 .scrolly.side-left .scrolly-graphic { order: 0; }
 .scrolly.side-right .scrolly-graphic { order: 1; }
 .scrolly-sticky {
-  position: sticky; top: calc(var(--nav-h) + 1rem); min-height: calc(100vh - var(--nav-h) - 2rem);
+  position: sticky; top: calc(var(--nav-h, 0px) + 1rem); min-height: calc(100vh - var(--nav-h, 0px) - 2rem);
   display: grid; align-items: center;
 }
 /* Every layer is laid out at full width (charts measure themselves); only one shows. */
@@ -142,7 +142,7 @@
 /* Narrow screens: the graphic sticky across the top, the steps scrolling over it. */
 @media (max-width: 760px) {
   .scrolly { display: block; }
-  .scrolly-graphic { position: sticky; top: var(--nav-h); z-index: 1; }
+  .scrolly-graphic { position: sticky; top: var(--nav-h, 0px); z-index: 1; }
   .scrolly-sticky { position: static; min-height: 0; max-height: 60vh; padding: 0.5rem 0; background: var(--page); }
   .scrolly-layer { overflow: hidden; max-height: calc(60vh - 1rem); }
   /* A step is read below the graphic (Scrolly.tsx's narrow line), then scrolls over it. */
