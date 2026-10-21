@@ -85,6 +85,52 @@ set -a; source ../kobo-mcp/.dev.vars; set +a
 uv run pytest -m live
 ```
 
+## Several sources: datasets, joins and tables
+
+A dashboard can read several sources and combine them; owners' docs are on the homepage
+(`/#combining`), and the design, with what changed while building, is in
+[`plans/datasets-plan.md`](plans/datasets-plan.md).
+
+- **Sources** (`dashboard_sources`, `dashboards.py`): Kobo projects the owner owns or
+  manages (`manage_asset`), and tables from the owner's library. The first project is
+  `main`. A project row is per (server, asset, dashboard owner), read through that
+  owner's dashboard account; each poll checks the role (`poller.may_read`) and moves a
+  former manager's project to `not_manager` (data withdrawn, cache deleted after 7 days).
+- **Datasets** (`spec.datasets`, `datasets.py`): typed pipelines from sources to one
+  `(Form, rows)` pair each, so `engine.py` is unchanged. Inputs (a source, or a repeat
+  group of one) are appended as rounds (`_round`, `_source`, `_row`); steps are rename,
+  keep/drop, recode, choices, cast, set, coalesce, normalize, where, dedupe, lookup and
+  rollup; then calculated fields. One code path builds rows and forms, or forms alone
+  for `check()`. Every run makes a data report (`report_lines` turns it into sentences)
+  for the owner only. Without `datasets`, `main` is the first project's rows as they
+  were, and payloads are byte-identical to before.
+- **Views** (`views.data`): each dataset the spec uses is built after what it reads,
+  cached by its definition and the versions of its inputs, with its form per language.
+  Widgets, filters (`dataset`, `also`) and cross-filter picks read their own dataset.
+  A page's `data_version` is the sum of its projects' and tables' versions.
+- **Tables** (`tables.py`, `tables_admin.py`): CSV/TSV uploads at `/admin/tables`, kinds
+  inferred and editable, rows stored as written and read typed, a version per upload
+  (`dash_updates` carries `table:<id>:<version>`, so open pages refetch).
+- **The agent's aids** (`describe.py`): fields side by side, ambiguous matches, key
+  candidates and links between sources, in plain code.
+- **API for kobo-mcp:** `POST`/`DELETE /api/dashboards/{slug}/sources[/{alias}]`,
+  `GET /api/dashboards/{slug}/sources` (the description), `POST
+  …/datasets/preview`, `GET`/`PUT /api/tables/{key}`, `PATCH /api/tables/{key}/columns`.
+  The tools are in kobo-mcp's `tools/dashboards.py` (`add_dashboard_source`,
+  `preview_dataset`, `describe_dashboard_sources`, `put_dashboard_table`, …) with the
+  `combine_projects` prompt.
+- **Editor:** a widget's Dataset choice and the Data panel (`frontend/src/editor/`); the
+  settings page has a Data card.
+- **Tests:** hand-computed fixtures in `tests/sample_rounds.py` (two rounds) and
+  `tests/sample_households.py` (households, members, a registry); `test_sources.py`,
+  `test_datasets.py`, `test_joins.py`, `test_tables.py`, `test_describe.py`; browser tests
+  for rounds, tables and the editor; live tests `test_live_sources.py` and
+  `test_live_joins.py` (kobo-mcp's `scripts/dash_fixture.py setup-linked`). From a
+  worktree, point the live tests at another kobo-mcp checkout with `KOBO_MCP_DIR`.
+- **Homepage screenshots:** `HOME_SHOTS=1 uv run pytest -m browser
+  tests/browser/test_home_browser.py` retakes them all, including the "Combining
+  projects" ones (`rounds.jpg`, `datasets.jpg`, `data-report.jpg`, `table.jpg`).
+
 ## How owners are identified
 
 kobo-dash never receives an owner's own Kobo token. kobo-mcp signs short-lived Ed25519
@@ -95,8 +141,8 @@ assertions (kobo-mcp `auth/sso.py`), and kobo-dash checks them with `DASH_PUBLIC
   → `/auth/callback`, where the code and PKCE verifier are exchanged at kobo-mcp
   `/sso/token` for a `login` assertion.
 - **API:** each call from kobo-mcp's tools carries a fresh `api` assertion as a Bearer
-  token. Creating a dashboard also needs an `asset` claim, set by kobo-mcp once it has
-  checked that the caller owns the project.
+  token. Creating a dashboard, or adding a project to one, also needs an `asset` claim,
+  set by kobo-mcp once it has checked that the caller owns or manages the project.
 
 Each assertion works once (`used_assertions`), lives 60 s, and must be for kf or eu.
 
@@ -117,6 +163,13 @@ with no new secrets. The web service's spec gained `CLIENT_IP_HEADER=do-connecti
 viewer is built inside the Docker image. kobo-mcp's dashboard tools need its branch
 `dashboards-step-7` on staging; they appear once `DASH_URL` and `DASH_SIGNING_KEY` are set
 there (they already are).
+
+## Deploying several sources
+
+Merging into `main` deploys it. The pre-deploy job runs migrations `0007` (sources;
+`dashboards.project_id` and `asset_uid` go) and `0008` (tables). No new secrets. Deploy
+kobo-dash before kobo-mcp: today's kobo-mcp keeps working against the new kobo-dash,
+whose summaries still carry `asset_uid`, while kobo-mcp's new tools need its new routes.
 
 ## Deploy (staging)
 
