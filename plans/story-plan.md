@@ -1,6 +1,6 @@
 # Stories: a scrolling, narrated format for dashboards — Plan
 
-Status: **step 1 done** (2026-10-21), on branch `story-1` here and `dash-story-1` in kobo-mcp. Open questions resolved (2026-10-21). `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift: steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables, on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
+Status: **steps 1 and 2 done** (2026-10-21), on branches `story-1` and `story-2` here (`dash-story-1` and `dash-story-2` in kobo-mcp), each from the one before. Open questions resolved (2026-10-21). `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift: steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables, on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
 
 Progress:
 - **Step 1: done** (2026-10-21).
@@ -50,6 +50,56 @@ Progress:
     - **kobo-mcp has `update_page` and `update_row`.** Without them, setting a kicker or a row's width meant `replace`.
     - `/story` works on a dashboard too, read as one; only stories ask for it.
   - **Not done:** the live run of kobo-mcp's `scripts/verify_dash_tools.py` with a story (step 7's acceptance covers it in Claude Desktop). The homepage waits for step 7.
+- **Step 2: done** (2026-10-21), on branch `story-2` (from `story-1`) and `dash-story-2`.
+  - kobo-dash:
+    - `spec.py`:
+      - `Row` holds `widgets` or a `scrolly` (and then needs an id);
+      - `Scrolly` (side, graphic, steps) and `Step` (id, text, show, highlight, alt);
+      - highlights are `Top`, `Span` or a list of names;
+      - `Row.all_widgets()` feeds `Spec.widgets()`;
+      - step ids must be unique and differ from page and row ids.
+      - **Checks:**
+        - a graphic's type, a `show` that isn't in the graphic, and a highlight that doesn't fit the shown widget are refused;
+        - answers the form doesn't have are soft problems (`_highlight_problems`);
+        - `_typed_numbers` is the stale-number lint, on a story's texts and subtitles.
+    - `views.py`:
+      - `_scrolly` turns a scrolly row into one payload (`type: "scrolly"`), with each step's text, `show`, `marks` or `span`, and `alt`;
+      - a `top` is resolved from that payload, so it follows the data.
+    - Frontend:
+      - `story/Scrolly.tsx`: the scroll view (sticky graphic, a step line at 50% of the screen, 80% on narrow screens, focus activates a step, an `aria-live` region) and the list view;
+      - `story/view.ts`, the context that chooses between them;
+      - `MarkContext` and `useMarks` in `cross.tsx`, read by bars, donuts, tiles, rankings, matrices, histograms (bins in the span) and timelines (a band);
+      - "Read as a list" on the cover, kept in `sessionStorage`;
+      - print switches to the list view on `beforeprint`;
+      - `Widget.tsx` renders a scrolly payload, so dashboards and the editor show the list view.
+      - The editor keeps scrolly rows: `fromServer`/`toServer` give them `widgets: []` only inside the editor, tidy keeps them, nothing can be dropped into them, and the canvas shows them read-only.
+    - The example story's "What people play" chapter is now a four-step tour: top 2, two named answers, another graphic with its top 1, and a span on a histogram.
+  - kobo-mcp:
+    - `add_scrolly` and `remove_scrolly`; `add_step`, `update_step`, `remove_step` and `move_step`;
+    - `add_widget` with `scrolly` adds to the graphic, and `update_widget` reaches graphics and step texts;
+    - `update_row` sets `side`;
+    - SPEC_HELP has the scrolly section and the writing rules.
+  - **Tests:**
+    - kobo-dash:
+      - `tests/test_scrolly.py`, 22: the example, 14 refusals, rows, timeline spans, soft problems, links to steps, the lint, the payload with a `top` that follows new data, and the dashboard format;
+      - in `tests/browser/test_story_browser.py`, `test_scrolly` (each step's graphic and marks, the pin, the live region, keyboard focus, a link to a step, the list view and its memory, print), `test_scrolly_on_mobile_with_reduced_motion`, and `test_a_dashboard_and_the_editor_show_a_scrolly_as_its_list` (the editor saves an edit with the scrolly kept whole).
+      - 625 unit and 15 browser tests pass (one skipped, the homepage reshoot). Screenshots `story-scrolly-*.png` and `story-editor-scrolly.png` were checked by eye.
+    - kobo-mcp: `test_a_scrolly_through_ops`; 908 pass. A scrolly built by the ops parses in kobo-dash with no problems.
+  - **Acceptance: passed, 2026-10-21:**
+    - a four-step scrolly on desktop and on a 390 px phone;
+    - a scrolly built through kobo-mcp's ops;
+    - a dashboard-format spec showing the list view.
+  - **Changed from the design while building:**
+    - **A scrolly row travels as one payload** in its row (`type: "scrolly"`), so the dashboard viewer and the editor needed only a `Widget` case to show the list view.
+    - **The server works out each step's marks and alt text,** not the browser. A `top` then follows the data the way a narrative's `top1` does, and alt texts come out the same in every view. Generated alt texts are in English, like the viewer's other words. A written `alt` takes any language.
+    - **A step's text is a `text` widget for now;** `narrative` joins it in step 5.
+    - **Choropleth highlights wait for step 3,** with `focus`.
+    - **Structural mismatches are refused, not reported:** a span on a bar, `top` on a matrix, a table as a graphic. Only answers the form lacks are soft problems, since the form can change.
+    - **On a narrow screen a step is read below the graphic,** which is capped at 60% of the screen height: the step line is at 80% of the screen. At 50%, the card covered the lower half of the chart.
+    - **The graphic gets the wider column** (3 : 2), on its side.
+    - **The list view renders every step at once,** not lazily: with at most 20 steps that's cheap, and print needs them all anyway.
+    - **The editor shows scrolly rows but doesn't edit them yet** (step 4). It saves them untouched.
+    - **kobo-mcp also has `remove_scrolly`, `add_widget` with `scrolly`, and `side` in `update_row`,** which editing through ops needed.
 
 The idea: the same spec, the same widgets and the same live data, but read as **one long page that scrolls**, like an ArcGIS StoryMap or a newsroom explainer. It opens with a cover. Chapters run one after another. In scrollytelling sections a chart or map stays pinned while short passages of text scroll past it, and each passage changes what the chart shows. The narrative and desk research from the evidence work go in as step text, with live numbers and citations. An "explore" chapter at the end gives readers the filters.
 
