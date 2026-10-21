@@ -1,7 +1,7 @@
 // The viewer API (kobo-dash viewer.py). A 401 means the password is needed (again):
 // reloading shows the server's password page.
 import type { Pick } from "./cross";
-import type { FilterValues, PagePayload, TablePayload } from "./types";
+import type { FilterValues, PagePayload, StoryPayload, TablePayload } from "./types";
 
 export const slug = decodeURIComponent(location.pathname.split("/")[2] || "");
 const base = `/api/d/${encodeURIComponent(slug)}`;
@@ -48,6 +48,11 @@ async function get<T>(path: string): Promise<T> {
 
 export function fetchPage(page: string | undefined, filters: FilterValues, language: string | undefined, cross: Pick[] = []) {
   return get<PagePayload>(`/page${query({ page, language, filters: filtersParam(filters), cross: crossParam(cross) })}`);
+}
+
+/** Every chapter of a story, unfiltered (views.story). */
+export function fetchStory(language: string | undefined) {
+  return get<StoryPayload>(`/story${query({ language })}`);
 }
 
 type RowArgs = { page: number; q: string; sort?: string; desc?: boolean };

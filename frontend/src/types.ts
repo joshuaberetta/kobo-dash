@@ -20,6 +20,7 @@ type Common = {
   /** The field a click on this widget cross-filters by (cross.tsx). */
   cross?: string;
   title?: string | null;
+  subtitle?: string;
   note?: string;
   n?: number;
   denominator?: Denominator;
@@ -131,7 +132,8 @@ export type TablePayload = Common & {
   page_size: number;
 };
 
-export type TextPayload = { id: string; type: "text"; markdown: string };
+export type TextPayload = { id: string; type: "text"; markdown: string;
+  style?: "lede" | "callout" | "caveat" | "quote" };
 
 export type Widget =
   | MatrixPayload
@@ -154,14 +156,19 @@ export type Filter = {
   choices?: { name: string; label: string }[];
 };
 
-export type PagePayload = {
+/** A page of a dashboard, or a chapter of a story (views._page_meta). */
+export type PageMeta = { id: string; title?: string | null; kicker?: string; intro?: string; explore?: boolean };
+
+/** A row's anchor and width (a story's; a dashboard ignores them). */
+export type RowOptions = { id?: string; width?: "column" | "wide" | "full" };
+
+type Around = {
+  format?: "dashboard" | "story";
   title: string;
   language: string | null;
   languages: (string | null)[];
-  pages: { id: string; title?: string | null }[];
-  page: string;
+  pages: PageMeta[];
   filters: Filter[];
-  rows: Widget[][];
   data_version: number;
   spec_revision: number;
   as_of: string | null;
@@ -171,6 +178,19 @@ export type PagePayload = {
   owner?: string | null;
   logo?: string | null;
   basemap?: Basemap | null;
+};
+
+export type PagePayload = Around & {
+  page: string;
+  rows: Widget[][];
+  row_options?: RowOptions[];
+};
+
+export type Chapter = PageMeta & { rows: Widget[][]; row_options: RowOptions[] };
+
+export type StoryPayload = Around & {
+  story: { dek: string | null; byline: string | null; date: string | null; toc: boolean; progress: boolean };
+  chapters: Chapter[];
 };
 
 export type Basemap = { url: string; attribution: string; attribution_url: string; max_zoom: number };

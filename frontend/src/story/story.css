@@ -1,0 +1,106 @@
+/* A story's layout (plans/story-plan.md). Only house variables, so every style works
+   in light and dark; the cover takes the header's colours, which test_house.py checks
+   for every band, and the nav the surface's. */
+
+.story { --nav-h: 2.75rem; --measure: 68ch; --wide: 1100px; }
+.story .story-main { padding: 0 1.5rem; }
+
+/* -- cover --------------------------------------------------------------------- */
+.story-cover {
+  background: var(--header-bg); color: var(--header-text);
+  border-bottom: 3px solid var(--header-rule); padding: 4rem 1.5rem 2.5rem;
+}
+.story-cover-in { max-width: var(--measure); margin: 0 auto; }
+.story-logo { max-height: 36px; width: auto; display: block; margin-bottom: 1.5rem; }
+.story-cover h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.1rem); line-height: 1.1; font-weight: 700;
+  letter-spacing: -0.015em; }
+.story-dek { font-size: clamp(1.1rem, 2.4vw, 1.35rem); line-height: 1.45; margin: 1rem 0 0;
+  color: var(--header-text); }
+.story-byline { color: var(--header-meta); margin: 1.25rem 0 0; font-size: 0.95rem; }
+.story-cover .dash-meta { color: var(--header-meta); margin-top: 0.5rem; }
+.story-cover .lang select { background: var(--header-bg); color: var(--header-text); }
+.story-skip { display: inline-block; margin-top: 1.25rem; color: var(--header-text);
+  font-size: 0.9rem; text-underline-offset: 3px; }
+.viz-root[data-type="light"] .story-cover h1 { font-weight: 450; }
+
+/* -- chapter nav and progress --------------------------------------------------- */
+.story-nav {
+  position: sticky; top: 0; z-index: 30; background: var(--surface-1);
+  border-bottom: 1px solid var(--border);
+}
+.story-nav-in {
+  display: flex; gap: 0.25rem; max-width: var(--wide); margin: 0 auto; padding: 0 1.5rem;
+  overflow-x: auto; white-space: nowrap; scrollbar-width: none; height: var(--nav-h); align-items: stretch;
+}
+.story-nav-in::-webkit-scrollbar { display: none; }
+.story-nav a {
+  display: flex; align-items: center; padding: 0 0.7rem; color: var(--text-secondary);
+  text-decoration: none; font-size: 0.875rem; border-bottom: 2px solid transparent;
+}
+.story-nav a:hover { color: var(--text-primary); }
+.story-nav a.on { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
+.story-progress { height: 3px; }
+.story-nav:not(.bare) .story-progress { position: absolute; left: 0; right: 0; bottom: -1px; }
+.story-progress div { height: 100%; background: var(--accent); transform: scaleX(0);
+  transform-origin: left; }
+
+/* -- chapters and rows ---------------------------------------------------------- */
+.chapter { padding: 3.5rem 0 1rem; scroll-margin-top: var(--nav-h); }
+.chapter + .chapter { border-top: 1px solid var(--grid); }
+.chapter-head { max-width: var(--measure); margin: 0 auto 1.75rem; }
+.chapter-kicker { margin: 0 0 0.35rem; color: var(--text-secondary); font-size: 0.8rem;
+  font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.chapter-head h2 { margin: 0; font-size: clamp(1.6rem, 3.5vw, 2.2rem); line-height: 1.15; }
+.chapter-intro { margin: 0.75rem 0 0; font-size: 1.15rem; line-height: 1.55; color: var(--text-secondary); }
+.story-row { margin: 0 auto 1.25rem; max-width: var(--wide); scroll-margin-top: calc(var(--nav-h) + 1rem); }
+.story-row.w-column { max-width: var(--measure); }
+.story-row.w-full { max-width: none; margin-left: -1.5rem; margin-right: -1.5rem; }
+.story-row.w-full > .figure { border-radius: 0; border-left: 0; border-right: 0; }
+
+/* Prose reads as prose, not as cards: body, lede and quote text lose the card. */
+.story .text-body, .story .text-lede, .story .text-quote {
+  background: none; border: 0; padding: 0;
+}
+.story .text-body .figure-head, .story .text-lede .figure-head, .story .text-quote .figure-head,
+.story .text-callout .figure-head, .story .text-caveat .figure-head { display: none; }
+.story .text .figure-body { margin-top: 0; }
+.story .text-body .markdown { font-size: 1.075rem; line-height: 1.65; }
+.story .text-lede .markdown { font-size: 1.3rem; }
+.story .markdown h2 { font-size: 1.35rem; margin: 1.25rem 0 0.5rem; }
+
+/* -- explore -------------------------------------------------------------------- */
+.explore { max-width: var(--wide); margin: 0 auto; }
+.explore .filters, .explore .picks { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 1rem; }
+.explore-rows { transition: opacity 150ms; }
+.explore-rows.loading { opacity: 0.6; }
+.explore .story-row { max-width: none; }
+
+/* -- the layout changed --------------------------------------------------------- */
+.story-updated {
+  position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); z-index: 40;
+  display: flex; gap: 0.6rem; align-items: center; padding: 0.5rem 0.6rem 0.5rem 1rem;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 999px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14); font-size: 0.9rem;
+}
+
+.story .footer { max-width: var(--wide); margin: 2rem auto 0; }
+
+@media (max-width: 640px) {
+  .story .story-main { padding: 0 1rem; }
+  .story-cover { padding: 2.5rem 1rem 2rem; }
+  .story-nav-in { padding: 0 0.5rem; }
+  .story-row.w-full { margin-left: -1rem; margin-right: -1rem; }
+  .chapter { padding-top: 2.5rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.story) { scroll-behavior: smooth; }
+}
+
+@media print {
+  .story-nav, .story-skip, .story-updated, .lang, .figure-tabs { display: none !important; }
+  .story-cover { padding: 1rem 0; }
+  .chapter { padding-top: 1.5rem; }
+  .figure, .story-row { break-inside: avoid; }
+  .chapter-head { break-after: avoid; }
+}

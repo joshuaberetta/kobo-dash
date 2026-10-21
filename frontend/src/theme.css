@@ -177,8 +177,10 @@ main.dash.loading { opacity: 0.6; }
   padding: 1rem 1.1rem; min-width: 0; position: relative;
 }
 .figure-head { display: flex; gap: 0.5rem; align-items: flex-start; }
-.figure-head h2 { font-size: 1rem; font-weight: 600; margin: 0; flex: 1; }
+.figure-head :is(h2, h3) { font-size: 1rem; font-weight: 600; margin: 0; flex: 1; }
+.figure-subtitle { color: var(--text-secondary); font-size: 0.9rem; margin: 0.2rem 0 0; }
 .figure-note { color: var(--text-secondary); font-size: 0.875rem; margin: 0.25rem 0 0; }
+.page-intro { color: var(--text-secondary); max-width: 68ch; margin: 0 0 1rem; }
 .figure-tabs { display: flex; gap: 0.15rem; }
 .figure-tabs button, .copy {
   border: 1px solid transparent; background: none; color: var(--text-muted);
@@ -272,6 +274,15 @@ table.data td.num { font-variant-numeric: tabular-nums; text-align: right; }
 .details dd { margin: 0 0 0.5rem; }
 .markdown h1, .markdown h2, .markdown h3 { margin: 0.2rem 0 0.4rem; }
 .markdown p { margin: 0 0 0.6rem; }
+/* Text styles (spec TextBlock.style). A callout is a key finding on a wash of the
+   accent (tests/test_house.py checks text on it); a caveat has a side rule. */
+.text-lede .markdown { font-size: 1.2rem; line-height: 1.55; }
+.text-callout { background: color-mix(in srgb, var(--accent) 8%, var(--surface-1));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--surface-1)); }
+.text-caveat { border-left: 4px solid var(--text-muted); }
+.text-caveat .markdown { color: var(--text-secondary); }
+.text-quote .markdown { font-size: 1.25rem; line-height: 1.5; font-style: italic;
+  border-left: 3px solid var(--accent); padding-left: 1rem; }
 .banner { padding: 0.6rem 1.5rem; background: var(--wash); color: var(--text-secondary);
   font-size: 0.875rem; }
 .footer { color: var(--text-muted); font-size: 0.8rem; padding: 0 1.5rem 2rem; }
@@ -354,7 +365,7 @@ svg.chart .area-shape.picked { stroke: var(--text-primary); stroke-width: 2; }
 
 /* -- house styles: the axes that change shape rather than colour (house.json) ------- */
 .viz-root[data-type="light"] .dash-header h1 { font-weight: 450; letter-spacing: -0.01em; }
-.viz-root[data-type="light"] .figure-head h2 { font-weight: 500; }
+.viz-root[data-type="light"] .figure-head :is(h2, h3) { font-weight: 500; }
 .viz-root[data-type="inter"] .dash-header h1 { letter-spacing: -0.015em; }
 /* Tint: the chosen chip on a wash of the accent. Solid: on the style's mark colour, and
    the chosen page tab as a solid pill in the header. */

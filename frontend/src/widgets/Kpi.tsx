@@ -21,7 +21,7 @@ export function Kpi({ w, hero }: { w: KpiPayload; hero: boolean }) {
   return (
     <Figure
       title={w.title ?? MEASURE[w.measure]}
-      note={w.note}
+      subtitle={w.subtitle} note={w.note}
       table={{ head: ["Measure", "Value", "n"], rows: [[MEASURE[w.measure] ?? w.measure, w.value ?? null, w.n ?? null],
         ...(w.target ? [["Target", w.target, null] as (string | number | null)[]] : [])] }}
       details={<dl><dt>Measure</dt><dd>{MEASURE[w.measure] ?? w.measure}</dd>

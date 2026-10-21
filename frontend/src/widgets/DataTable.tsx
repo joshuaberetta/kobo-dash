@@ -49,7 +49,7 @@ export function DataTable(props: { w: TablePayload; filters: FilterValues; langu
   const head = data.columns.map((c) => c.label);
   const copy = () => navigator.clipboard.writeText(tsv([head, ...data.rows]));
   return (
-    <Figure title={props.w.title} note={props.w.note}>
+    <Figure title={props.w.title} subtitle={props.w.subtitle} note={props.w.note}>
       <div className="table-tools">
         <input type="search" placeholder="Search" aria-label="Search the table" value={args.q}
           onChange={(e) => setArgs((a) => ({ ...a, q: e.target.value, page: 1 }))} />

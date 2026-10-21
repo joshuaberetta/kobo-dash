@@ -22,7 +22,7 @@ export function Histogram({ w }: { w: HistogramPayload }) {
   const bw = Math.min(24, slot - 2);
   const y = (v: number) => T + (H - T - B) * (1 - v / top);
   return (
-    <Figure title={w.title} note={w.note}
+    <Figure title={w.title} subtitle={w.subtitle} note={w.note}
       table={{ head: ["From", "To", "Count", "%", ...tipHead(w.tooltip)],
         rows: bins.map((b) => [b.from, b.to, b.count, b.pct, ...tipCells(w.tooltip, b)]) }}
       details={w.stats && <dl>

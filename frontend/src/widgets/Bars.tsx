@@ -57,7 +57,7 @@ export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
 
   return (
     <Figure
-      title={w.title} note={w.note} table={{ head, rows }}
+      title={w.title} subtitle={w.subtitle} note={w.note} table={{ head, rows }}
       details={<dl>
         <dt>Percentages</dt>
         <dd>Count over the {w.n} respondents who answered{multi ? "; a respondent could choose several, so they add up to more than 100%" : ""}.</dd>

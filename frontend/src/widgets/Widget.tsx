@@ -48,7 +48,7 @@ export function Widget({ w, hero, dark, basemap, filters, language, dataVersion 
     case "table":
       return <DataTable w={w} filters={filters} language={language} dataVersion={dataVersion} />;
     case "text":
-      return <Figure><Markdown text={w.markdown} /></Figure>;
+      return <Figure className={`text text-${w.style ?? "body"}`}><Markdown text={w.markdown} /></Figure>;
     case "matrix":
       return <Matrix w={w} />;
     case "ranking":

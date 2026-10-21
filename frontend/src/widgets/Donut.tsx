@@ -23,7 +23,7 @@ export function Donut({ w, slots }: { w: BarPayload; slots: Map<string, number> 
   const total = parts.reduce((a, c) => a + (c.count ?? 0), 0);
   let angle = 0;
   return (
-    <Figure title={w.title} note={w.note}
+    <Figure title={w.title} subtitle={w.subtitle} note={w.note}
       table={{ head: ["Answer", "Count", "%", ...tipHead(w.tooltip)],
         rows: parts.map((c) => [c.label, c.count, c.pct, ...tipCells(w.tooltip, c)]) }}
       details={<dl><dt>Percentages</dt><dd>Count over the {w.n} respondents who answered.</dd></dl>}>

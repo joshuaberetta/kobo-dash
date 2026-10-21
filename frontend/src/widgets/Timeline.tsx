@@ -47,7 +47,7 @@ export function Timeline({ w }: { w: TimelinePayload }) {
   };
   const last = pts[pts.length - 1];
   return (
-    <Figure title={w.title} note={w.note}
+    <Figure title={w.title} subtitle={w.subtitle} note={w.note}
       table={{ head: ["Period starting", "Count", ...(cumulative ? ["Total so far"] : []), ...tipHead(w.tooltip)],
         rows: pts.map((p) => [p.start, p.count, ...(cumulative ? [p.cumulative ?? null] : []), ...tipCells(w.tooltip, p)]) }}
       details={<dl><dt>Period</dt><dd>{w.period}</dd>{!!w.undated && <><dt>Without a date</dt><dd>{w.undated}</dd></>}</dl>}>

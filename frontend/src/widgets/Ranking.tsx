@@ -10,7 +10,7 @@ export function Ranking({ w }: { w: RankingPayload }) {
   const tip = useTooltip();
   const max = Math.max(1e-9, ...w.items.map((i) => i.score));
   return (
-    <Figure title={w.title} note={w.note}
+    <Figure title={w.title} subtitle={w.subtitle} note={w.note}
       table={{ head: ["Item", "Score", "Ranked first"], rows: w.items.map((i) => [i.label, i.score, i.first]) }}
       details={<dl><dt>Score</dt><dd>Weights {w.weights.join(", ")} for 1st, 2nd … choice, summed over {w.n} respondents.</dd>
         {!!w.more && <><dt>Not shown</dt><dd>{w.more} more items</dd></>}</dl>}>

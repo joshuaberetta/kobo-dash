@@ -13,9 +13,9 @@ export function Tiles({ w }: { w: BarPayload }) {
   const flash = useChanged(w.categories.map((c) => c.count));
   const cross = useCross(w.cross, w.title);
   const tip = useTooltip();
-  if (w.suppressed) return <Figure title={w.title} note={w.note}><div className="empty">Too few answers to show.</div></Figure>;
+  if (w.suppressed) return <Figure title={w.title} subtitle={w.subtitle} note={w.note}><div className="empty">Too few answers to show.</div></Figure>;
   return (
-    <Figure title={w.title} note={w.note}
+    <Figure title={w.title} subtitle={w.subtitle} note={w.note}
       table={{ head: ["Answer", "Count", "%", ...tipHead(w.tooltip)],
         rows: w.categories.map((c) => [c.label, c.count, c.pct, ...tipCells(w.tooltip, c)]) }}>
       <div className="tiles">

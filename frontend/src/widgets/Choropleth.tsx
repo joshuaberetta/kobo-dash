@@ -48,7 +48,7 @@ export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Base
   const unmatched = layer ? w.areas.filter((a) => !layer.some((f) => f.code === a.code)).length : 0;
   const box = layer ? boxOf(layer) : null;
   return (
-    <Figure title={w.title} note={w.note}
+    <Figure title={w.title} subtitle={w.subtitle} note={w.note}
       table={{ head: ["Area", "Code", "Count", "%", ...tipHead(w.tooltip)],
         rows: w.areas.map((a) => [a.label, a.code, a.count, a.pct, ...tipCells(w.tooltip, a)]) }}
       details={<dl><dt>Shading</dt><dd>5 equal steps from 0 to {fmt(max)}.</dd>

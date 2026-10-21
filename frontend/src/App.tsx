@@ -1,20 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, fetchPage } from "./api";
+import { Picks } from "./components/Picks";
 import { Filters } from "./components/Filters";
+import { LanguageSelect, LiveStamp, StatusNote } from "./components/Meta";
 import { CrossContext, type Pick } from "./cross";
 import { TooltipProvider } from "./components/Tooltip";
-import { ago } from "./format";
 import { houseAttrs, useDark, useHouseVars } from "./house";
 import { useLive } from "./live";
 import type { FilterValues, PagePayload } from "./types";
 import { Widget } from "./widgets/Widget";
-
-const STATUS: Record<string, string> = {
-  token_refused: "This dashboard can't reach KoboToolbox at the moment; the figures are from the last update.",
-  no_access: "This dashboard has lost access to its project; the figures are from the last update.",
-  failing: "KoboToolbox isn't answering; the figures are from the last update.",
-  too_large: "The project has grown too large to update; the figures are from the last update.",
-};
 
 export function App() {
   const [page, setPage] = useState<PagePayload | null>(null);
@@ -34,6 +28,11 @@ export function App() {
     setLoading(true);
     try {
       const p = await fetchPage(pageId, filters, language, picks);
+      // The owner made it a story: the shell for that is the server's.
+      if (p.format === "story") {
+        location.reload();
+        return;
+      }
       setPage(p);
       setStatus(p.status);
       setError(null);
@@ -66,7 +65,7 @@ export function App() {
   if (!page) {
     return <div className="viz-root"><main className="dash"><p className="empty">{error ?? "Loading…"}</p></main></div>;
   }
-  const languages = page.languages.filter((l): l is string => !!l);
+  const intro = page.pages.find((p) => p.id === page.page)?.intro;
   const cross = page.cross_filter === false ? null : {
     picks,
     toggle: (p: Pick) => setPicks((now) => {
@@ -86,18 +85,9 @@ export function App() {
             <h1>{page.title}</h1>
           </div>
           <div className="dash-meta">
-            <span title={live === "live" ? "Updates appear by themselves" : live === "polling" ? "Checking for updates every minute" : "Reconnecting"}>
-              <span className={`live-dot${live === "live" || live === "polling" ? "" : " off"}`} />
-              Updated {ago(page.as_of, now)}
-            </span>
-            {status && STATUS[status] && <span className="status-note">{STATUS[status]}</span>}
-            {languages.length > 1 && (
-              <label className="lang">
-                <select aria-label="Language" value={page.language ?? ""} onChange={(e) => setLanguage(e.target.value)}>
-                  {languages.map((l) => <option key={l} value={l}>{l}</option>)}
-                </select>
-              </label>
-            )}
+            <LiveStamp live={live} asOf={page.as_of} now={now} />
+            <StatusNote status={status} />
+            <LanguageSelect languages={page.languages} value={page.language} onChange={setLanguage} />
           </div>
           {page.pages.length > 1 ? (
             <nav className="tabs" role="tablist">
@@ -108,20 +98,10 @@ export function App() {
           ) : <div style={{ height: "0.75rem" }} />}
         </header>
         <Filters filters={page.filters} values={filters} onChange={setFilters} />
-        {picks.length > 0 && (
-          <div className="picks" role="status">
-            <span className="picks-lead">Showing only</span>
-            {picks.map((p) => (
-              <button key={p.field} className="chip picked-chip" onClick={() => setPicks((now) => now.filter((x) => x.field !== p.field))}
-                aria-label={`Stop filtering by ${p.label}`}>
-                {p.title ? <span className="picks-field">{p.title}: </span> : null}{p.label} <span aria-hidden="true">✕</span>
-              </button>
-            ))}
-            {picks.length > 1 && <button className="reset" onClick={() => setPicks([])}>Clear all</button>}
-          </div>
-        )}
+        <Picks picks={picks} onChange={setPicks} />
         {error && <div className="banner">{error}</div>}
         <main className={`dash${loading ? " loading" : ""}`} aria-busy={loading}>
+          {intro && <p className="page-intro">{intro}</p>}
           {page.rows.map((row, i) => (
             <div className="dash-row" key={i}>
               {row.map((w) => (

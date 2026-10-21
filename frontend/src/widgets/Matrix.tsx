@@ -13,7 +13,7 @@ export function Matrix({ w }: { w: MatrixPayload }) {
   const k = w.scale.length;
   const color = (i: number) => (w.diverging ? diverging(i, k) : ordinal(i, k));
   return (
-    <Figure title={w.title} note={w.note}
+    <Figure title={w.title} subtitle={w.subtitle} note={w.note}
       table={{ head: ["Question", ...w.scale.map((c) => c.label), "n", ...w.scale.flatMap((c) => tipHead(w.tooltip, `${c.label}: `))],
         rows: w.rows.map((r) => [r.label, ...r.segments.map((s) => s.pct), r.n, ...r.segments.flatMap((s) => tipCells(w.tooltip, s))]) }}
       details={<dl><dt>Percentages</dt><dd>Of the respondents who answered each question.</dd></dl>}>

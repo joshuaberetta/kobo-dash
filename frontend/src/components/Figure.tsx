@@ -1,9 +1,13 @@
 // A widget's card, after ven-eq-rna's Figure: Chart / Table / Details tabs, with
 // Copy-as-TSV of the table. Every number on the chart is in the table, so tooltips
 // never gate a value and the light-palette contrast relief holds.
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { tsv } from "../format";
 import type { Denominator } from "../types";
+
+/** A figure's title is an h2 on a dashboard; a story's chapter titles are, so its
+ * figures' are h3 (Story.tsx). */
+export const FigureHeading = createContext<"h2" | "h3">("h2");
 
 export type TableView = { head: string[]; rows: (string | number | null)[][] };
 
@@ -21,12 +25,15 @@ export function nLine(n: number | undefined, d: Denominator | undefined, extra?:
 
 export function Figure(props: {
   title?: string | null;
+  subtitle?: string;
   note?: string;
+  className?: string;
   table?: TableView;
   details?: ReactNode;
   children: ReactNode;
 }) {
   const [tab, setTab] = useState<"chart" | "table" | "details">("chart");
+  const Heading = useContext(FigureHeading);
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     if (!props.table) return;
@@ -37,9 +44,9 @@ export function Figure(props: {
   const tabs = [["chart", "Chart"], ...(props.table ? [["table", "Table"]] : []),
     ...(props.details ? [["details", "Details"]] : [])] as [typeof tab, string][];
   return (
-    <section className="figure">
+    <section className={props.className ? `figure ${props.className}` : "figure"}>
       <div className="figure-head">
-        <h2>{props.title}</h2>
+        <Heading>{props.title}</Heading>
         {tabs.length > 1 && (
           <div className="figure-tabs" role="tablist">
             {tabs.map(([key, label]) => (
@@ -55,6 +62,7 @@ export function Figure(props: {
           </div>
         )}
       </div>
+      {props.subtitle && <p className="figure-subtitle">{props.subtitle}</p>}
       {props.note && <p className="figure-note">{props.note}</p>}
       <div className="figure-body">
         {tab === "chart" && props.children}

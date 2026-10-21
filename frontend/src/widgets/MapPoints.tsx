@@ -35,7 +35,7 @@ export function MapPoints({ w, basemap }: { w: MapPayload; basemap: Basemap | nu
     return w.tooltip?.show && !w.tooltip.show.includes("coords") ? { ...t, heading: "" } : t;
   };
   return (
-    <Figure title={w.title} note={w.note}
+    <Figure title={w.title} subtitle={w.subtitle} note={w.note}
       table={{ head: ["Latitude", "Longitude", "Count", ...tipHead(w.tooltip)],
         rows: w.points.map((p) => [p.lat, p.lon, p.count, ...tipCells(w.tooltip, p)]) }}
       details={<dl><dt>Grouping</dt><dd>Points rounded to {w.precision} decimal places (about {NEAR[w.precision]}).</dd>
