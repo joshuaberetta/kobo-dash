@@ -1,6 +1,6 @@
 # Stories: a scrolling, narrated format for dashboards — Plan
 
-Status: **steps 1–4 done** (2026-10-21), on branches `story-1` to `story-4` here (`dash-story-1` to `dash-story-3` in kobo-mcp; step 4 needed nothing there), each from the one before. Open questions resolved (2026-10-21). `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift: steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables, on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
+Status: **steps 1–4 and 6 done** (2026-10-21), on branches `story-1` to `story-4` and `story-6` here (`dash-story-1` to `dash-story-3` and `dash-story-6` in kobo-mcp; step 4 needed nothing there), each from the one before. Step 5 waits for the evidence work on `main`, so step 6 came first. Open questions resolved (2026-10-21). `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift: steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables, on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
 
 Progress:
 - **Step 1: done** (2026-10-21).
@@ -153,6 +153,52 @@ Progress:
     - **There is no "fit to the current map view" for focus.** A box takes four numbers, and areas come from the layer.
     - **Row ids aren't edited in the editor.** A scrolly section gets one when it's made; other rows' ids (for #links) stay an MCP or Advanced JSON edit.
     - **The format switch is in the page panel,** as planned, and the cover settings sit beside it. The admin page doesn't show them.
+- **Step 5: waiting** (2026-10-21). It needs `secondary-evidence-plan.md` step 3 (publication) on `main`. That is built on `evidence-3` and later branches, but not merged. Step 6 doesn't depend on it, so it was built first.
+- **Step 6: done** (2026-10-21), on branch `story-6` (from `story-4`) and `dash-story-6` (from `dash-story-3`).
+  - kobo-dash:
+    - `images.py`:
+      - `encode` opens the file with Pillow (JPEG, PNG and WebP only). It refuses over 5 MB and over 50 M pixels, the second before decoding.
+      - It turns the image upright by its EXIF orientation, scales it to 2400 px at most, and writes a fresh WebP at quality 85 (lower if needed to fit 2 MB), or a PNG when the image has transparency.
+      - `save` (20 per dashboard; the same key replaces), `remove`, `listing` and `get`.
+    - **Storage:** `DashboardImage` and migration `0007_images` (from `0006`); a deleted dashboard deletes its images; tests truncate the table.
+    - `spec.py`:
+      - `ImageWidget` (`image`, required `alt`, `caption`, `credit`), also allowed as a scrolly graphic;
+      - `Story.cover` (`image`, `alt`);
+      - `About`;
+      - `image_problems` for keys not uploaded, reported where problems are (save, the editor's preview, `get_dashboard`).
+    - `engine.py`:
+      - the `image` payload;
+      - the `about` payload: `n` after `base`, the `total`, `base` in words (`in_words`, with choice labels), `min_n`, and what each calculated field is;
+      - `form.META_LABELS` is now shared with the editor, so metadata reads as "Validation status".
+    - `views.py`:
+      - an image's `src` (with its version), width and height, or `missing`, added outside the payload cache, since a re-upload changes the version, not the spec;
+      - `about` gets `as_of` and `refresh_seconds`;
+      - the story's `cover`;
+      - `announce_layout` after an upload or removal.
+    - **Routes:**
+      - `GET /api/d/{slug}/images/{key}` under the viewer's access (immutable when public and at its version, else `private, max-age=3600`; `nosniff`; `default-src 'none'`);
+      - `GET /admin/api/d/{slug}/images/{key}` for the owner, also offline;
+      - `POST /admin/d/{slug}/images` and `/images/remove`.
+    - The settings card is "Logo, images and map layers", with thumbnails, a key and a consent note.
+    - The shell gives a public story with a cover `og:image` (absolute, with width, height and alt) and `summary_large_image`.
+    - **Frontend:**
+      - `Picture.tsx` and `About.tsx`;
+      - the cover photo under a 58% black scrim with white text (a contrast test against a white photo);
+      - the editor: Image and About in the type list, the image's key, alt, caption and credit, and the cover photo and its alt in the Cover section.
+  - kobo-mcp: SPEC_HELP explains image, cover and about, and that uploads happen only in the admin page; `get_dashboard`'s description says it lists images.
+  - **Tests:**
+    - kobo-dash:
+      - `tests/test_images.py`, 14: EXIF and GPS gone from a phone-like JPEG, orientation, scaling, transparency, the refusals (SVG, garbage, size, GIF, a decompression bomb), keys, the spec, upload, serve and replace, access (offline, the owner's route, signed out), the limit, payloads with the cover and the share card (and none behind a password), the about widget by hand (5 of 10 under GOOD's base), and conditions in words;
+      - `test_house.py::test_cover_photo_scrim`;
+      - `tests/browser/test_story_browser.py::test_cover_photo_image_and_about` (the photo loads under the CSP, white title, the image with its caption and credit, the about block, the editor's cover picker).
+      - 651 unit and 19 browser tests pass (one skipped). The migrations go up, down and up again on a scratch database. `story-cover-photo.png` and `story-about.png` were checked by eye.
+    - kobo-mcp: 910 pass.
+  - **Acceptance: passed, 2026-10-21:** the EXIF test, the share card's cover image, and the about widget against the sample worked out by hand.
+  - **Changed from the design while building:**
+    - **No `alt` or `credit` on the image record.** They belong to where the image is used (the widget, the cover), so one photo can have different alt texts in two places.
+    - **The callout, caveat and quote styles were already in step 1,** so this step had none left to add.
+    - **Re-uploading under a key tells open viewers,** like a layout change, so they fetch the new version.
+    - **Step 6 came before step 5,** which waits for the evidence work.
 
 The idea: the same spec, the same widgets and the same live data, but read as **one long page that scrolls**, like an ArcGIS StoryMap or a newsroom explainer. It opens with a cover. Chapters run one after another. In scrollytelling sections a chart or map stays pinned while short passages of text scroll past it, and each passage changes what the chart shows. The narrative and desk research from the evidence work go in as step text, with live numbers and citations. An "explore" chapter at the end gives readers the filters.
 
