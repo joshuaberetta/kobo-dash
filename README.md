@@ -140,6 +140,52 @@ A dashboard can read several sources and combine them; owners' docs are on the h
   tests/browser/test_home_browser.py` retakes them all, including the "Combining
   projects" ones (`rounds.jpg`, `datasets.jpg`, `data-report.jpg`, `table.jpg`).
 
+## Desk research and narratives
+
+The owner's agent does the research and the writing with its own tools and model;
+kobo-dash stores what it hands over, checks it in code, and shows it. Owners' docs are on
+the homepage (`/#narratives`); the design, with what changed while building each step,
+is in [`plans/secondary-evidence-plan.md`](plans/secondary-evidence-plan.md).
+
+- **Evidence library** (`evidence.py`, `evidence_sources`, `evidence_findings`): per
+  owner. Every figure in a finding's claim, in each language, must be a figure in its
+  verbatim quote (`figures` reads separators and scale words: "4,1 millones" = "4.1
+  million"); saves are all or nothing, with each problem named by record. Records cited
+  by a published text can't be archived or deleted. Admin page: `/admin/evidence`.
+- **Narratives** (`narrative.py`, the `narrative` widget; kinds primary, secondary,
+  synthesis and assessment, with an optional verdict): placeholders are typed paths into
+  widget payloads (`{{w.pct:x}}`, `{{w.top1.label}}`, `{{w.group:g.n}}`,
+  `{{w.area:c.pct}}`, `{{v.<id>}}` for the text's own typed values), computed over `base`
+  on each widget's dataset, never the viewer's filters. `check` covers paths and
+  languages, `check_evidence` citations and every written number (it must be a cited
+  finding's, in the same sentence). Problems join `views.check`'s in
+  `views.spec_problems`.
+- **Reference markers** (`reference` on kpi, bar, tiles and choropleth) and the
+  `references` block: a cited finding's figure beside ours, like with like, numbered
+  with the page's citations (`views._cite`).
+- **Publishing** (`publishing.py`, `narrative_publications`, `narrative_citations`):
+  drafts appear only in the owner's views (`views.page(owner_view=True)`); a publication
+  points at the spec revision it came from, so viewers see that text with today's
+  numbers until it's published again or withdrawn. kobo-mcp's `publish_narrative` sits
+  behind its confirmation gate, and the API needs a `publish` claim for the dashboard and
+  the previewed revision.
+- **Drift** (`narrative.drift`, `views.review`): a published text needs review when a
+  share moves 5 points, another number 20% (`DRIFT_PCT_POINTS`, `DRIFT_RELATIVE`), a
+  label changes, or a cited finding is edited; computed with the page, not by the
+  poller. Viewers see when it was written, or nothing with `hide_stale_narratives`.
+- **API for kobo-mcp:** `GET`/`PUT /api/evidence`, `POST /api/evidence/archive`,
+  `GET /api/dashboards/{slug}/narrative-context`, `GET …/narratives`,
+  `POST …/narratives/publish` and `…/withdraw`. The tools are in kobo-mcp's
+  `tools/evidence.py` and `tools/dashboards.py`, with the `desk_review` prompt.
+- **Tests:** `test_evidence.py`, `test_narrative.py` (placeholder values worked out by
+  hand on `tests/sample.py`), `test_publishing.py`, `test_drift.py`,
+  `test_triangulation.py`; browser tests `test_narrative_browser.py` and
+  `test_triangulation_browser.py`; live `tests/live/test_live_drift.py`. kobo-mcp's
+  `scripts/verify_desk_review.py` runs the whole flow live through the tools.
+- **Homepage screenshots:** `HOME_SHOTS=1 uv run pytest -m browser
+  tests/browser/test_home_browser.py` retakes `narratives.jpg` and `evidence.jpg` with
+  the rest.
+
 ## How owners are identified
 
 kobo-dash never receives an owner's own Kobo token. kobo-mcp signs short-lived Ed25519

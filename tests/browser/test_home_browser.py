@@ -2,7 +2,9 @@
 HOME_SHOTS=1 it also retakes the homepage's screenshots (static/home/*.jpg: a dashboard,
 the editor and the style picker, from the sample survey, tests/sample.py; and for
 "Combining projects", a rounds dashboard, the editor's datasets, a data report and a
-table, from tests/sample_rounds.py), so they follow the look of the dashboards:
+table, from tests/sample_rounds.py; and for "Desk research and narratives", a page with
+reference markers, a published assessment and its sources, and the Evidence page), so
+they follow the look of the dashboards:
 
     HOME_SHOTS=1 uv run pytest -m browser tests/browser/test_home_browser.py
 """
@@ -53,6 +55,7 @@ async def test_homepage(server):  # noqa: F811
         await page.screenshot(path=str(SHOTS / "home.png"), full_page=True)
         await page.locator("#styles").screenshot(path=str(SHOTS / "home-styles.png"))
         await page.locator("#combining").screenshot(path=str(SHOTS / "home-combining.png"))
+        await page.locator("#narratives").screenshot(path=str(SHOTS / "home-narratives.png"))
         await browser.close()
     assert not elsewhere and not failed, (elsewhere, failed)
 
@@ -241,4 +244,116 @@ async def test_retake_the_combining_screenshots(server, kobo):  # noqa: F811
         await page.locator(".card").first.screenshot(
             path=str(IMAGES / "table.jpg"), type="jpeg", quality=80
         )
+        await browser.close()
+
+
+@pytest.mark.skipif(not os.environ.get("HOME_SHOTS"), reason="set HOME_SHOTS=1 to retake them")
+async def test_retake_the_narrative_screenshots(server, kobo):  # noqa: F811
+    """The "Desk research and narratives" section's images (static/home/narratives.jpg,
+    evidence.jpg), from tests/sample.py with tests/test_triangulation.py's findings."""
+    import json
+
+    from kobo_dash import access, boundaries, evidence, publishing
+    from tests.test_evidence import HNO, PIN
+    from tests.test_triangulation import LAYER, SWIM
+
+    views.clear_caches()
+    kobo.load(CONTENT, rows())
+    o = await helpers.owner("bob")
+    await helpers.account(o)
+    d, pid = await helpers.dashboard(o)
+    await poller.poll(pid)
+    spec = {
+        "title": "Sports and water",
+        "pages": [
+            {
+                "id": "p1",
+                "rows": [
+                    {
+                        "widgets": [
+                            {
+                                "id": "share",
+                                "type": "kpi",
+                                "title": "Swim as their main sport",
+                                "measure": {
+                                    "op": "pct_of_respondents",
+                                    "field": "g/sport",
+                                    "value": "swim",
+                                },
+                                "reference": [{"finding": "swim_share"}],
+                            },
+                            {
+                                "id": "sport",
+                                "type": "bar",
+                                "field": "g/sport",
+                                "title": "Main sport",
+                                "reference": [{"finding": "swim_share", "choice": "swim"}],
+                            },
+                        ]
+                    },
+                    {
+                        "widgets": [
+                            {
+                                "id": "n1",
+                                "type": "narrative",
+                                "kind": "synthesis",
+                                "title": "What the survey and the sources say",
+                                "body": "**{{sport.top1.label}}** is the most common sport: "
+                                "{{sport.pct:swim}} of the {{sport.n}} who answered. "
+                                "A regional survey puts it at 60% of adults in the "
+                                "north [[swim_share]]. Nationally, 4.1 million people "
+                                "need WASH assistance [[hno_wash_pin]].",
+                            },
+                            {
+                                "id": "a1",
+                                "type": "narrative",
+                                "kind": "assessment",
+                                "verdict": "partly",
+                                "title": "Do they agree?",
+                                "body": "The survey's {{sport.pct:swim}} is close to the 60% "
+                                "reported for the north [[swim_share]], though the "
+                                "survey covers both regions and all ages.",
+                            },
+                        ]
+                    },
+                    {"widgets": [{"id": "refs", "type": "references", "title": "Sources"}]},
+                ],
+            }
+        ],
+    }
+    survey = {
+        **HNO,
+        "key": "north_sport_survey_2026",
+        "kind": "dataset",
+        "title": "Adult sport participation in the north, 2026",
+        "org": "Northern Sport Council",
+        "url": "https://example.org/north-sport-2026",
+    }
+    async with db.session() as s:
+        await evidence.save(s, o, [HNO, survey], [PIN, {**SWIM, "source": survey["key"]}])
+        d = await s.get(Dashboard, d.id)
+        await boundaries.save(s, d, "regions", json.dumps(LAYER).encode(), "code")
+        rev, problems = await views.save_spec(s, d, spec, "mcp")
+        assert problems == []
+        await publishing.publish(s, d, None, rev.id, "mcp")
+        await access.set_access(s, d, "public")
+    IMAGES.mkdir(exist_ok=True)
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        context = await browser.new_context(
+            viewport={"width": 1280, "height": 900}, device_scale_factor=2
+        )
+        await context.add_cookies(
+            [{"name": SESSION_COOKIE, "value": session_cookie(o.id), "url": server}]
+        )
+        page = await context.new_page()
+        await page.goto(f"{server}/d/{d.slug}")
+        await expect(page.locator(".narrative").first).to_be_visible()
+        await page.wait_for_timeout(1800)
+        await page.screenshot(path=str(IMAGES / "narratives.jpg"), type="jpeg", quality=72)
+
+        await page.set_viewport_size({"width": 1100, "height": 760})
+        await page.goto(f"{server}/admin/evidence")
+        await expect(page.get_by_role("heading", name="Evidence", exact=True)).to_be_visible()
+        await page.screenshot(path=str(IMAGES / "evidence.jpg"), type="jpeg", quality=72)
         await browser.close()
