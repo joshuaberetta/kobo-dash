@@ -1,6 +1,6 @@
 # Desk research, triangulation and narrative in dashboards — Plan
 
-Status: **steps 1–4 done** (2026-10-19), on branches `evidence-1` to `evidence-4` here (`dash-evidence-1` to `dash-evidence-4` in kobo-mcp), each from the one before; step 0 (a manual dry run in Claude Desktop) is still to do. `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets".
+Status: **steps 1–5 done** (2026-10-21), on branches `evidence-1` to `evidence-5` here (`dash-evidence-1` to `dash-evidence-5` in kobo-mcp), each from the one before; step 0 (a manual dry run in Claude Desktop) and step 6 are still to do. `dashboards-plan.md` points here from "Later". Adjusted on 2026-10-19 to fit `datasets-plan.md` (several sources per dashboard, being built on branch `sources`): see "With datasets".
 
 Progress:
 - **Step 1: done** (2026-10-19).
@@ -73,6 +73,27 @@ Progress:
   - **Changed from the design while building:**
     - **Drift reasons follow the text's order:** Postgres's JSONB doesn't keep a snapshot's key order, so they follow today's values instead.
     - **An edited source alone doesn't flag a text;** an edited finding does.
+- **Step 5: done** (2026-10-21), on branch `evidence-5` and `dash-evidence-5`.
+  - **Open question 3, decided (2026-10-21; the user left it to judgment):** keep the verdict, optional. An assessment is a **narrative of kind `assessment`** with `verdict: consistent | partly | differs | gap` or none (prose only). It is labelled "Author's assessment", with the verdict as a neutral chip. The server never computes one. Being a narrative, it gets the same checks, the draft, the publish gate and the drift flags. A separate widget type would have duplicated all of that.
+    - **Why keep a verdict:** an owner who has weighed the evidence can say so in one word. Labelling it as the author's, behind the same review gate as the prose, keeps ven-eq-rna's rule: no model or server judgment on the numbers.
+  - kobo-dash:
+    - **`reference` on kpi, bar, tiles and choropleth:** `[{finding, choice?, label?}]`, at most 5. The label defaults to the source's organisation and year ("OCHA 2026").
+      - `narrative.check` covers the static side: a bar or tiles needs a `choice` of its field, and the other types take none.
+      - `narrative.reference_problems` covers the library side: the finding is in the library and citable; its figure fits the chart (a `pct` finding beside a share: bars, tiles and percentage KPIs; any other unit beside a non-share KPI); a choropleth's finding has an area code in its layer (`boundaries.codes`). An unknown code is a problem, never a silent skip.
+    - **The page numbers markers with the narratives' citations,** in page order, and the references block lists both. Viewers don't get a marker whose finding is archived or missing; the owner sees it marked and `problems` says why.
+    - **The viewer:**
+      - A bar showing shares gets a tick at the source's share on its answer, and the value label moves past a tick beyond the bar's end. A grouped bar, or one showing counts, gets the note only.
+      - Every marked chart lists its markers under it ("◆ OCHA 2026: 60.0% (Swimming)¹").
+      - A tile shows its answer's marker.
+      - A choropleth area's tooltip gains a row per finding for that area.
+      - The tick is the text colour, checked at 3:1 against the bar and the card in both modes.
+  - kobo-mcp: SPEC_HELP covers `reference`, `references` and the assessment kind.
+  - **Tests:** kobo-dash 568 pass with the browser tests (`tests/test_triangulation.py`: the static and library checks, unit mismatch, numbering beside a narrative, the archived marker dropped for viewers, a published assessment, the tick's contrast; `tests/browser/test_triangulation_browser.py`: markers on a KPI, bar, tiles and choropleth tooltip, and an assessment chip, screenshotted light and dark). kobo-mcp 914 pass.
+  - **Acceptance: passed, 2026-10-21,** in those tests: the fixtures render their markers in both modes, the tick passes the contrast check (it adds no colour to the palette, so the palette validator's results stand), and a unit mismatch is reported as a problem.
+  - **Changed from the design while building:**
+    - **The assessment is a narrative kind,** not its own widget (above).
+    - **Markers show without publishing,** like any widget. They show a finding the owner's library already checked against its quote, beside a live number. Only prose, with its claims about what the numbers mean, waits for a publish.
+    - **Archiving a finding used by a marker is allowed;** the marker disappears for viewers. Publications still refuse it.
 
 ## What ven-eq-rna did, and what carries over
 
@@ -348,5 +369,5 @@ One step per session, as CLAUDE.md says. Branches `evidence-<n>` here and `dash-
 
 1. **Live or frozen numbers:** the plan defaults to live with drift flags. Should owners be able to freeze a text at its published values instead?
 2. ~~**Publish through MCP:** is the confirm gate enough, or should publishing happen only in the admin page, as passwords do?~~ Through MCP behind the confirm gate, and in the admin page (user's decision, 2026-10-19).
-3. **The assessment verdict:** keep the four-value chip, or prose only, to stay closer to ven-eq-rna's "no verdict"?
+3. ~~**The assessment verdict:** keep the four-value chip, or prose only, to stay closer to ven-eq-rna's "no verdict"?~~ Kept, optional, as a narrative kind (2026-10-21; see step 5).
 4. **The library's scope:** per owner as planned, or per dashboard for a simpler first cut?
