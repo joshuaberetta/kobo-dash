@@ -1,35 +1,88 @@
 {
   "schema": 1,
   "format": "story",
-  "title": {"English (en)": "What the sports survey found", "Español (es)": "Lo que encontró la encuesta deportiva"},
+  "title": {
+    "English (en)": "What the sports survey found",
+    "Español (es)": "Lo que encontró la encuesta deportiva"
+  },
   "story": {
-    "dek": {"English (en)": "Who plays what, how often, and where: the answers so far, updated as they arrive.",
-            "Español (es)": "Quién practica qué, con qué frecuencia y dónde: las respuestas hasta ahora."},
+    "dek": {
+      "English (en)": "Who plays what, how often, and where: the answers so far, updated as they arrive.",
+      "Español (es)": "Quién practica qué, con qué frecuencia y dónde: las respuestas hasta ahora."
+    },
     "byline": "Sports club survey team",
     "date": "2026-10"
   },
   "filters": [
-    {"id": "region", "field": "region", "kind": "select"},
-    {"id": "joined", "field": "joined", "kind": "date_range"}
+    {
+      "id": "region",
+      "field": "region",
+      "kind": "select"
+    },
+    {
+      "id": "joined",
+      "field": "joined",
+      "kind": "date_range"
+    }
   ],
   "pages": [
     {
       "id": "who",
-      "title": {"English (en)": "Who we heard from", "Español (es)": "A quién escuchamos"},
-      "kicker": {"English (en)": "Chapter one", "Español (es)": "Capítulo uno"},
+      "title": {
+        "English (en)": "Who we heard from",
+        "Español (es)": "A quién escuchamos"
+      },
+      "kicker": {
+        "English (en)": "Chapter one",
+        "Español (es)": "Capítulo uno"
+      },
       "rows": [
-        {"width": "column", "widgets": [
-          {"id": "lede", "type": "text", "style": "lede",
-           "markdown": {"English (en)": "Members told us which sports they play and how many hours they give them. Skip ahead to [explore the data](#explore) yourself.",
-                        "Español (es)": "Los socios nos dijeron qué deportes practican y cuántas horas les dedican. Pase a [explorar los datos](#explore)."}}
-        ]},
-        {"widgets": [{"id": "responses", "type": "kpi", "title": "Responses"}]},
-        {"widgets": [
-          {"id": "hours", "type": "kpi", "title": "Hours a week, on average",
-           "measure": {"op": "mean", "field": "hours"}},
-          {"id": "swim", "type": "kpi", "title": "Swim as their main sport",
-           "measure": {"op": "pct_of_respondents", "field": "g/sport", "value": "swim"}}
-        ]}
+        {
+          "width": "column",
+          "widgets": [
+            {
+              "id": "lede",
+              "type": "text",
+              "style": "lede",
+              "markdown": {
+                "English (en)": "Members told us which sports they play and how many hours they give them. Skip ahead to [explore the data](#explore) yourself.",
+                "Español (es)": "Los socios nos dijeron qué deportes practican y cuántas horas les dedican. Pase a [explorar los datos](#explore)."
+              }
+            }
+          ]
+        },
+        {
+          "widgets": [
+            {
+              "id": "responses",
+              "type": "kpi",
+              "title": "Responses"
+            }
+          ]
+        },
+        {
+          "widgets": [
+            {
+              "id": "hours",
+              "type": "kpi",
+              "title": "Hours a week, on average",
+              "measure": {
+                "op": "mean",
+                "field": "hours"
+              }
+            },
+            {
+              "id": "swim",
+              "type": "kpi",
+              "title": "Swim as their main sport",
+              "measure": {
+                "op": "pct_of_respondents",
+                "field": "g/sport",
+                "value": "swim"
+              }
+            }
+          ]
+        }
       ]
     },
     {
@@ -38,19 +91,117 @@
       "kicker": "Chapter two",
       "intro": "Most members play more than one sport, but one stands out as the main one.",
       "rows": [
-        {"widgets": [
-          {"id": "played", "type": "bar", "title": "Sports people play now", "field": "g/played",
-           "subtitle": "Swimming is the most played, alone or with others"}
-        ]},
-        {"width": "column", "widgets": [
-          {"id": "finding", "type": "text", "style": "callout",
-           "markdown": "**Key finding:** swimming leads both as a sport people play and as their main sport."}
-        ]},
-        {"id": "regions", "widgets": [
-          {"id": "main", "type": "bar", "title": "Main sport, by region", "field": "g/sport",
-           "by": "region", "options": {"stack": true, "label": "count"}},
-          {"id": "main_share", "type": "donut", "title": "Main sport", "field": "g/sport"}
-        ]}
+        {
+          "id": "tour",
+          "scrolly": {
+            "side": "right",
+            "graphic": [
+              {
+                "id": "played",
+                "type": "bar",
+                "title": "Sports people play now",
+                "field": "g/played",
+                "subtitle": "Swimming is the most played, alone or with others"
+              },
+              {
+                "id": "main_sport",
+                "type": "donut",
+                "title": "Main sport",
+                "field": "g/sport"
+              },
+              {
+                "id": "tour_hours",
+                "type": "histogram",
+                "title": "Hours a week",
+                "field": "hours"
+              }
+            ],
+            "steps": [
+              {
+                "id": "most",
+                "highlight": {
+                  "top": 2
+                },
+                "text": {
+                  "id": "t_most",
+                  "type": "text",
+                  "markdown": "Most members play more than one sport, and **swimming** and **golf** are played most."
+                }
+              },
+              {
+                "id": "others",
+                "highlight": [
+                  "golf",
+                  "tennis"
+                ],
+                "text": {
+                  "id": "t_others",
+                  "type": "text",
+                  "markdown": "Golf and tennis follow, often played alongside it: [see them by region](#regions)."
+                }
+              },
+              {
+                "id": "main",
+                "show": "main_sport",
+                "highlight": {
+                  "top": 1
+                },
+                "text": {
+                  "id": "t_main",
+                  "type": "text",
+                  "markdown": "Asked for their *main* sport, members still put swimming first."
+                }
+              },
+              {
+                "id": "hours_step",
+                "show": "tour_hours",
+                "highlight": {
+                  "from": 1,
+                  "to": 3
+                },
+                "alt": "Hours a week: one to three hours highlighted.",
+                "text": {
+                  "id": "t_hours",
+                  "type": "text",
+                  "markdown": "Most give it a few hours a week; a handful give far more."
+                }
+              }
+            ]
+          }
+        },
+        {
+          "width": "column",
+          "widgets": [
+            {
+              "id": "finding",
+              "type": "text",
+              "style": "callout",
+              "markdown": "**Key finding:** swimming leads both as a sport people play and as their main sport."
+            }
+          ]
+        },
+        {
+          "id": "regions",
+          "widgets": [
+            {
+              "id": "main",
+              "type": "bar",
+              "title": "Main sport, by region",
+              "field": "g/sport",
+              "by": "region",
+              "options": {
+                "stack": true,
+                "label": "count"
+              }
+            },
+            {
+              "id": "main_share",
+              "type": "donut",
+              "title": "Main sport",
+              "field": "g/sport"
+            }
+          ]
+        }
       ]
     },
     {
@@ -58,18 +209,42 @@
       "title": "How much time they give it",
       "kicker": "Chapter three",
       "rows": [
-        {"widgets": [
-          {"id": "hours_hist", "type": "histogram", "title": "Hours a week", "field": "hours",
-           "subtitle": "Most play a few hours a week; a few play far more"}
-        ]},
-        {"width": "column", "widgets": [
-          {"id": "voice", "type": "text", "style": "quote",
-           "markdown": "Weekends are when the pool is busiest."}
-        ]},
-        {"width": "full", "widgets": [
-          {"id": "joined_line", "type": "timeline", "title": "When people joined", "field": "joined",
-           "options": {"cumulative": true}}
-        ]}
+        {
+          "widgets": [
+            {
+              "id": "hours_hist",
+              "type": "histogram",
+              "title": "Hours a week",
+              "field": "hours",
+              "subtitle": "Most play a few hours a week; a few play far more"
+            }
+          ]
+        },
+        {
+          "width": "column",
+          "widgets": [
+            {
+              "id": "voice",
+              "type": "text",
+              "style": "quote",
+              "markdown": "Weekends are when the pool is busiest."
+            }
+          ]
+        },
+        {
+          "width": "full",
+          "widgets": [
+            {
+              "id": "joined_line",
+              "type": "timeline",
+              "title": "When people joined",
+              "field": "joined",
+              "options": {
+                "cumulative": true
+              }
+            }
+          ]
+        }
       ]
     },
     {
@@ -78,24 +253,56 @@
       "intro": "Filter by region or date, or click a bar to see everything else for those members.",
       "explore": true,
       "rows": [
-        {"widgets": [
-          {"id": "x_played", "type": "bar", "title": "Sports people play now", "field": "g/played"},
-          {"id": "x_region", "type": "bar", "title": "Region", "field": "region"}
-        ]},
-        {"widgets": [
-          {"id": "comments", "type": "table", "title": "What people wrote",
-           "columns": ["g/sport", "region", "comment"], "options": {"page_size": 3}}
-        ]}
+        {
+          "widgets": [
+            {
+              "id": "x_played",
+              "type": "bar",
+              "title": "Sports people play now",
+              "field": "g/played"
+            },
+            {
+              "id": "x_region",
+              "type": "bar",
+              "title": "Region",
+              "field": "region"
+            }
+          ]
+        },
+        {
+          "widgets": [
+            {
+              "id": "comments",
+              "type": "table",
+              "title": "What people wrote",
+              "columns": [
+                "g/sport",
+                "region",
+                "comment"
+              ],
+              "options": {
+                "page_size": 3
+              }
+            }
+          ]
+        }
       ]
     },
     {
       "id": "about",
       "title": "About this data",
       "rows": [
-        {"width": "column", "widgets": [
-          {"id": "caveat", "type": "text", "style": "caveat",
-           "markdown": "## What these numbers don't show\nMembers chose to answer, so the most active may be over-represented. Percentages are of the people who answered each question."}
-        ]}
+        {
+          "width": "column",
+          "widgets": [
+            {
+              "id": "caveat",
+              "type": "text",
+              "style": "caveat",
+              "markdown": "## What these numbers don't show\nMembers chose to answer, so the most active may be over-represented. Percentages are of the people who answered each question."
+            }
+          ]
+        }
       ]
     }
   ]

@@ -18,6 +18,7 @@ Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
 Xpath = Annotated[str, Field(min_length=1, max_length=300)]
 Text = str | dict[str, str]  # plain, or by language name
 MAX_WIDGETS = 200
+DATE = r"^\d{4}(-\d{2}(-\d{2})?)?$"  # YYYY, YYYY-MM or YYYY-MM-DD
 
 
 class Strict(BaseModel):
@@ -381,6 +382,7 @@ Widget = Annotated[
 # as `calc:<id>`. Each may use the questions and the calculated fields before it.
 
 CALC_PREFIX = "calc:"
+MISSING = "__missing__"  # no answer, as a category (engine.MISSING)
 
 
 class Case(Strict):
@@ -479,12 +481,114 @@ Calculated = Annotated[
 ]
 
 
+class Top(Strict):
+    """The n most common answers (bar, donut, tiles) or the n best ranked (ranking),
+    whatever they are when the data changes, as a narrative's top1 follows it."""
+
+    top: Annotated[int, Field(ge=1, le=20)]
+
+
+class Span(Strict):
+    """From and to, inclusive: numbers on a histogram, dates (YYYY-MM-DD) on a timeline."""
+
+    from_: float | Annotated[str, Field(pattern=DATE)] = Field(alias="from")
+    to: float | Annotated[str, Field(pattern=DATE)]
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @model_validator(mode="after")
+    def _same_kind(self) -> "Span":
+        if isinstance(self.from_, str) != isinstance(self.to, str):
+            raise ValueError("a span's from and to are both numbers or both dates")
+        if self.from_ > self.to:  # type: ignore[operator]
+            raise ValueError("a span's from comes before its to")
+        return self
+
+
+Highlight = (
+    Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=50)] | Top | Span
+)
+# What each kind of highlight can mark, by the graphic's type.
+NAMED = {"bar", "donut", "tiles", "ranking", "matrix"}  # answers; a matrix's questions
+RANKED = {"bar", "donut", "tiles", "ranking"}
+SPANNED = {"histogram", "timeline"}
+GRAPHIC_TYPES = {*NAMED, *SPANNED, "kpi", "map", "choropleth", "custom"}
+
+
+class Step(Strict):
+    """One passage of a scrolly row: its text, and what it does to the graphic."""
+
+    id: Id
+    text: TextBlock
+    # The graphic widget it shows: by default the step before's, and first the first.
+    show: Id | None = None
+    # What it marks on that widget, the rest dimmed; nothing is filtered.
+    highlight: Highlight | None = None
+    # What changed in the graphic, for screen readers; generated when left out.
+    alt: Text | None = None
+
+
+class Scrolly(Strict):
+    """A sticky graphic beside text that scrolls past it (plans/story-plan.md): each
+    step changes which graphic widget shows and what it marks."""
+
+    side: Literal["left", "right"] = "right"
+    graphic: Annotated[list[Widget], Field(min_length=1, max_length=6)]
+    steps: Annotated[list[Step], Field(min_length=1, max_length=20)]
+
+    @model_validator(mode="after")
+    def _fits(self) -> "Scrolly":
+        for w in self.graphic:
+            if w.type not in GRAPHIC_TYPES:
+                raise ValueError(f"a {w.type} can't be a scrolly graphic")
+        shown = {w.id: w for w in self.graphic}
+        current = self.graphic[0]
+        for st in self.steps:
+            if st.show is not None:
+                if st.show not in shown:
+                    raise ValueError(f"step {st.id} shows {st.show!r}, which isn't in the graphic")
+                current = shown[st.show]
+            h, kind = st.highlight, current.type
+            if h is None:
+                continue
+            if isinstance(h, list) and kind not in NAMED:
+                raise ValueError(f"step {st.id}: a {kind} has no answers to highlight")
+            if isinstance(h, Top) and kind not in RANKED:
+                raise ValueError(f"step {st.id}: `top` highlights a bar, donut, tiles or ranking")
+            if isinstance(h, Span):
+                if kind not in SPANNED:
+                    raise ValueError(f"step {st.id}: from/to highlights a histogram or timeline")
+                if (kind == "timeline") != isinstance(h.from_, str):
+                    raise ValueError(
+                        f"step {st.id}: a {kind} spans "
+                        + ("dates" if kind == "timeline" else "numbers")
+                    )
+        return self
+
+
 class Row(Strict):
-    # In a story: an anchor (#id) and how wide the row runs: column (a reading
-    # measure), wide (the default) or full (edge to edge). A dashboard ignores both.
+    """A row of widgets, or a scrolly row. In a story: an anchor (#id) and how wide it
+    runs: column (a reading measure), wide (the default) or full (edge to edge). A
+    dashboard ignores both, and shows a scrolly row as its steps in a list."""
+
     id: Id | None = None
     width: Literal["column", "wide", "full"] | None = None
-    widgets: Annotated[list[Widget], Field(min_length=1, max_length=6)]
+    widgets: Annotated[list[Widget], Field(min_length=1, max_length=6)] | None = None
+    scrolly: Scrolly | None = None
+
+    @model_validator(mode="after")
+    def _one(self) -> "Row":
+        if (self.widgets is None) == (self.scrolly is None):
+            raise ValueError("a row has either widgets or a scrolly")
+        if self.scrolly is not None and self.id is None:
+            raise ValueError("a scrolly row needs an id")
+        return self
+
+    def all_widgets(self) -> list[Any]:
+        """Its widgets, or its graphic and its steps' texts."""
+        if self.scrolly is None:
+            return list(self.widgets or [])
+        return [*self.scrolly.graphic, *(st.text for st in self.scrolly.steps)]
 
 
 class Page(Strict):
@@ -499,9 +603,6 @@ class Page(Strict):
     # A story chapter that viewers filter and cross-filter, laid out as a dashboard.
     explore: bool = False
     rows: list[Row] = []
-
-
-DATE = r"^\d{4}(-\d{2}(-\d{2})?)?$"
 
 
 class Story(Strict):
@@ -544,9 +645,13 @@ class Spec(Strict):
         pages = [p.id for p in self.pages]
         if len(set(pages)) != len(pages):
             raise ValueError("page ids must be unique")
-        anchors = [*pages, *(r.id for p in self.pages for r in p.rows if r.id)]
+        rows = [r for p in self.pages for r in p.rows]
+        anchors = [*pages, *(r.id for r in rows if r.id)]
         if len(set(anchors)) != len(anchors):
             raise ValueError("row ids must be unique, and differ from the page ids")
+        steps = [st.id for r in rows if r.scrolly for st in r.scrolly.steps]
+        if len(set(steps)) != len(steps) or set(steps) & set(anchors):
+            raise ValueError("step ids must be unique, and differ from page and row ids")
         filters = [f.id for f in self.filters]
         if len(set(filters)) != len(filters):
             raise ValueError("filter ids must be unique")
@@ -561,7 +666,7 @@ class Spec(Strict):
         return self
 
     def widgets(self) -> list[Any]:
-        return [w for p in self.pages for r in p.rows for w in r.widgets]
+        return [w for p in self.pages for r in p.rows for w in r.all_widgets()]
 
     def widget(self, widget_id: str) -> Any:
         return next((w for w in self.widgets() if w.id == widget_id), None)
@@ -666,7 +771,32 @@ def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None =
         )
         if layer and boundaries is not None and layer not in boundaries:
             problems.append(f"{where}: there is no boundary layer {layer!r}; upload it first.")
+    for r in (r for p in spec.pages for r in p.rows if r.scrolly):
+        problems += _highlight_problems(r.scrolly, form)
     return problems
+
+
+def _highlight_problems(sc: Scrolly, form: forms.Form) -> list[str]:
+    """Answers a step highlights that its graphic can't show."""
+    out = []
+    shown = {w.id: w for w in sc.graphic}
+    current = sc.graphic[0]
+    for st in sc.steps:
+        current = shown[st.show] if st.show else current
+        if not isinstance(st.highlight, list):
+            continue
+        if current.type == "matrix":
+            known: set[str] | None = set(current.fields)
+        else:
+            field = current.fields[0] if current.type == "ranking" else current.field
+            q = form.get(field)
+            known = {*dict(q.choices), MISSING} if q is not None and q.choices else None
+        unknown = [n for n in st.highlight if known is not None and n not in known]
+        if unknown:
+            out.append(
+                f"step {st.id}: {current.id} has no {', '.join(map(repr, unknown))} to highlight."
+            )
+    return out
 
 
 # In-page links in markdown: [text](#id), to a page (chapter) or a row with an id.
@@ -689,12 +819,46 @@ def story_problems(spec: Spec) -> list[str]:
             for p in spec.pages
             if p.explore
         ]
-    anchors = {p.id for p in spec.pages} | {r.id for p in spec.pages for r in p.rows if r.id}
+    rows = [r for p in spec.pages for r in p.rows]
+    anchors = {p.id for p in spec.pages} | {r.id for r in rows if r.id}
+    anchors |= {st.id for r in rows if r.scrolly for st in r.scrolly.steps}
     for w in spec.widgets():
         if w.type != "text":
             continue
         for text in _texts(w.markdown):
             for target in _ANCHOR.findall(text):
                 if target not in anchors:
-                    problems.append(f"widget {w.id}: the link #{target} goes to no page or row.")
+                    problems.append(
+                        f"widget {w.id}: the link #{target} goes to no page, row or step."
+                    )
+    if spec.format == "story":
+        problems += _typed_numbers(spec)
     return problems
+
+
+# A number as written ("12", "4.1", "12,400", "40%"), not part of a word ("ADM1"), a
+# path or an address; years from 1900 to 2100 are left alone.
+_NUMBER = re.compile(r"(?<![\w.,/#-])\d[\d,.]*(?![\w/])")
+_LINK = re.compile(r"\]\([^)]*\)")
+_LIST = re.compile(r"^\s*\d+[.)]\s", re.M)
+
+
+def _numbers(text: str) -> list[str]:
+    text = _LIST.sub(" ", _LINK.sub("]", text))
+    found = [m.group().rstrip(".,") for m in _NUMBER.finditer(text)]
+    return [n for n in found if not (len(n) == 4 and n.isdigit() and 1900 <= int(n) <= 2100)]
+
+
+def _typed_numbers(spec: Spec) -> list[str]:
+    """In a story, a number typed into text or a subtitle stays as written while the
+    charts beside it follow the data (plans/story-plan.md, "the stale-number lint")."""
+    out = []
+    for w in spec.widgets():
+        texts = _texts(w.markdown) if w.type == "text" else _texts(getattr(w, "subtitle", None))
+        found = sorted({n for t in texts for n in _numbers(t)})
+        if found:
+            out.append(
+                f"widget {w.id}: {', '.join(found)} typed into the text won't follow the data; "
+                "say it in words, or let the chart beside it show the number."
+            )
+    return out

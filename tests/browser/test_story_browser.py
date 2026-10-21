@@ -71,7 +71,7 @@ async def _landed(page, selector: str, below: int = 80) -> None:
     )
 
 
-async def test_story(server, kobo):
+async def test_story(server, kobo):  # noqa: F811
     slug, pid = await _story(kobo)
     async with async_playwright() as pw:
         browser = await pw.chromium.launch()
@@ -81,17 +81,28 @@ async def test_story(server, kobo):
         assert await page.title() == "What the sports survey found"
 
         # The cover, then every chapter on one page.
-        await expect(page.get_by_role("heading", level=1)).to_have_text("What the sports survey found")
+        await expect(page.get_by_role("heading", level=1)).to_have_text(
+            "What the sports survey found"
+        )
         await expect(page.locator(".story-dek")).to_contain_text("Who plays what")
-        await expect(page.locator(".story-byline")).to_have_text("Sports club survey team · October 2026")
+        await expect(page.locator(".story-byline")).to_have_text(
+            "Sports club survey team · October 2026"
+        )
         responses = page.locator("#who .kpi-value.hero")
         await expect(responses).to_have_text("10")
-        for title in ("Who we heard from", "What people play", "How much time they give it",
-                      "Explore the data", "About this data"):
+        for title in (
+            "Who we heard from",
+            "What people play",
+            "How much time they give it",
+            "Explore the data",
+            "About this data",
+        ):
             await expect(page.get_by_role("heading", level=2, name=title)).to_be_attached()
         await expect(page.locator("#play .chapter-kicker")).to_have_text("Chapter two")
         # Figures sit under their chapter's h2 in the outline.
-        await expect(page.locator("#play").get_by_role("heading", level=3, name="Main sport, by region")).to_be_visible()
+        await expect(
+            page.locator("#play").get_by_role("heading", level=3, name="Main sport, by region")
+        ).to_be_visible()
         await expect(page.locator("#play .figure-subtitle").first).to_contain_text("Swimming is")
         await expect(page.locator(".text-callout")).to_contain_text("Key finding")
         # Narrative chapters have no filters; the explore chapter has them.
@@ -131,9 +142,11 @@ async def test_story(server, kobo):
         await expect(region.locator(".n-line")).to_contain_text("n = 5 ")
         await expect(responses).to_have_text("10")  # the narrative's numbers are all the data
         # A cross-filter pick in the explore chapter: its chips, and nothing else moves.
-        await explore.locator(".figure", has_text="Sports people play now").locator(
-            ".bar-row.pickable"
-        ).first.click()
+        await (
+            explore.locator(".figure", has_text="Sports people play now")
+            .locator(".bar-row.pickable")
+            .first.click()
+        )
         await expect(explore.locator(".picks")).to_contain_text("Showing only")
         await expect(responses).to_have_text("10")
         await page.screenshot(path=str(SHOTS / "story-explore.png"))
@@ -155,9 +168,13 @@ async def test_story(server, kobo):
         await _save(slug, changed)
         pill = page.get_by_role("status").filter(has_text="This story was updated")
         await expect(pill).to_be_visible(timeout=10_000)
-        await expect(page.get_by_role("heading", level=1)).to_have_text("What the sports survey found")
+        await expect(page.get_by_role("heading", level=1)).to_have_text(
+            "What the sports survey found"
+        )
         await pill.get_by_role("button", name="Reload").click()
-        await expect(page.get_by_role("heading", level=1)).to_have_text("The sports survey, revised")
+        await expect(page.get_by_role("heading", level=1)).to_have_text(
+            "The sports survey, revised"
+        )
         await page.wait_for_function("() => location.hash === '#play'")
 
         # Another language: the texts change and the reader keeps their chapter.
@@ -169,9 +186,10 @@ async def test_story(server, kobo):
 
         # Print: no nav, no language select, every chapter.
         await page.emulate_media(media="print")
-        assert await page.evaluate(
-            "getComputedStyle(document.querySelector('.story-nav')).display"
-        ) == "none"
+        assert (
+            await page.evaluate("getComputedStyle(document.querySelector('.story-nav')).display")
+            == "none"
+        )
         await page.emulate_media(media="screen")
         pdf = await page.pdf()
         assert pdf[:4] == b"%PDF"
@@ -186,7 +204,7 @@ async def test_story(server, kobo):
     assert errors == [], errors
 
 
-async def test_a_link_lands_and_mobile(server, kobo):
+async def test_a_link_lands_and_mobile(server, kobo):  # noqa: F811
     slug, _ = await _story(kobo)
     async with async_playwright() as pw:
         browser = await pw.chromium.launch()
@@ -209,7 +227,7 @@ async def test_a_link_lands_and_mobile(server, kobo):
         assert await inner.evaluate("e => e.scrollWidth > e.clientWidth")
         assert await inner.evaluate("e => e.scrollLeft > 0")
         link = await page.locator(".story-nav a.on").bounding_box()
-        assert link and 0 <= link["x"] and link["x"] + link["width"] <= 390
+        assert link and link["x"] >= 0 and link["x"] + link["width"] <= 390
         # No sideways scroll on the page itself, full-width rows included.
         assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         await page.evaluate("scrollTo(0, 0)")
@@ -220,15 +238,17 @@ async def test_a_link_lands_and_mobile(server, kobo):
         page = await browser.new_page(reduced_motion="reduce")
         await page.goto(f"{server}/d/{slug}")
         await expect(page.locator(".story-cover")).to_be_visible()
-        assert await page.evaluate(
-            "getComputedStyle(document.documentElement).scrollBehavior"
-        ) == "auto"
+        assert (
+            await page.evaluate("getComputedStyle(document.documentElement).scrollBehavior")
+            == "auto"
+        )
         page2 = await browser.new_page()
         await page2.goto(f"{server}/d/{slug}")
         await expect(page2.locator(".story-cover")).to_be_visible()
-        assert await page2.evaluate(
-            "getComputedStyle(document.documentElement).scrollBehavior"
-        ) == "smooth"
+        assert (
+            await page2.evaluate("getComputedStyle(document.documentElement).scrollBehavior")
+            == "smooth"
+        )
         await browser.close()
     assert errors == [], errors
 
@@ -238,7 +258,7 @@ def _rgb(hex_: str) -> str:
     return f"rgb({r}, {g}, {b})"
 
 
-async def test_every_style_in_both_modes(server, kobo):
+async def test_every_style_in_both_modes(server, kobo):  # noqa: F811
     slug, _ = await _story(kobo)
     async with async_playwright() as pw:
         browser = await pw.chromium.launch()
@@ -255,4 +275,173 @@ async def test_every_style_in_both_modes(server, kobo):
                 await page.wait_for_timeout(200)
                 await page.screenshot(path=str(SHOTS / f"story-{style}-{scheme}.png"))
         await browser.close()
+    assert errors == [], errors
+
+
+# -- scrolly rows (step 2) ------------------------------------------------------------
+
+
+async def _to_step(page, step: str) -> None:
+    """Bring a step to the middle of the screen, where it becomes the current one."""
+    await page.locator(f"#{step}").wait_for(state="attached")
+    await page.evaluate(
+        f"""() => {{
+            const el = document.getElementById({step!r});
+            const at = matchMedia("(max-width: 760px)").matches ? 0.72 : 0.4;
+            scrollTo({{top: scrollY + el.getBoundingClientRect().top - innerHeight * at,
+                       behavior: "instant"}});
+        }}"""
+    )
+    await expect(page.locator(f'.scrolly[data-step="{step}"]')).to_be_attached()
+
+
+async def test_scrolly(server, kobo):  # noqa: F811
+    slug, _ = await _story(kobo)
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        page = await browser.new_page(viewport={"width": 1280, "height": 900})
+        errors = _errors(page)
+        await page.goto(f"{server}/d/{slug}")
+        tour = page.locator("#tour .scrolly")
+        layer = tour.locator(".scrolly-layer.on")
+        live = tour.locator("[aria-live]")
+
+        # Step one: the most played (a tie of swimming and golf: top 2), the rest dimmed.
+        await _to_step(page, "most")
+        await expect(layer).to_have_count(1)
+        await expect(layer.get_by_role("heading", name="Sports people play now")).to_be_visible()
+        await expect(layer.locator(".bar-row.marked")).to_have_count(2)
+        await expect(layer.locator(".bar-row.dimmed .bar-label")).to_have_text("Tennis")
+        await page.screenshot(path=str(SHOTS / "story-scrolly-1.png"))
+
+        await _to_step(page, "others")
+        # By now the graphic is pinned under the nav while the steps scroll.
+        top = await tour.locator(".scrolly-sticky").evaluate("e => e.getBoundingClientRect().top")
+        nav = await page.locator(".story-nav").evaluate("e => e.offsetHeight")
+        assert abs(top - nav - 16) < 3
+        await expect(layer.locator(".bar-row.marked .bar-label")).to_have_text(["Golf", "Tennis"])
+        await expect(live).to_have_text("Sports people play now: Golf, Tennis highlighted.")
+
+        # Another graphic widget, and its own marks; the hidden one is out of reach.
+        await _to_step(page, "main")
+        await expect(layer.get_by_role("heading", name="Main sport")).to_be_visible()
+        await expect(layer.locator(".legend .marked")).to_contain_text("Swimming")
+        hidden = tour.locator(".scrolly-layer:not(.on)").first
+        await expect(hidden).to_have_css("visibility", "hidden")  # once it has faded
+        assert await hidden.get_attribute("aria-hidden") == "true"
+        await expect(live).to_have_text("Main sport: Swimming highlighted.")
+        await page.screenshot(path=str(SHOTS / "story-scrolly-3.png"))
+
+        # A span on a histogram: the bins from one to three hours.
+        await _to_step(page, "hours_step")
+        await expect(layer.locator("path.col.marked")).to_have_count(3)  # 1, 2 and 3 hours
+        await expect(live).to_have_text("Hours a week: one to three hours highlighted.")
+
+        # Keyboard: focusing a link in a step makes it the current step.
+        await page.locator("#others a").focus()
+        await expect(tour).to_have_attribute("data-step", "others")
+
+        # A #link to a step lands with its state (a fresh load, not a jump in the page).
+        await page.goto("about:blank")
+        await page.goto(f"{server}/d/{slug}#main")
+        await expect(page.locator('#tour .scrolly[data-step="main"]')).to_be_attached()
+
+        # The list view: every step's text, then its graphic in that state.
+        await page.get_by_role("button", name="Read as a list").click()
+        steps = page.locator("#tour .scrolly-list-step")
+        await expect(steps).to_have_count(4)
+        await expect(steps.nth(2).locator(".legend .marked")).to_contain_text("Swimming")
+        await expect(steps.nth(0).locator(".bar-row.marked")).to_have_count(2)
+        await page.reload()  # remembered for this tab
+        await expect(steps).to_have_count(4)
+        await page.get_by_role("button", name="Read as a story").click()
+        await expect(page.locator("#tour .scrolly")).to_be_attached()
+        await expect(steps).to_have_count(0)
+
+        # Printing is the list view.
+        await page.evaluate("dispatchEvent(new Event('beforeprint'))")
+        await expect(steps).to_have_count(4)
+        assert (await page.pdf())[:4] == b"%PDF"
+        await page.evaluate("dispatchEvent(new Event('afterprint'))")
+        await expect(steps).to_have_count(0)
+        await browser.close()
+    assert errors == [], errors
+
+
+async def test_scrolly_on_mobile_with_reduced_motion(server, kobo):  # noqa: F811
+    slug, _ = await _story(kobo)
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        page = await browser.new_page(
+            viewport={"width": 390, "height": 844},
+            device_scale_factor=2,
+            is_mobile=True,
+            reduced_motion="reduce",
+        )
+        errors = _errors(page)
+        await page.goto(f"{server}/d/{slug}")
+        await _to_step(page, "others")
+        tour = page.locator("#tour .scrolly")
+        # The graphic across the top under the nav, the step card over it.
+        graphic = await tour.locator(".scrolly-graphic").bounding_box()
+        nav = await page.locator(".story-nav").bounding_box()
+        assert graphic and nav and abs(graphic["y"] - (nav["y"] + nav["height"])) < 2
+        assert graphic["width"] > 340
+        step = page.locator("#others")
+        z = await step.evaluate("e => getComputedStyle(e.parentElement).zIndex")
+        assert z == "2"
+        await expect(tour.locator(".scrolly-layer.on .bar-row.marked")).to_have_count(2)
+        assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        # No fades.
+        on = tour.locator(".scrolly-layer.on")
+        assert await on.evaluate("e => getComputedStyle(e).transitionDuration") == "0s"
+        # The current step's card is read below the graphic, not over it.
+        card = await step.bounding_box()
+        assert card and card["y"] >= graphic["y"] + graphic["height"] - 1
+        await page.screenshot(path=str(SHOTS / "story-scrolly-mobile.png"))
+        await browser.close()
+    assert errors == [], errors
+
+
+async def test_a_dashboard_and_the_editor_show_a_scrolly_as_its_list(server, kobo):  # noqa: F811
+    from kobo_dash.app import SESSION_COOKIE
+    from tests.browser.test_editor_browser import session_cookie
+
+    spec = copy.deepcopy(STORY) | {"format": "dashboard"}
+    for p in spec["pages"]:
+        p.pop("explore", None)
+    slug, _ = await _story(kobo, spec)
+    async with db.session() as s:
+        d = await s.scalar(select(Dashboard).where(Dashboard.slug == slug))
+        owner = d.owner_id
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        context = await browser.new_context(viewport={"width": 1440, "height": 950})
+        await context.add_cookies(
+            [{"name": SESSION_COOKIE, "value": session_cookie(owner), "url": server}]
+        )
+        page = await context.new_page()
+        errors = _errors(page)
+        await page.goto(f"{server}/d/{slug}")
+        await page.get_by_role("tab", name="What people play").click()
+        await expect(page.locator(".scrolly-list-step")).to_have_count(4)
+
+        # The editor shows it, keeps it through an edit elsewhere, and saves it whole.
+        await page.goto(f"{server}/admin/d/{slug}/layout")
+        await page.get_by_role("tab", name="What people play").click()
+        await expect(page.get_by_text("Scrolly section: ask your agent")).to_be_visible()
+        await expect(page.locator(".ed-scrolly .scrolly-list-step")).to_have_count(4)
+        await page.get_by_role("button", name="Move row 2 down").click()
+        await page.get_by_role("button", name="Save").click()
+        await expect(page.get_by_text("Saved · revision")).to_be_visible()
+        await page.screenshot(path=str(SHOTS / "story-editor-scrolly.png"))
+        await browser.close()
+    async with db.session() as s:
+        d = await s.scalar(select(Dashboard).where(Dashboard.slug == slug))
+        spec, _ = await views.current_spec(s, d)
+    rows = spec.pages[1].rows
+    assert rows[0].scrolly is not None and rows[0].widgets is None
+    assert len(rows[0].scrolly.steps) == 4
+    assert [r.id for r in rows] == ["tour", None, "regions"][:1] + [r.id for r in rows][1:]
+    assert rows[2].widgets[0].id == "finding"  # moved down past the regions row
     assert errors == [], errors

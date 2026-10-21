@@ -243,23 +243,80 @@ def _widget_rows(
             key, lambda: engine.compute(w, c.data, spec, c.form, filters, language, picked)
         )
 
+    def shown(w: Any) -> dict[str, Any]:
+        payload = one(w)
+        if w.type == "custom":
+            # The frame's URL changes with the spec revision, so a new HTML reloads it;
+            # its data is the payloads it uses (tables: their first page).
+            payload = {
+                **payload,
+                "frame": f"/frame/{d.slug}/{w.id}?r={c.rev_id}" if c.rev_id else None,
+                "data": {u: one(spec.widget(u)) for u in w.uses},
+            }
+        return payload
+
     widgets = []
     for row in chosen.rows:
-        out_row = []
-        for w in row.widgets:
-            payload = one(w)
-            if w.type == "custom":
-                # The frame's URL changes with the spec revision, so a new HTML reloads it;
-                # its data is the payloads it uses (tables: their first page).
-                payload = {
-                    **payload,
-                    "frame": f"/frame/{d.slug}/{w.id}?r={c.rev_id}" if c.rev_id else None,
-                    "data": {u: one(spec.widget(u)) for u in w.uses},
-                }
-            out_row.append(payload)
-        widgets.append(out_row)
+        if row.scrolly is not None:
+            widgets.append([_scrolly(row, shown, language)])
+        else:
+            widgets.append([shown(w) for w in row.widgets or []])
     options = [{k: v for k, v in (("id", r.id), ("width", r.width)) if v} for r in chosen.rows]
     return widgets, options
+
+
+def _scrolly(row: specs.Row, shown: Any, language: str | None) -> dict[str, Any]:
+    """A scrolly row as one payload: its graphic widgets, and for each step its text,
+    the graphic widget it shows and what that marks, worked out here from the payload
+    (a `top` follows the data), so the browser only applies it."""
+    sc = row.scrolly
+    assert sc is not None
+    graphic = [shown(w) for w in sc.graphic]
+    by_id = {p["id"]: p for p in graphic}
+    current = graphic[0]["id"]
+    steps = []
+    for st in sc.steps:
+        current = st.show or current
+        out: dict[str, Any] = {"id": st.id, "show": current, "text": shown(st.text)}
+        h, p = st.highlight, by_id[current]
+        if isinstance(h, specs.Span):
+            out["span"] = {"from": h.from_, "to": h.to}
+        elif h is not None:
+            out["marks"] = _top(p, h.top) if isinstance(h, specs.Top) else list(h)
+        out["alt"] = engine.text_for(st.alt, language) or _alt(p, out)
+        steps.append(out)
+    return {"id": row.id, "type": "scrolly", "side": sc.side, "graphic": graphic, "steps": steps}
+
+
+def _items(p: dict[str, Any]) -> list[tuple[str, str, float]]:
+    """A graphic payload's named marks: (name, label, size), largest first."""
+    if p["type"] == "ranking":
+        found = [(i["name"], i["label"], i["score"]) for i in p.get("items", [])]
+    elif p["type"] == "matrix":
+        found = [(r["field"], r["label"], r["n"]) for r in p.get("rows", [])]
+    else:
+        found = [
+            (c["name"], c["label"], c["count"])
+            for c in p.get("categories", [])
+            if c.get("count") is not None and not c.get("missing")
+        ]
+    return sorted(found, key=lambda x: -x[2])
+
+
+def _top(p: dict[str, Any], n: int) -> list[str]:
+    return [name for name, _, _ in _items(p)[:n]]
+
+
+def _alt(p: dict[str, Any], step: dict[str, Any]) -> str:
+    """What the graphic shows at this step, in words, for screen readers."""
+    what = p.get("title") or p["type"]
+    if "span" in step:
+        return f"{what}: {step['span']['from']} to {step['span']['to']} highlighted."
+    if step.get("marks"):
+        labels = {name: label for name, label, _ in _items(p)}
+        named = [labels.get(m, m) for m in step["marks"]]
+        return f"{what}: {', '.join(named)} highlighted."
+    return f"{what}."
 
 
 def _around(c: _Context, d: Dashboard) -> dict[str, Any]:

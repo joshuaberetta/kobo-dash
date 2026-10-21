@@ -113,7 +113,7 @@ def test_story_problems():
     lede = spec["pages"][0]["rows"][0]["widgets"][0]
     lede["markdown"]["Español (es)"] = "Vea [la región](#regions) y [nada](#nowhere)."
     assert specs.story_problems(specs.parse(spec)) == [
-        "widget lede: the link #nowhere goes to no page or row."
+        "widget lede: the link #nowhere goes to no page, row or step."
     ]
 
 
@@ -150,7 +150,7 @@ async def test_the_story_has_every_chapter_unfiltered(kobo):
     assert who["row_options"] == [{"width": "column"}, {}, {}]
     assert play["row_options"][2] == {"id": "regions"}
     assert time_["row_options"][2] == {"width": "full"}
-    assert play["rows"][0][0]["subtitle"].startswith("Swimming")
+    assert play["rows"][0][0]["graphic"][0]["subtitle"].startswith("Swimming")
     assert play["rows"][1][0]["style"] == "callout"
     assert story["story"] == {
         "dek": "Who plays what, how often, and where: the answers so far, updated as they arrive.",
