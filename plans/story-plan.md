@@ -1,6 +1,6 @@
 # Stories: a scrolling, narrated format for dashboards — Plan
 
-Status: **steps 1 and 2 done** (2026-10-21), on branches `story-1` and `story-2` here (`dash-story-1` and `dash-story-2` in kobo-mcp), each from the one before. Open questions resolved (2026-10-21). `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift: steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables, on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
+Status: **steps 1–3 done** (2026-10-21), on branches `story-1` to `story-3` here (`dash-story-1` to `dash-story-3` in kobo-mcp), each from the one before. Open questions resolved (2026-10-21). `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift: steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables, on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
 
 Progress:
 - **Step 1: done** (2026-10-21).
@@ -100,6 +100,36 @@ Progress:
     - **The list view renders every step at once,** not lazily: with at most 20 steps that's cheap, and print needs them all anyway.
     - **The editor shows scrolly rows but doesn't edit them yet** (step 4). It saves them untouched.
     - **kobo-mcp also has `remove_scrolly`, `add_widget` with `scrolly`, and `side` in `update_row`,** which editing through ops needed.
+- **Step 3: done** (2026-10-21), on branch `story-3` (from `story-2`) and `dash-story-3`.
+  - kobo-dash:
+    - `spec.py`:
+      - `Step.focus` is `{area}`, `{areas}`, `{bounds: [w, s, e, n]}` or `"all"`, on map and choropleth graphics only;
+      - a point map's area focus needs its `options.boundary`;
+      - choropleths join `NAMED` and `RANKED` (area codes, and the top n areas);
+      - area codes that the choropleth's field doesn't list are soft problems.
+    - `views.py`:
+      - each graphic widget's focus is carried from step to step until one moves it, so the list view agrees with the scroll view;
+      - choropleth areas feed `top` and the alt text ("zoomed to North", "the whole map").
+    - Frontend:
+      - `geo.ts` gives `View.origin` and `focusBox`;
+      - `MapFrame` eases between views with a FLIP transform on a new `.map-move` layer (tiles and SVG) and jumps under reduced motion;
+      - `useZoomBy` resets the zoom buttons' offset when a step moves the map;
+      - choropleths and point maps follow `useMarks().focus`, and choropleth areas take marks;
+      - `Custom` posts `dash:step` with the step, marks, span and focus;
+      - the frame bridge keeps `window.dash.step` and dispatches `dash:step`.
+  - kobo-mcp: `update_step` sets `focus`, replaced whole like `highlight`; SPEC_HELP explains map tours and the frame's step messages.
+  - **Tests:**
+    - kobo-dash:
+      - `tests/test_map_steps.py`, 11: the tour, 7 refusals, soft problems for codes, the payload with carried focus and alt texts, and the bridge;
+      - `tests/browser/test_map_steps_browser.py`, 2: a tour of the north, the south, a box and back on stand-in tiles (zoom, centring, marks, the eased transform, tiles at the new zoom, the live region), a point map's own focus, and a custom frame logging its steps; then reduced motion jumping, with the list view showing each step's map.
+      - 636 unit and 17 browser tests pass (one skipped). `story-map-north.png` and `story-map-list.png` were checked by eye.
+    - kobo-mcp: `test_a_map_tour_through_ops`; 909 pass.
+  - **Acceptance: passed, 2026-10-21:** the browser tests tour three stops (two areas and a box) on stand-in tiles, reduced motion jumps, and the custom frame logs the steps it receives.
+  - **Changed from the design while building:**
+    - **The easing is a CSS transform (FLIP), not `requestAnimationFrame`.** The new view is drawn at once, then started from the old view's place: Mercator views at two zooms differ by a scale and a move. That means no redraws while it eases, and tiles at the new zoom load straight away.
+    - **Focus carries over on the server,** per graphic widget, rather than in the browser. Each step's payload says where its map is, which the list view and custom frames need too.
+    - **Area codes are checked against the field's choices** (a choropleth's), not against the boundary layer. The server holds the layer's key, not its codes, when it checks a spec. A point map's area focus is not checked; codes the layer lacks leave the view as it was.
+    - **A custom frame hears only the steps that show it,** since a hidden layer gets no marks.
 
 The idea: the same spec, the same widgets and the same live data, but read as **one long page that scrolls**, like an ArcGIS StoryMap or a newsroom explainer. It opens with a cover. Chapters run one after another. In scrollytelling sections a chart or map stays pinned while short passages of text scroll past it, and each passage changes what the chart shows. The narrative and desk research from the evidence work go in as step text, with live numbers and citations. An "explore" chapter at the end gives readers the filters.
 
