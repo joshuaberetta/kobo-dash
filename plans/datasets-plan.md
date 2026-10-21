@@ -147,7 +147,10 @@ Progress:
 ## What is left
 
 - **Step 5's chat check,** by hand, in Claude or another MCP client (see step 5).
-- **Merging** the branches, in order. Then deploying: migrations `0007` and `0008` run in the pre-deploy job, and the step 1 migration drops `dashboards.project_id` and `asset_uid`, so kobo-mcp must be deployed with it, since its tools read `sources`.
+- **Merging** the branches, in order, in both repos. Then deploying, **kobo-dash first:**
+  - migrations `0007` and `0008` run in the pre-deploy job;
+  - `0007` drops `dashboards.project_id` and `asset_uid`, but the API's summary still carries `asset_uid` (from the main project), so today's kobo-mcp keeps working against it;
+  - then kobo-mcp, whose new tools need kobo-dash's new routes.
 - **⚠ Memory** on the staging instance size, with large datasets (see "Computation and caching").
 
 Asked for (2026-10-19):
