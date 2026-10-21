@@ -1,17 +1,14 @@
 """dashboard images (plans/story-plan.md, step 6)
 
-Revision ID: 0007_images
-Revises: 0006
-
-The evidence and datasets branches also add a 0007: whichever merges second re-points
-its down_revision to the other's head, so Alembic keeps one head.
+Revision ID: 0011
+Revises: 0010
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0007_images"
-down_revision = "0006"
+revision = "0011"
+down_revision = "0010"
 branch_labels = None
 depends_on = None
 

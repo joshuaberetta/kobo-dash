@@ -5,6 +5,7 @@
 import { Figure, nLine } from "../components/Figure";
 import { tipTarget, useTooltip } from "../components/Tooltip";
 import { useCross, useMarks } from "../cross";
+import { RefNotes } from "../components/Refs";
 import { num, pct, seriesColor } from "../format";
 import { categoryTip, tipCells, tipFor, tipHead, who } from "../tips";
 import type { BarPayload, Category } from "../types";
@@ -28,7 +29,10 @@ export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
   const series = w.series ?? [];
   const usePct = opts.label !== "count";
   const metric = (c: { count: number | null; pct: number | null }) => (usePct ? c.pct ?? 0 : c.count ?? 0);
-  const max = Math.max(1e-9, ...w.categories.map(metric));
+  // A share from another source, ticked on its answer's bar when the bars show shares.
+  const refs = (w.reference ?? []).filter((r) => !r.missing && r.unit === "pct" && typeof r.value === "number");
+  const ticks = usePct && series.length <= 1 ? refs : [];
+  const max = Math.max(1e-9, ...w.categories.map(metric), ...ticks.map((r) => r.value as number));
   const stackMax = Math.max(1, ...w.categories.map((c) => c.count ?? 0));
   const segMetric = (g: { count: number | null; pct: number | null }) => (usePct ? g.pct ?? 0 : g.count ?? 0);
   const groupMax = Math.max(1e-9, ...w.categories.flatMap((c) => (c.segments ?? []).map(segMetric)));
@@ -104,7 +108,17 @@ export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
                 <div className="bar-track">
                   <div className="bar-fill mark" style={{ width: `${(metric(c) / max) * 80}%`, ...(w.levels ? { background: ordinal(w.categories.indexOf(c), w.levels) } : {}) }}
                     {...tipTarget(tip, categoryTip(w, c, value(c.count, c.pct, opts.label)))} />
+                  {(() => {
+                    // A tick past the bar's end pushes the value past the tick.
+                    const past = Math.max(0, ...ticks.filter((r) => r.choice === c.name)
+                      .map((r) => (((r.value as number) - metric(c)) / max) * 80));
+                    return past > 0 ? <span className="ref-gap" style={{ width: `${past}%` }} aria-hidden="true" /> : null;
+                  })()}
                   <span className={`bar-value${flash ? " changed" : ""}`}>{value(c.count, c.pct, opts.label)}</span>
+                  {ticks.filter((r) => r.choice === c.name).map((r) => (
+                    <span key={r.finding} className="ref-tick" style={{ left: `${((r.value as number) / max) * 80}%` }}
+                      title={`${r.label}: ${pct(r.value as number)}`} aria-hidden="true" />
+                  ))}
                 </div>
               )}
             </div>
@@ -112,6 +126,7 @@ export function Bars({ w, opts }: { w: BarPayload; opts: Opts }) {
         </div>
       )}
       {!!w.more && <div className="more-note">{w.more} more not shown</div>}
+      <RefNotes refs={w.reference} choices={new Map(w.categories.map((c) => [c.name, c.label]))} />
       {nLine(w.n, w.denominator, w.missing ? `${w.missing} didn't answer` : undefined)}
     </Figure>
   );

@@ -15,8 +15,23 @@ export type Tipped = { tip?: Record<string, number | string | null>; tip_hidden?
 
 export type Denominator = { kind: "respondents" | "submissions" | "answers"; value: number };
 
+/** A reference marker (narrative.marker): a cited finding's figure beside ours. */
+export type RefMark = {
+  finding: string;
+  n: number;
+  choice?: string | null;
+  label?: string;
+  value?: number | null;
+  unit?: string | null;
+  claim?: string | null;
+  area?: string | null;
+  citable?: boolean;
+  missing?: boolean;
+};
+
 type Common = {
   id: string;
+  reference?: RefMark[];
   /** The field a click on this widget cross-filters by (cross.tsx). */
   cross?: string;
   title?: string | null;
@@ -26,6 +41,8 @@ type Common = {
   denominator?: Denominator;
   suppressed?: boolean;
   tooltip?: TooltipSpec;
+  /** Filters that don't reach this widget's dataset (engine.compute). */
+  not_filtered?: string[];
 };
 
 export type Category = Tipped & {
@@ -151,6 +168,64 @@ export type Focus = "all" | { areas: string[] } | { bounds: [number, number, num
 export type StepPayload = { id: string; show: string; text: TextPayload; marks?: string[]; span?: Span; focus?: Focus; alt: string };
 export type ScrollyPayload = { id: string; type: "scrolly"; side: "left" | "right"; graphic: Widget[]; steps: StepPayload[] };
 
+/** A placeholder's value (narrative.py `available`). */
+export type NarrativeValue = {
+  value: number | string | null;
+  kind: "pct" | "count" | "number" | "label" | "date";
+  n?: number | null;
+  widget?: string;
+  /** The widget's title, when it has one. */
+  title?: string;
+  label?: string;
+  missing?: boolean;
+  suppressed?: boolean;
+};
+
+/** A cited finding (narrative.citation): numbered in order of first use on the page. */
+export type Citation = {
+  key: string;
+  n: number;
+  missing?: boolean;
+  claim?: string | null;
+  quote?: string;
+  locator?: string | null;
+  citable?: boolean;
+  source?: { key: string; kind: string; title: string; org: string; published?: string | null;
+    url: string; accessed: string };
+};
+
+export type NarrativePayload = {
+  id: string;
+  type: "narrative";
+  title?: string | null;
+  kind: "primary" | "secondary" | "synthesis" | "assessment";
+  verdict?: "consistent" | "partly" | "differs" | "gap" | null;
+  body: string;
+  values: Record<string, NarrativeValue>;
+  cites: string[];
+  citations: Citation[];
+  describes: "all";
+  /** Owner views: a draft, with its publication state. Viewers: false. */
+  draft?: boolean;
+  publication?: { state: "draft" | "published" | "changed"; published_at?: string;
+    review?: { needs_review: boolean; reasons: string[] } };
+  published_at?: string;
+  /** Viewers: the published text needs review, so it carries when it was written. */
+  review?: { published_at: string; responses_then: number | null; responses_now: number | null };
+  responses?: number;
+  /** False when a references block on the page lists the sources instead. */
+  sources_below?: boolean;
+};
+
+/** A references block (views._cite): the page's cited sources, with their findings. */
+export type ReferencesPayload = {
+  id: string;
+  type: "references";
+  title?: string | null;
+  sources: { source: NonNullable<Citation["source"]>;
+    findings: { n: number; key: string; claim?: string | null; quote?: string; locator?: string | null; citable?: boolean }[] }[];
+};
+
 export type Widget =
   | ScrollyPayload
   | ImagePayload
@@ -165,7 +240,9 @@ export type Widget =
   | HistogramPayload
   | TimelinePayload
   | TablePayload
-  | TextPayload;
+  | TextPayload
+  | NarrativePayload
+  | ReferencesPayload;
 
 export type Filter = {
   id: string;
@@ -190,6 +267,7 @@ type Around = {
   filters: Filter[];
   data_version: number;
   spec_revision: number;
+  narrative_version?: number;
   as_of: string | null;
   status: string;
   theme?: Theme;

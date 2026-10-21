@@ -4,7 +4,7 @@
 import type { Theme } from "../house";
 import { activeFilters, sources } from "../api";
 import type { Basemap, FilterValues, PagePayload, TablePayload } from "../types";
-import { fromServer, toServer, type Field, type Layer, type Spec } from "./spec";
+import { fromServer, toServer, type DatasetInfo, type Field, type Layer, type Source, type Spec } from "./spec";
 
 export const slug = decodeURIComponent(location.pathname.split("/")[3] || "");
 const base = `/admin/api/d/${encodeURIComponent(slug)}`;
@@ -36,6 +36,8 @@ export type Loaded = {
   spec: Spec | null;
   revision: number | null;
   fields: Field[];
+  datasets: DatasetInfo[];
+  sources: Source[];
   languages: string[];
   boundaries: Layer[];
   logo: string | null;
@@ -53,7 +55,7 @@ export async function load(): Promise<Loaded> {
   return out.spec ? { ...out, spec: fromServer(out.spec) } : out;
 }
 
-export type Preview = PagePayload & { problems: string[] };
+export type Preview = PagePayload & { problems: string[]; datasets?: DatasetInfo[] };
 
 export function preview(spec: Spec, page: string, filters: FilterValues, language: string | undefined, signal: AbortSignal) {
   return call<Preview>("POST", "/preview", { spec: toServer(spec), page, filters: activeFilters(filters), language }, signal);

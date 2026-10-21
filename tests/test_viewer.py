@@ -157,9 +157,9 @@ async def test_admin_access_and_password_forms(client, kobo, dash):
 
 def test_broker_routes_events():
     b = Broker()
-    one = b.open(dashboard_id=1, project_id=10, ip="a")
-    two = b.open(dashboard_id=2, project_id=10, ip="a")
-    other = b.open(dashboard_id=3, project_id=11, ip="b")
+    one = b.open(dashboard_id=1, projects={10: (0, "ok")}, ip="a")
+    two = b.open(dashboard_id=2, projects={10: (0, "ok")}, ip="a")
+    other = b.open(dashboard_id=3, projects={11: (0, "ok")}, ip="b")
     b.dispatch("dash_updates", "10:4:ok")
     b.dispatch("dash_layout", "2:7")
     b.dispatch("dash_access", "1:3:password")
@@ -180,7 +180,7 @@ def test_broker_caps(monkeypatch):
 
     monkeypatch.setattr(get_settings(), "max_streams_per_ip", 2)
     b = Broker()
-    b.open(1, 1, "a")
+    b.open(1, {1: (0, "ok")}, "a")
     assert not b.full("a")
-    b.open(1, 1, "a")
+    b.open(1, {1: (0, "ok")}, "a")
     assert b.full("a") and not b.full("b")

@@ -9,12 +9,14 @@ silently do nothing.
 import re
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from kobo_dash import form as forms
 from kobo_dash import house
 
 Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
+# A dashboard source's alias (dashboards.ALIAS), or a dataset's id.
+Alias = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
 Xpath = Annotated[str, Field(min_length=1, max_length=300)]
 Text = str | dict[str, str]  # plain, or by language name
 MAX_WIDGETS = 200
@@ -74,12 +76,15 @@ class Condition(Strict):
 
 
 class FilterDef(Strict):
-    """A filter viewers set; it applies to every widget."""
+    """A filter viewers set. It applies to every widget on its dataset (default the
+    spec's), and on the datasets in `also`, by the field named there."""
 
     id: Id
     field: Xpath
     kind: Literal["select", "date_range", "number_range"]
     label: Text | None = None
+    dataset: Alias | None = None
+    also: Annotated[dict[Alias, Xpath], Field(max_length=10)] = {}
 
 
 class Measure(Strict):
@@ -120,6 +125,8 @@ class Measure(Strict):
 
 class Base(Strict):
     id: Id
+    # The dataset it is computed from (plans/datasets-plan.md); default the spec's.
+    dataset: Alias | None = None
     title: Text | None = None
     # The figure's point in a line, above it (a story's takeaway; works in dashboards).
     subtitle: Text | None = None
@@ -200,8 +207,23 @@ class Tipped(Base):
         return self
 
 
+class Reference(Strict):
+    """A source's figure beside ours (secondary-evidence-plan.md, "Triangulation"): a
+    finding from the owner's evidence library, shown with its citation. On a bar or
+    tiles it names the answer it compares with; on a choropleth, the finding's area."""
+
+    finding: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_]{0,59}$")]
+    choice: Annotated[str, Field(min_length=1, max_length=300)] | None = None
+    # Default: the source's organisation and year, e.g. "OCHA 2026".
+    label: Text | None = None
+
+
+References_ = Annotated[list[Reference], Field(max_length=5)]
+
+
 class Kpi(Base):
     type: Literal["kpi"]
+    reference: References_ = []
     measure: Measure = Measure()
     decimals: Annotated[int, Field(ge=0, le=6)] = 1
     # A goal to show progress towards, e.g. 500 interviews.
@@ -228,6 +250,7 @@ class Bar(Tipped):
     field: Xpath
     by: Xpath | None = None
     options: BarOptions = BarOptions()
+    reference: References_ = []
 
 
 class Donut(Tipped):
@@ -243,6 +266,7 @@ class Tiles(Tipped):
     type: Literal["tiles"]
     field: Xpath
     options: BarOptions = BarOptions(top=12, sort="form")
+    reference: References_ = []
 
 
 class HistogramOptions(Strict):
@@ -335,6 +359,7 @@ class Choropleth(Tipped):
     measure: Literal["count", "pct"] = "count"
     # Off by default: shaded areas read best on a plain ground.
     basemap: bool = False
+    reference: References_ = []
 
 
 class Custom(Strict):
@@ -385,6 +410,65 @@ class About(Strict):
     title: Text | None = None
 
 
+# -- narratives (secondary-evidence-plan.md, "Narrative widgets") ---------------------
+NARRATIVE_CHARS = 4000
+MAX_NARRATIVE_VALUES = 20
+
+
+class NarrativeValue(Strict):
+    """A number the text uses that no widget shows: a measure, on the submissions its
+    conditions pick (after `base`, never the viewer's filters). Used as {{v.<id>}}."""
+
+    id: Id
+    measure: Measure
+    where: list[Condition] = []
+    label: Text | None = None
+    # The dataset it reads (datasets-plan.md); default the spec's.
+    dataset: Id | None = None
+
+
+class Narrative(Strict):
+    """Prose written by the owner's agent. Our numbers are placeholders ({{w4.pct:none}},
+    {{v.<id>}}), filled from the live data; secondary claims cite findings in the
+    owner's evidence library ([[hno_wash_pin]]). narrative.py checks both. Until it is
+    published (step 3) it is a draft, shown only to the owner."""
+
+    id: Id
+    type: Literal["narrative"]
+    title: Text | None = None
+    # primary: about this survey's data; secondary: about the sources; synthesis: both;
+    # assessment: the author's judgment of how the two compare, with an optional verdict.
+    kind: Literal["primary", "secondary", "synthesis", "assessment"] = "synthesis"
+    # The author's, never computed: shown as "Author's assessment" (open question 3).
+    verdict: Literal["consistent", "partly", "differs", "gap"] | None = None
+    values: Annotated[list[NarrativeValue], Field(max_length=MAX_NARRATIVE_VALUES)] = []
+    body: Text
+    min_n: Annotated[int, Field(ge=1, le=1000)] | None = None
+
+    @model_validator(mode="after")
+    def _fits(self) -> "Narrative":
+        ids = [v.id for v in self.values]
+        if len(set(ids)) != len(ids):
+            raise ValueError("narrative value ids must be unique")
+        if self.verdict is not None and self.kind != "assessment":
+            raise ValueError("only an assessment (kind: assessment) takes a verdict")
+        texts = [self.body] if isinstance(self.body, str) else list(self.body.values())
+        if not texts or not all(t.strip() for t in texts):
+            raise ValueError("a narrative needs a body")
+        if any(len(t) > NARRATIVE_CHARS for t in texts):
+            raise ValueError(f"a narrative's body is at most {NARRATIVE_CHARS} characters")
+        return self
+
+
+class References(Strict):
+    """The sources the page's narratives cite, each with the findings cited from it and
+    their numbers. With one on the page, narratives don't list sources under the text."""
+
+    id: Id
+    type: Literal["references"]
+    title: Text | None = None
+
+
 Widget = Annotated[
     Kpi
     | Bar
@@ -400,7 +484,9 @@ Widget = Annotated[
     | Custom
     | TextBlock
     | ImageWidget
-    | About,
+    | About
+    | Narrative
+    | References,
     Field(discriminator="type"),
 ]
 
@@ -570,7 +656,7 @@ Focus = AreaFocus | AreasFocus | BoundsFocus | Literal["all"]
 MAPS = {"map", "choropleth"}
 
 
-class Step(Strict):
+class ScrollyStep(Strict):
     """One passage of a scrolly row: its text, and what it does to the graphic."""
 
     id: Id
@@ -591,7 +677,7 @@ class Scrolly(Strict):
 
     side: Literal["left", "right"] = "right"
     graphic: Annotated[list[Widget], Field(min_length=1, max_length=6)]
-    steps: Annotated[list[Step], Field(min_length=1, max_length=20)]
+    steps: Annotated[list[ScrollyStep], Field(min_length=1, max_length=20)]
 
     @model_validator(mode="after")
     def _fits(self) -> "Scrolly":
@@ -629,6 +715,238 @@ class Scrolly(Strict):
                         f"step {st.id}: a {kind} spans "
                         + ("dates" if kind == "timeline" else "numbers")
                     )
+        return self
+
+
+# -- datasets -----------------------------------------------------------------------
+# Typed pipelines that build what widgets read from the dashboard's sources
+# (plans/datasets-plan.md, datasets.py). Without any, there is one: `main`, the first
+# source's rows as they are, with the top-level calculated fields.
+
+MAIN = "main"
+Value = Annotated[str, Field(min_length=1, max_length=300)]
+
+
+class Rename(Strict):
+    op: Literal["rename"]
+    fields: Annotated[dict[Xpath, Xpath], Field(min_length=1, max_length=100)]
+
+
+class KeepDrop(Strict):
+    """keep: only these fields (and the metadata, names starting with _); drop: not these."""
+
+    op: Literal["keep", "drop"]
+    fields: Annotated[list[Xpath], Field(min_length=1, max_length=300)]
+
+
+class Recode(Strict):
+    """Rewrites answers (each choice of a select_multiple). `other`: what unmapped
+    answers become: kept as they are, no answer ("missing"), or this value."""
+
+    op: Literal["recode"]
+    field: Xpath
+    map: Annotated[dict[Value, Value], Field(min_length=1, max_length=500)]
+    labels: dict[Value, Text] = {}
+    other: Value = "keep"
+
+
+class SetChoices(Strict):
+    """The choice list's order (these first, then the rest) and labels."""
+
+    op: Literal["choices"]
+    field: Xpath
+    order: Annotated[list[Value], Field(max_length=500)] = []
+    labels: dict[Value, Text] = {}
+
+
+DATE_FORMATS = ("yyyy-mm-dd", "dd/mm/yyyy", "mm/dd/yyyy", "dd-mm-yyyy", "dd.mm.yyyy")
+
+
+class Cast(Strict):
+    """A new kind. Answers that don't fit become no answer, and are counted in the
+    report. select_one takes its choices from the values that occur."""
+
+    op: Literal["cast"]
+    field: Xpath
+    to: Literal["number", "date", "text", "select_one"]
+    # For dates written another way than ISO (which is always accepted too).
+    format: _one_of(DATE_FORMATS) | None = None  # type: ignore[valid-type]
+
+
+class SetValue(Strict):
+    """The same value on every row, e.g. a site name for a whole project."""
+
+    op: Literal["set"]
+    field: Xpath
+    value: str | float | int
+    label: Text | None = None
+
+
+class Coalesce(Strict):
+    """The first answered of `from`, e.g. an id question renamed between rounds."""
+
+    op: Literal["coalesce"]
+    field: Xpath
+    from_: Annotated[list[Xpath], Field(alias="from", min_length=1, max_length=20)]
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class Normalize(Strict):
+    """Cleans text answers, ids above all, so `hh-0012 ` matches `HH0012`."""
+
+    op: Literal["normalize"]
+    fields: Annotated[list[Xpath], Field(min_length=1, max_length=50)]
+    trim: bool = True
+    case: Literal["upper", "lower"] | None = None
+    collapse_spaces: bool = False
+    # Characters to take out, e.g. " -".
+    remove: Annotated[str, Field(max_length=20)] = ""
+    strip_leading_zeros: bool = False
+
+
+class KeepWhere(Strict):
+    """Keeps the rows where every condition holds, e.g. leaving out test submissions."""
+
+    op: Literal["where"]
+    conditions: Annotated[list[Condition], Field(min_length=1, max_length=20)]
+
+
+class Dedupe(Strict):
+    """One row per key. latest and earliest go by `order`; first and last by the
+    rows' order (each input's, by _id)."""
+
+    op: Literal["dedupe"]
+    by: Annotated[list[Xpath], Field(min_length=1, max_length=5)]
+    keep: Literal["first", "last", "latest", "earliest"] = "latest"
+    order: Xpath = "_submission_time"
+
+
+class On(Strict):
+    """A key pair: this dataset's `field` equals the other dataset's `other`."""
+
+    field: Xpath
+    other: Xpath
+
+
+Keys = Annotated[list[On], Field(min_length=1, max_length=5)]
+
+
+# A lookup's or rollup's prefix for the fields it brings (`reg:district`).
+def _not_calc(value: str) -> str:
+    if value == "calc":
+        raise ValueError("`calc` is the calculated fields' prefix; choose another")
+    return value
+
+
+Prefix = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,19}$"), AfterValidator(_not_calc)]
+
+
+class Lookup(Strict):
+    """Many-to-one: each row gets `fields` from the one row of `dataset` whose keys
+    match, as `<as>:<field>`. Several matching rows: refused (no values, counted),
+    or the first, or the latest by `order`. keep "matched" drops rows with no match."""
+
+    op: Literal["lookup"]
+    dataset: Alias
+    as_: Prefix = Field(alias="as")
+    on: Keys
+    fields: Annotated[list[Xpath], Field(min_length=1, max_length=100)]
+    keep: Literal["all", "matched"] = "all"
+    duplicates: Literal["refuse", "first", "latest"] = "refuse"
+    order: Xpath = "_submission_time"
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class RollupMeasure(Strict):
+    """An aggregate of a row's matching rows in the other dataset, those meeting
+    `where`: count, any and all are 0 or 1 when there are none; the rest no value.
+    latest is a field's value on the latest row (by the rollup's `order`)."""
+
+    id: Id
+    op: Literal["count", "sum", "mean", "min", "max", "distinct", "any", "all", "latest"]
+    field: Xpath | None = None
+    where: Annotated[list[Condition], Field(max_length=10)] = []
+
+    @model_validator(mode="after")
+    def _needs(self) -> "RollupMeasure":
+        if self.op not in ("count", "any", "all") and self.field is None:
+            raise ValueError(f"`{self.op}` needs a field")
+        if self.op in ("any", "all") and not self.where:
+            raise ValueError(f"`{self.op}` needs `where`: what to look for")
+        return self
+
+
+class Rollup(Strict):
+    """One-to-many: per row, measures over the rows of `dataset` whose keys match, as
+    `<as>:<id>` (e.g. a household's members: their number, the under-5s)."""
+
+    op: Literal["rollup"]
+    dataset: Alias
+    as_: Prefix = Field(alias="as")
+    on: Keys
+    measures: Annotated[list[RollupMeasure], Field(min_length=1, max_length=30)]
+    order: Xpath = "_submission_time"
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+Step = Annotated[
+    Rename
+    | KeepDrop
+    | Recode
+    | SetChoices
+    | Cast
+    | SetValue
+    | Coalesce
+    | Normalize
+    | KeepWhere
+    | Dedupe
+    | Lookup
+    | Rollup,
+    Field(discriminator="op"),
+]
+Steps = Annotated[list[Step], Field(max_length=50)]
+
+
+class Input(Strict):
+    """A source, with steps of its own before inputs are appended. `round` labels its
+    rows in `_round` (whose value is the alias) when there are several inputs.
+    `repeat`: one row per entry of that repeat group instead of one per submission,
+    with `_parent` (the submission's `_row`) and `_index` (1, 2, ...)."""
+
+    source: Alias
+    repeat: Xpath | None = None
+    round: Text | None = None
+    steps: Steps = []
+
+
+class DatasetDef(Strict):
+    id: Alias
+    label: Text | None = None
+    from_: Annotated[list[Input], Field(alias="from", min_length=1, max_length=10)]
+    steps: Steps = []
+    calculated: Annotated[list[Calculated], Field(max_length=50)] = []
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    def dump(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+    def uses(self) -> list[str]:
+        """The datasets its lookups and rollups read."""
+        steps = [*self.steps, *(st for i in self.from_ for st in i.steps)]
+        return [st.dataset for st in steps if st.op in ("lookup", "rollup")]
+
+    @model_validator(mode="after")
+    def _unique(self) -> "DatasetDef":
+        sources = [i.source for i in self.from_]
+        if len(set(sources)) != len(sources):
+            raise ValueError(f"dataset {self.id!r} reads a source twice")
+        calculated = [c.id for c in self.calculated]
+        if len(set(calculated)) != len(calculated):
+            raise ValueError(f"dataset {self.id!r}: calculated field ids must be unique")
         return self
 
 
@@ -701,6 +1019,9 @@ class Spec(Strict):
     # Viewers click a bar, slice, tile or area to filter every other widget by it.
     cross_filter: bool = True
     calculated: Annotated[list[Calculated], Field(max_length=50)] = []
+    # Widgets without a `dataset` use this one.
+    dataset: Alias = MAIN
+    datasets: Annotated[list[DatasetDef], Field(max_length=10)] = []
     filters: list[FilterDef] = []
     base: list[Condition] = []
     pages: Annotated[list[Page], Field(min_length=1, max_length=20)]
@@ -732,11 +1053,43 @@ class Spec(Strict):
         calculated = [c.id for c in self.calculated]
         if len(set(calculated)) != len(calculated):
             raise ValueError("calculated field ids must be unique")
+        ids = [x.id for x in self.datasets]
+        if len(set(ids)) != len(ids):
+            raise ValueError("dataset ids must be unique")
+        if MAIN in ids and self.calculated:
+            raise ValueError(
+                "with a dataset named main, put its calculated fields in it, not at the top"
+            )
+        for i, x in enumerate(self.datasets):
+            before = {MAIN, *ids[:i]} - {x.id}
+            for other in x.uses():
+                if other not in before:
+                    raise ValueError(
+                        f"dataset {x.id!r} reads {other!r}, which must be main or a dataset "
+                        "defined before it"
+                    )
+        known = {MAIN, *ids}
+        named = [("dataset", self.dataset)]
+        named += [
+            (f"widget {w.id}", w.dataset) for w in self.widgets() if getattr(w, "dataset", None)
+        ]
+        for f in self.filters:
+            named += [(f"filter {f.id}", x) for x in (f.dataset, *f.also) if x]
+        for where, x in named:
+            if x not in known:
+                raise ValueError(f"{where}: there is no dataset {x!r}")
         for w in self.widgets():
             if w.type == "custom":
                 missing = [u for u in w.uses if u not in seen or u == w.id]
                 if missing:
                     raise ValueError(f"widget {w.id!r} uses unknown widgets: {missing}")
+                prose = [
+                    u
+                    for u in w.uses
+                    if (u2 := self.widget(u)) and u2.type in ("narrative", "references")
+                ]
+                if prose:
+                    raise ValueError(f"widget {w.id!r} can't use narratives or references: {prose}")
         return self
 
     def widgets(self) -> list[Any]:
@@ -744,6 +1097,28 @@ class Spec(Strict):
 
     def widget(self, widget_id: str) -> Any:
         return next((w for w in self.widgets() if w.id == widget_id), None)
+
+    def dataset_of(self, w: Any) -> str:
+        return getattr(w, "dataset", None) or self.dataset
+
+    def definition(self, dataset: str) -> "DatasetDef | None":
+        """An explicit dataset; None for the implicit main."""
+        return next((x for x in self.datasets if x.id == dataset), None)
+
+    def filter_field(self, f: FilterDef, dataset: str) -> str | None:
+        """The field a filter tests on a dataset's rows; None if it doesn't reach it."""
+        return f.field if dataset == (f.dataset or self.dataset) else f.also.get(dataset)
+
+    def cross_datasets(self, field: str) -> set[str]:
+        """The datasets a cross-filter pick on `field` applies to: those charting it."""
+        return {
+            self.dataset_of(w)
+            for w in self.widgets()
+            if w.type in ("bar", "donut", "tiles", "choropleth") and w.field == field
+        }
+
+    def every_calculated(self) -> list[Any]:
+        return [*self.calculated, *(c for x in self.datasets for c in x.calculated)]
 
     def dump(self) -> dict[str, Any]:
         return self.model_dump(mode="json", by_alias=True, exclude_none=True)
@@ -783,26 +1158,44 @@ _FILTER_KINDS = {
 
 def check(
     spec: Spec,
-    form: forms.Form,
+    form: forms.Form | None,
     boundaries: dict[str, set[str]] | None = None,
+    datasets: dict[str, forms.Form] | None = None,
     images: set[str] | None = None,
 ) -> list[str]:
     """Problems with fields: missing from the form, inside a repeat (not supported yet),
     or the wrong type for where they are used; boundary layers that don't exist
     (`boundaries`: key -> its property names, when known); and images that haven't been
-    uploaded (`images`: their keys, when known). Empty means it fits."""
-    # Calculated fields first: they become questions of the form for the rest. (A
-    # late import: calc.py computes with the engine, which uses this module.)
-    from kobo_dash import calc
+    uploaded (`images`: their keys, when known). Empty means it fits.
 
-    problems, form = calc.check(spec, form, boundaries)
+    `datasets`: each dataset's form, calculated fields included (datasets.check, which
+    also reports the datasets' own problems); a dataset missing from it isn't known
+    yet, and what reads it isn't checked. Without it, `form` is the deployed form and
+    the only dataset is main, with the spec's top-level calculated fields."""
+    problems: list[str] = []
+    if datasets is None:
+        # Calculated fields first: they become questions of the form for the rest. (A
+        # late import: calc.py computes with the engine, which uses this module.)
+        from kobo_dash import calc
+
+        assert form is not None
+        problems, main = calc.check(spec, form, boundaries)
+        datasets = {MAIN: main}
+    current: dict[str, Any] = {}
+
+    def on(dataset: str) -> forms.Form | None:
+        current["name"], current["form"] = dataset, datasets.get(dataset)
+        return current["form"]
 
     def field(where: str, xpath: str, kinds: set[str] | None = None) -> None:
-        q = form.get(xpath)
+        f = current["form"]
+        q = f.get(xpath)
         if q is None and xpath.startswith(CALC_PREFIX):
             problems.append(f"{where}: there is no calculated field {xpath!r}.")
-        elif q is None:
+        elif q is None and current["name"] == MAIN and spec.definition(MAIN) is None:
             problems.append(f"{where}: {xpath!r} isn't in the deployed form.")
+        elif q is None:
+            problems.append(f"{where}: {xpath!r} isn't in dataset {current['name']!r}.")
         elif q.repeat:
             problems.append(f"{where}: {xpath!r} is inside a repeat, which isn't supported yet.")
         elif kinds is not None and q.kind not in kinds:
@@ -817,12 +1210,18 @@ def check(
     problems += story_problems(spec)
     if images is not None:
         problems += image_problems(spec, images)
-    for c in spec.base:
-        field("base", c.field)
+    if on(spec.dataset):
+        for c in spec.base:
+            field("base", c.field)
     for f in spec.filters:
-        field(f"filter {f.id}", f.field, _FILTER_KINDS[f.kind])
+        for dataset, xpath in ((f.dataset or spec.dataset, f.field), *f.also.items()):
+            if on(dataset):
+                field(f"filter {f.id}", xpath, _FILTER_KINDS[f.kind])
     for w in spec.widgets():
         where = f"widget {w.id}"
+        form = on(spec.dataset_of(w))
+        if form is None:
+            continue
         for c in getattr(w, "where", []):
             field(where, c.field)
         if w.type in _FIELD_KINDS:
@@ -831,6 +1230,13 @@ def check(
             field(f"{where} (by)", w.by, _BY_KINDS)
         if w.type == "kpi":
             measure(where, w.measure)
+        if w.type == "narrative":
+            for v in w.values:
+                if not on(v.dataset or spec.dataset):
+                    continue
+                measure(f"{where} (value {v.id})", v.measure)
+                for c in v.where:
+                    field(f"{where} (value {v.id})", c.field)
         for x in w.tooltip.extra if getattr(w, "tooltip", None) else []:
             measure(f"{where} (tooltip {x.id})", x.measure)
         if w.type == "table":
@@ -854,12 +1260,16 @@ def check(
         if layer and boundaries is not None and layer not in boundaries:
             problems.append(f"{where}: there is no boundary layer {layer!r}; upload it first.")
     for r in (r for p in spec.pages for r in p.rows if r.scrolly):
-        problems += _highlight_problems(r.scrolly, form)
-    return problems
+        problems += _highlight_problems(r.scrolly, lambda w: on(spec.dataset_of(w)))
+    # Placeholders and their languages (late import, like calc: it uses the engine).
+    from kobo_dash import narrative
+
+    return problems + narrative.check(spec, datasets)
 
 
-def _highlight_problems(sc: Scrolly, form: forms.Form) -> list[str]:
-    """Answers a step highlights that its graphic can't show."""
+def _highlight_problems(sc: Scrolly, form_of: Any) -> list[str]:
+    """Answers a step highlights that its graphic can't show. `form_of`: a widget's
+    dataset's form, or None when it isn't known yet."""
     out = []
     shown = {w.id: w for w in sc.graphic}
     current = sc.graphic[0]
@@ -875,6 +1285,9 @@ def _highlight_problems(sc: Scrolly, form: forms.Form) -> list[str]:
         if current.type == "matrix":
             known: set[str] | None = set(current.fields)
         else:
+            form = form_of(current)
+            if form is None:
+                continue
             field = current.fields[0] if current.type == "ranking" else current.field
             q = form.get(field)
             known = {*dict(q.choices), MISSING} if q is not None and q.choices else None

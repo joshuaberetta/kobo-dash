@@ -22,7 +22,7 @@ async def dashboard(o: Owner, refresh: int | None = None) -> tuple[Dashboard, in
         d = await dashboards.create(s, o, UID, "Sports")
         if refresh is not None:
             d.refresh_seconds = refresh
-        return d, d.project_id
+        return d, d.sources[0].project_id
 
 
 async def project(project_id: int) -> Project:

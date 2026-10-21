@@ -126,6 +126,7 @@ async def test_a_dashboard_page_is_unchanged_but_for_the_new_keys(kobo):
         page = await views.page(s, d)
     old = {"title", "language", "languages", "pages", "page", "filters", "rows", "theme"}
     old |= {"cross_filter", "owner", "data_version", "spec_revision", "as_of", "status"}
+    old |= {"narrative_version"}  # (secondary-evidence-plan.md, before stories)
     assert set(page) == old | {"format", "row_options"}
     assert page["format"] == "dashboard"
     assert page["pages"] == [{"id": "overview", "title": "Overview"}]

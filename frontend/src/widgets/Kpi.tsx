@@ -1,4 +1,5 @@
 import { Figure, nLine } from "../components/Figure";
+import { RefNotes } from "../components/Refs";
 import { num } from "../format";
 import type { KpiPayload } from "../types";
 import { useChanged } from "./useChanged";
@@ -36,6 +37,7 @@ export function Kpi({ w, hero }: { w: KpiPayload; hero: boolean }) {
           <span>{Math.round(progress * 100)}% of the target, {fmt(w.target!)}</span>
         </div>
       )}
+      <RefNotes refs={w.reference} />
       {nLine(w.n, w.denominator, sub)}
     </Figure>
   );

@@ -272,6 +272,7 @@ table.data td.num { font-variant-numeric: tabular-nums; text-align: right; }
 .pill { border-color: var(--accent); color: var(--accent); border-radius: 999px; }
 .details dt { color: var(--text-muted); font-size: 0.8rem; }
 .details dd { margin: 0 0 0.5rem; }
+.details-note { color: var(--text-muted); font-size: 0.85rem; margin: 0.5rem 0 0; }
 .markdown h1, .markdown h2, .markdown h3 { margin: 0.2rem 0 0.4rem; }
 .markdown p { margin: 0 0 0.6rem; }
 /* Text styles (spec TextBlock.style). A callout is a key finding on a wash of the
@@ -401,3 +402,48 @@ svg.chart .area-shape.picked, svg.chart .area-shape.marked { stroke: var(--text-
 .viz-root[data-pills="solid"] .tabs button[aria-selected="true"] {
   background: var(--header-mark-fill); color: var(--header-mark-ink);
 }
+
+/* -- narratives (widgets/Narrative.tsx) -------------------------------------- */
+.narrative { font-size: 0.95rem; line-height: 1.55; }
+.narrative-secondary, .narrative-synthesis { border-left: 3px solid var(--axis); padding-left: 0.85rem; }
+.narrative-head { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.35rem; }
+.narrative-kind { color: var(--text-muted); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em;
+  text-transform: uppercase; }
+.narrative-draft { font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.45rem; border-radius: 999px;
+  border: 1px dashed var(--text-muted); color: var(--text-secondary); }
+.narrative-value { font-weight: 600; font-variant-numeric: tabular-nums; border-bottom: 1px dotted var(--axis); }
+.narrative-value.missing { color: var(--critical); }
+.cite { font-size: 0.7em; line-height: 0; margin-left: 0.1em; }
+.cite a { color: var(--accent); text-decoration: none; }
+.cite.missing { color: var(--critical); }
+.narrative-sources { list-style: none; margin: 0.75rem 0 0; padding: 0.6rem 0 0; border-top: 1px solid var(--grid);
+  font-size: 0.8rem; color: var(--text-secondary); }
+.narrative-source { display: flex; gap: 0.5rem; margin-bottom: 0.4rem; }
+.narrative-source.archived, .narrative-source.missing { color: var(--critical); }
+.cite-n { flex: none; min-width: 1.2rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cite-n::after { content: "."; }
+.narrative-quote { display: block; margin: 0.15rem 0; font-style: italic; color: var(--text-muted); }
+.narrative-ref { display: block; }
+.narrative-ref a { color: var(--accent); }
+.narrative-details p { margin: 0 0 0.5rem; }
+.narrative-draft.state-published { border-style: solid; border-color: var(--series-6, var(--accent)); }
+.narrative-draft.state-changed { border-style: solid; border-color: var(--warning); }
+.narrative-filtered { margin: 0 0 0.4rem; font-size: 0.8rem; color: var(--text-muted); }
+.references { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; }
+.reference { margin-bottom: 0.75rem; }
+.reference .narrative-sources { border-top: 0; margin-top: 0.25rem; padding-top: 0; }
+.narrative-written, .narrative-review { margin: 0 0 0.4rem; font-size: 0.8rem; color: var(--text-secondary); }
+.narrative-review { border-left: 3px solid var(--warning); padding-left: 0.5rem; }
+
+/* -- reference markers (components/Refs.tsx) --------------------------------- */
+.bar-track { position: relative; }
+.ref-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px;
+  background: var(--text-primary); border-radius: 1px; pointer-events: none; }
+.ref-notes { list-style: none; margin: 0.5rem 0 0; padding: 0; font-size: 0.8rem; color: var(--text-secondary); }
+.ref-notes li.archived { color: var(--critical); }
+.ref-mark { margin-right: 0.3rem; color: var(--text-primary); font-size: 0.7rem; }
+.tile-ref { color: var(--text-secondary); font-size: 0.75rem; margin-top: 0.2rem; }
+.verdict { font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.5rem; border-radius: 999px;
+  background: var(--wash); border: 1px solid var(--border); color: var(--text-primary); }
+.narrative-assessment { border-left: 3px solid var(--axis); padding-left: 0.85rem; }
+.ref-gap { flex: none; }

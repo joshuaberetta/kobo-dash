@@ -198,3 +198,36 @@ ul.rows li:last-child { border-bottom: 0; }
   .options, .grid2, .grid3 { grid-template-columns: 1fr; }
   .who small { display: none; }
 }
+
+/* -- the evidence library ----------------------------------------------------- */
+.filters { margin: 0 0 1rem; }
+.filters a.badge { text-decoration: none; }
+.source .source-link { margin: 0.35rem 0 0.5rem; font-size: 0.875rem; overflow-wrap: anywhere; }
+ul.findings { list-style: none; margin: 0.75rem 0; padding: 0; }
+ul.findings li { display: flex; gap: 1rem; justify-content: space-between; align-items: flex-start;
+  padding: 0.7rem 0; border-top: 1px solid var(--line); }
+.finding-main { min-width: 0; }
+.finding-actions { display: flex; gap: 0.35rem; flex-shrink: 0; }
+.claim { margin: 0 0 0.3rem; }
+.claim .lang { display: inline-block; min-width: 2.2rem; margin-right: 0.4rem; color: var(--muted);
+  font-size: 0.75rem; font-weight: 600; text-transform: uppercase; }
+.finding blockquote { margin: 0.3rem 0 0.4rem; padding: 0.1rem 0 0.1rem 0.75rem;
+  border-left: 3px solid var(--line); color: var(--muted); font-size: 0.875rem; font-style: italic; }
+
+/* -- narratives on the settings page --------------------------------------------- */
+.story { padding: 0.75rem 0; border-top: 1px solid var(--line); }
+.story h3 { margin: 0; font-size: 1rem; }
+.story pre.preview { white-space: pre-wrap; font: inherit; font-size: 0.875rem; margin: 0.5rem 0;
+  padding: 0.6rem 0.75rem; background: #f6f7f9; border-radius: 6px; }
+.story ul.problems { margin: 0.4rem 0; padding-left: 1.2rem; font-size: 0.85rem; }
+.story .review ul { margin: 0.35rem 0; padding-left: 1.2rem; font-size: 0.85rem; }
+.story .review .hint { margin: 0.2rem 0 0.4rem; }
+/* Tables (tables_admin.py): the columns form and the first rows. */
+table.grid { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+table.grid th, table.grid td {
+  text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: middle;
+}
+table.grid th { font-weight: 600; color: var(--muted); font-size: 0.8rem; }
+table.grid input[type=text], table.grid select { min-width: 8rem; }
+ul.report { margin: 0.3rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; color: var(--muted); list-style: disc; }
+ul.rows ul.report li { display: list-item; border: 0; padding: 0.1rem 0; }

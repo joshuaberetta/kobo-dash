@@ -11,9 +11,10 @@ import { EditorError, load, preview, save, setDraft, type Loaded, type Preview }
 import { Inspector } from "./Inspector";
 import { AddPanel, PagePanel } from "./Panels";
 import {
-  GRAPHIC, MAX_ROW, addGraphic, addScrolly, addStep, blank, calcFields, duplicate, duplicateStep, findScrolly, findStep, fits,
-  freshId, insert, locate, move, moveGraphic, movePage, moveRow, moveStep, newWidget, nudge, plain, remove, removePage,
-  removeStep, replace, setRow, typeInfo, unavailable, widgets, type Spec, type Target, type WidgetSpec,
+  GRAPHIC, MAIN, MAX_ROW, addGraphic, addScrolly, addStep, blank, calcFields, datasetOf, duplicate, duplicateStep,
+  findScrolly, findStep, fits, freshId, insert, locate, move, moveGraphic, movePage, moveRow, moveStep, newWidget, nudge,
+  plain, remove, removePage, removeStep, replace, setRow, typeInfo, unavailable, widgets, type Field, type Spec,
+  type Target, type WidgetSpec,
 } from "./spec";
 import { ScrollyCanvas, ScrollyPanel, StepPanel } from "./StoryPanels";
 import type { ScrollyPayload } from "../types";
@@ -66,7 +67,16 @@ export function Editor() {
   const dark = useDark(meta?.theme);
   const previewRef = useRef<HTMLDivElement>(null);
   useHouseVars(previewRef, meta?.theme, dark);
-  const fields = useMemo(() => [...(meta?.fields ?? []).filter((f) => !f.calculated), ...calcFields(spec)], [meta, spec]);
+  // Each dataset's fields, from the latest preview (the draft's datasets), else the
+  // saved layout's. Main gets the draft's top-level calculated fields at once.
+  const sets = view?.datasets ?? meta?.datasets ?? [];
+  const fieldsFor = useCallback((ds: string): Field[] => {
+    const info = sets.find((x) => x.id === ds);
+    const base = info?.fields ?? (ds === (spec.dataset ?? MAIN) ? meta?.fields ?? [] : []);
+    if (ds !== MAIN || spec.datasets?.some((x: { id: string }) => x.id === MAIN)) return base;
+    return [...base.filter((f) => !f.calculated), ...calcFields(spec)];
+  }, [sets, meta, spec]);
+  const fields = useMemo(() => fieldsFor(spec.dataset ?? MAIN), [fieldsFor, spec.dataset]);
   const layers = meta?.boundaries ?? [];
   const problems = view?.problems ?? [];
 
@@ -378,11 +388,12 @@ export function Editor() {
         </div>
 
         {sel ? (
-          <Inspector key={sel.id} w={sel} spec={spec} fields={fields} layers={layers} problems={problemsOf(problems, sel.id)}
+          <Inspector key={sel.id} w={sel} spec={spec} fields={fieldsFor(datasetOf(spec, sel))} layers={layers}
+            problems={problemsOf(problems, sel.id)} datasets={sets}
             inGraphic={!!inGraphic} images={meta.images}
             onBack={inGraphic ? () => selectRow(inGraphic) : undefined}
             onChange={(w, coalesce) => change((s) => replace(s, sel.id, w), coalesce)}
-            onType={(type) => change((s) => replace(s, sel.id, newWidget(type, fields, layers, ids, sel)))}
+            onType={(type) => change((s) => replace(s, sel.id, newWidget(type, fieldsFor(datasetOf(spec, sel)), layers, ids, sel)))}
             onNudge={(dir) => change((s) => nudge(s, sel.id, dir))}
             onDuplicate={() => { const d = duplicate(spec, sel.id); change(() => d.spec); select(d.id); }}
             onDelete={() => change((s) => remove(s, sel.id))}
@@ -419,7 +430,8 @@ export function Editor() {
           <AddPanel fields={fields} layers={layers} onPick={pick} onClose={() => setAdding(null)}
             where={adding.newRow ? "It goes in a row of its own; drag it beside another widget later." : `It goes at the end of row ${adding.row + 1}.`} />
         ) : (
-          <PagePanel spec={spec} page={pi} images={meta.images} fields={fields} layers={layers} problems={problems} onChange={(s, coalesce) => change(() => s, coalesce)}
+          <PagePanel spec={spec} page={pi} images={meta.images} fields={fields} layers={layers} problems={problems} datasets={sets}
+            sources={meta?.sources ?? []} onChange={(s, coalesce) => change(() => s, coalesce)}
             onMovePage={(delta) => { change((s) => movePage(s, pi, delta)); setPage(pi + delta); }}
             onRemovePage={() => {
               const n = rows.reduce((k, r) => k + r.widgets.length, 0);

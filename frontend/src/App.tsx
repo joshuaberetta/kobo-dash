@@ -5,6 +5,7 @@ import { Filters } from "./components/Filters";
 import { LanguageSelect, LiveStamp, StatusNote } from "./components/Meta";
 import { CrossContext, type Pick } from "./cross";
 import { TooltipProvider } from "./components/Tooltip";
+import { FilterLabels } from "./components/Figure";
 import { houseAttrs, useDark, useHouseVars } from "./house";
 import { useLive } from "./live";
 import type { FilterValues, PagePayload } from "./types";
@@ -59,7 +60,8 @@ export function App() {
     return () => clearInterval(t);
   }, []);
 
-  const known = page ? { data_version: page.data_version, spec_revision: page.spec_revision, status } : null;
+  const known = page ? { data_version: page.data_version, spec_revision: page.spec_revision, status,
+    narrative_version: page.narrative_version ?? 0 } : null;
   const live = useLive(known, () => void load(), setStatus);
 
   if (!page) {
@@ -100,6 +102,7 @@ export function App() {
         <Filters filters={page.filters} values={filters} onChange={setFilters} />
         <Picks picks={picks} onChange={setPicks} />
         {error && <div className="banner">{error}</div>}
+        <FilterLabels.Provider value={Object.fromEntries(page.filters.map((f) => [f.id, f.label]))}>
         <main className={`dash${loading ? " loading" : ""}`} aria-busy={loading}>
           {intro && <p className="page-intro">{intro}</p>}
           {page.rows.map((row, i) => (
@@ -111,6 +114,7 @@ export function App() {
             </div>
           ))}
         </main>
+        </FilterLabels.Provider>
         <div className="footer">Built from KoboToolbox data{page.owner ? ` by ${page.owner}` : ""}.</div>
       </TooltipProvider>
       </div>

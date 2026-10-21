@@ -3,7 +3,8 @@
 import { cloneElement, useEffect, useId, useState, type ReactElement, type ReactNode } from "react";
 import {
   DATE, GEO, GRAPHIC, MAX_TIP_EXTRAS, NUMBER, SM, SO, TEXT, TIP_ROWS, TYPES, freshId, tidyTooltip, typeInfo, unavailable,
-  usable, usedBy, widgets, type Field, type Layer, type Spec, type Text, type WidgetSpec,
+  usable, usedBy, widgets, MAIN, datasetOf, type DatasetInfo, type Field, type Layer, type Spec, type Text,
+  type WidgetSpec,
 } from "./spec";
 
 type Dir = "left" | "right" | "up" | "down" | "own";
@@ -13,6 +14,8 @@ type Props = {
   fields: Field[];
   layers: Layer[];
   problems: string[];
+  /** The datasets it may read (several once the layout combines projects). */
+  datasets?: DatasetInfo[];
   onChange: (w: WidgetSpec, coalesce?: string) => void;
   onType: (type: string) => void;
   onNudge: (dir: Dir) => void;
@@ -221,7 +224,7 @@ export function Inspector(props: Props) {
   };
   const o = w.options ?? {};
   const info = typeInfo(w.type);
-  const base = !["text", "custom", "image", "about"].includes(w.type);
+  const base = !["text", "custom", "narrative", "references", "image", "about"].includes(w.type);
   const field = fields.find((f) => f.xpath === w.field);
   const users = usedBy(props.spec, w.id);
 
@@ -242,6 +245,18 @@ export function Inspector(props: Props) {
           })}
         </select>
       </Labeled>
+      {base && (props.datasets?.length ?? 0) > 1 && (
+        <Labeled label="Dataset" hint="Which data it counts: a project, or projects combined. Its questions are below.">
+          <select value={datasetOf(props.spec, w)} onChange={(e) => {
+            const v = e.target.value;
+            set("dataset", v === (props.spec.dataset ?? MAIN) ? undefined : v, false);
+          }}>
+            {props.datasets!.map((d) => (
+              <option key={d.id} value={d.id}>{d.id === MAIN && d.label === MAIN ? "The first project" : d.label}</option>
+            ))}
+          </select>
+        </Labeled>
+      )}
       {w.type !== "text" && w.type !== "image" && <TextBox label="Title" value={w.title} onChange={(v) => set("title", v)} placeholder="Shown above the figure" />}
       {base && <TextBox label="Subtitle" value={w.subtitle} onChange={(v) => set("subtitle", v)} placeholder="The figure's point, in a line" />}
       {base && <TextBox label="Note" value={w.note} onChange={(v) => set("note", v)} placeholder="Optional, under the title" />}
@@ -362,6 +377,26 @@ export function Inspector(props: Props) {
         </>
       )}
 
+      {w.type === "narrative" && (
+        <>
+          <Choice label="Kind" value={w.kind ?? "synthesis"} onChange={(v) => set("kind", v, false)}
+            options={[["primary", "Survey findings"], ["secondary", "Secondary sources"], ["synthesis", "Synthesis"],
+              ["assessment", "Author's assessment"]]} />
+          {w.kind === "assessment" && (
+            <Choice label="Verdict" value={w.verdict ?? ""} onChange={(v) => set("verdict", v || undefined, false)}
+              options={[["", "None (prose only)"], ["consistent", "Consistent"], ["partly", "Partly consistent"],
+                ["differs", "Differs"], ["gap", "Evidence gap"]]} />
+          )}
+          <TextBox label="Text" multiline value={w.body} onChange={(v) => set("body", v ?? "")} />
+          <small className="ed-hint">
+            Survey numbers are placeholders such as {"{{w1.n}}"} or {"{{w2.pct:yes}}"}, filled from the data;
+            cite a finding from your evidence library as {"[[its_key]]"} in the sentence that uses its figures.
+            Typed values for numbers no widget shows go under Advanced, as <code>values</code>.
+            It stays a draft, seen only by you.
+          </small>
+        </>
+      )}
+
       {w.type === "custom" && (
         <>
           <Labeled label="HTML" hint="Runs in a sandbox with no network; the page posts it the data of the widgets below.">
@@ -370,7 +405,7 @@ export function Inspector(props: Props) {
           <Num label="Height (px)" value={w.height} min={100} max={3000} placeholder="400" onChange={(v) => set("height", v)} />
           <fieldset className="ed-field">
             <legend className="ed-label">Data it gets</legend>
-            {widgets(props.spec).filter((x) => x.id !== w.id && !["custom", "text"].includes(x.type)).map((x) => (
+            {widgets(props.spec).filter((x) => x.id !== w.id && !["custom", "text", "narrative", "references"].includes(x.type)).map((x) => (
               <Check key={x.id} label={`${typeInfo(x.type).label}: ${typeof x.title === "string" ? x.title : x.id}`}
                 value={(w.uses ?? []).includes(x.id)}
                 onChange={(v) => set("uses", v ? [...(w.uses ?? []), x.id] : (w.uses ?? []).filter((u: string) => u !== x.id), false)} />

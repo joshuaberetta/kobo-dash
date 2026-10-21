@@ -8,6 +8,7 @@ export const STATUS: Record<string, string> = {
   no_access: "This dashboard has lost access to its project; the figures are from the last update.",
   failing: "KoboToolbox isn't answering; the figures are from the last update.",
   too_large: "The project has grown too large to update; the figures are from the last update.",
+  not_manager: "Part of this dashboard's data is no longer available to its owner, so it isn't shown.",
 };
 
 export function LiveStamp({ live, asOf, now }: { live: LiveState; asOf: string | null; now: number }) {

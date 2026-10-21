@@ -8,10 +8,12 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from kobo_dash import db, poller, views
 from kobo_dash import spec as specs
 from kobo_dash.form import build
+from kobo_dash.models import DashboardSource
 from tests.sample import CONTENT
 from tests.test_story import _dashboard
 
@@ -175,7 +177,9 @@ async def test_the_payload_marks_follow_the_data(kobo):
     # that highlights the top one follows it.
     for _ in range(4):
         kobo.add(**{"g/sport": "tennis", "region": "north"})
-    await poller.poll(d.project_id)
+    async with db.session() as s:
+        source = await s.scalar(select(DashboardSource).where(DashboardSource.dashboard_id == d.id))
+    await poller.poll(source.project_id)
     async with db.session() as s:
         story = await views.story(s, await s.get(type(d), d.id))
     main = story["chapters"][1]["rows"][0][0]["steps"][2]

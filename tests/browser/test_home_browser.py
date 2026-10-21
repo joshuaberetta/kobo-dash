@@ -1,7 +1,8 @@
 """The homepage in Chromium: it loads nothing from elsewhere and its fonts work. With
 HOME_SHOTS=1 it also retakes the homepage's screenshots (static/home/*.jpg: a dashboard,
-the editor and the style picker) from the sample survey (tests/sample.py), so they follow
-the look of the dashboards:
+the editor and the style picker, from the sample survey, tests/sample.py; and for
+"Combining projects", a rounds dashboard, the editor's datasets, a data report and a
+table, from tests/sample_rounds.py), so they follow the look of the dashboards:
 
     HOME_SHOTS=1 uv run pytest -m browser tests/browser/test_home_browser.py
 """
@@ -13,13 +14,14 @@ from pathlib import Path
 import pytest
 from playwright.async_api import async_playwright, expect
 
-from kobo_dash import db, poller, views
+from kobo_dash import dashboards, db, poller, tables, views
 from kobo_dash.app import SESSION_COOKIE
-from kobo_dash.models import Dashboard
-from tests import helpers
+from kobo_dash.models import Dashboard, Owner
+from tests import helpers, test_sources
 from tests.browser.test_editor_browser import session_cookie
 from tests.browser.test_viewer_browser import SHOTS, SPEC, mode, server  # noqa: F401
 from tests.sample import CONTENT, rows
+from tests.sample_rounds import ROUND1, ROUND2, ROUNDS, round1, round2
 
 pytestmark = pytest.mark.browser
 IMAGES = Path(__file__).parents[2] / "src/kobo_dash/static/home"
@@ -50,6 +52,7 @@ async def test_homepage(server):  # noqa: F811
         await expect(page.locator("#areas")).to_be_in_viewport()
         await page.screenshot(path=str(SHOTS / "home.png"), full_page=True)
         await page.locator("#styles").screenshot(path=str(SHOTS / "home-styles.png"))
+        await page.locator("#combining").screenshot(path=str(SHOTS / "home-combining.png"))
         await browser.close()
     assert not elsewhere and not failed, (elsewhere, failed)
 
@@ -105,4 +108,137 @@ async def test_retake_the_homepage_screenshots(server, kobo):  # noqa: F811
         await page.mouse.move(0, 0)
         await page.wait_for_timeout(1200)
         await page.screenshot(path=str(IMAGES / "story.jpg"), type="jpeg", quality=72)
+        await browser.close()
+
+
+ROUNDS_SPEC = {
+    "title": "Water access, rounds 1 and 2",
+    "dataset": "rounds",
+    "datasets": [ROUNDS],
+    "filters": [
+        {"id": "round", "field": "_round", "kind": "select", "label": "Round"},
+        {"id": "region", "field": "region", "kind": "select"},
+    ],
+    "pages": [
+        {
+            "id": "overview",
+            "title": "Overview",
+            "rows": [
+                {
+                    "widgets": [
+                        {"id": "n", "type": "kpi", "title": "Households, both rounds"},
+                        {
+                            "id": "size",
+                            "type": "kpi",
+                            "title": "People per household",
+                            "measure": {"op": "mean", "field": "hh_size"},
+                        },
+                        {
+                            "id": "by_round",
+                            "type": "bar",
+                            "title": "Households by round",
+                            "field": "_round",
+                            "options": {"sort": "form"},
+                        },
+                    ]
+                },
+                {
+                    "widgets": [
+                        {
+                            "id": "water",
+                            "type": "bar",
+                            "title": "Main water source, by round",
+                            "field": "water_source",
+                            "by": "_round",
+                        },
+                        {
+                            "id": "region_by_round",
+                            "type": "bar",
+                            "title": "Region, by round",
+                            "field": "region",
+                            "by": "_round",
+                            "options": {"sort": "form"},
+                        },
+                    ]
+                },
+            ],
+        }
+    ],
+}
+SITES = (
+    b"Code,Name,Target,Visit date,Region\n"
+    b"007,Kibera Est,120,01/03/2026,Nairobi\n"
+    b"012,Mathare,80,15/03/2026,Nairobi\n"
+    b"031,Kisumu Ndogo,45,02/04/2026,Kisumu\n"
+    b"040,Ngong,60,10/04/2026,Nairobi\n"
+)
+
+
+@pytest.mark.skipif(not os.environ.get("HOME_SHOTS"), reason="set HOME_SHOTS=1 to retake them")
+async def test_retake_the_combining_screenshots(server, kobo):  # noqa: F811
+    """The "Combining projects" section's images (static/home/rounds.jpg, datasets.jpg,
+    data-report.jpg, table.jpg), from tests/sample_rounds.py's two rounds."""
+    views.clear_caches()
+    kobo.load(ROUND1, round1())
+    kobo.another(test_sources.UID2).load(ROUND2, round2())
+    o = await helpers.owner("bob")
+    await helpers.account(o)
+    d, pid = await helpers.dashboard(o)
+    async with db.session() as s:
+        d = await s.get(Dashboard, d.id)
+        owner = await s.get(Owner, o.id)
+        other = (await dashboards.add_source(s, d, owner, test_sources.UID2, "r2")).project_id
+        columns, data = tables.parse(SITES)
+        await tables.put(s, owner, "sites", "Sites and targets", columns, data)
+    for p in (pid, other):
+        await poller.poll(p)
+    async with db.session() as s:
+        d = await s.get(Dashboard, d.id)
+        d.title = "Water access"
+        await views.save_spec(s, d, ROUNDS_SPEC, "mcp")
+    await mode(d.slug, "public")
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        context = await browser.new_context(
+            viewport={"width": 1280, "height": 760}, device_scale_factor=2
+        )
+        await context.add_cookies(
+            [{"name": SESSION_COOKIE, "value": session_cookie(o.id), "url": server}]
+        )
+        page = await context.new_page()
+        await page.goto(f"{server}/d/{d.slug}")
+        await expect(page.locator(".figure", has_text="Households, both rounds")).to_contain_text(
+            "9"
+        )
+        await page.wait_for_timeout(1800)  # past the bars' and numbers' animations
+        await page.screenshot(path=str(IMAGES / "rounds.jpg"), type="jpeg", quality=72)
+
+        await page.set_viewport_size({"width": 1440, "height": 900})
+        await page.goto(f"{server}/admin/d/{d.slug}/layout")
+        water = page.locator(".ed-cell", has_text="Main water source, by round")
+        await expect(water.locator(".bar-row").first).to_be_visible()
+        await water.click()
+        await expect(page.get_by_label("Edit widget").get_by_label("Dataset")).to_have_value(
+            "rounds"
+        )
+        await page.mouse.move(0, 0)
+        # Clicking the widget scrolled it into view: back to the top, tabs and all.
+        await page.evaluate(
+            "window.scrollTo(0, 0); document.querySelectorAll('*').forEach(e => e.scrollTop = 0)"
+        )
+        await page.wait_for_timeout(1800)
+        await page.screenshot(path=str(IMAGES / "datasets.jpg"), type="jpeg", quality=72)
+
+        await page.keyboard.press("Escape")
+        report = page.get_by_label("Data", exact=True)
+        await expect(report).to_contain_text("didn't cover")
+        await report.scroll_into_view_if_needed()
+        await report.screenshot(path=str(IMAGES / "data-report.jpg"), type="jpeg", quality=80)
+
+        await page.set_viewport_size({"width": 1100, "height": 900})
+        await page.goto(f"{server}/admin/tables/sites")
+        await expect(page.get_by_role("heading", name="Columns")).to_be_visible()
+        await page.locator(".card").first.screenshot(
+            path=str(IMAGES / "table.jpg"), type="jpeg", quality=80
+        )
         await browser.close()

@@ -30,10 +30,10 @@ from starlette.responses import (
     StreamingResponse,
 )
 
-from kobo_dash import access, boundaries, db, engine, images, settings, views
+from kobo_dash import access, boundaries, dashboards, db, engine, images, settings, views
 from kobo_dash.config import get_settings
 from kobo_dash.live import broker
-from kobo_dash.models import OFFLINE, PASSWORD, Dashboard, Project
+from kobo_dash.models import OFFLINE, PASSWORD, Dashboard, Project, Table
 from kobo_dash.pages import esc
 
 SHELL = files("kobo_dash").joinpath("viewer/index.html")
@@ -321,13 +321,26 @@ async def table_rows(request: Request) -> JSONResponse:
     return JSONResponse(body, headers=_JSON)
 
 
-async def _state(d: Dashboard) -> dict[str, Any]:
+async def _projects(d: Dashboard) -> tuple[list[Project], list[Table]]:
+    """The dashboard's projects and tables as they are now (`d` was loaded when the
+    request began)."""
+    ids = [x.project_id for x in d.sources if x.project_id]
+    table_ids = [x.table_id for x in d.sources if x.table_id]
     async with db.session() as s:
-        p = await s.get(Project, d.project_id) if d.project_id else None
+        found = {p.id: p for p in await s.scalars(select(Project).where(Project.id.in_(ids)))}
+        read = list(await s.scalars(select(Table).where(Table.id.in_(table_ids))))
+    return [found[i] for i in ids if i in found], read
+
+
+async def _state(
+    d: Dashboard, now: tuple[list[Project], list[Table]] | None = None
+) -> dict[str, Any]:
+    found, read = await _projects(d) if now is None else now
     return {
-        "data_version": p.data_version if p else 0,
-        "status": p.status if p else None,
+        "data_version": dashboards.data_version(found, read),
+        "status": dashboards.status(found),
         "spec_revision": d.spec_revision_id,
+        "narrative_version": views.narrative_version(d),
     }
 
 
@@ -349,8 +362,12 @@ async def events(request: Request) -> Response:
     ip = access.client_ip(request)
     if broker.full(ip):
         return _error(503, "Too many open streams; poll /version instead.")
-    stream = broker.open(d.id, d.project_id, ip)
-    first = await _state(d)
+    now = await _projects(d)
+    found, read = now
+    stream = broker.open(
+        d.id, {p.id: (p.data_version, p.status) for p in found}, ip, {t.id: t.version for t in read}
+    )
+    first = await _state(d, now)
     view_version = d.password_version
 
     async def body():

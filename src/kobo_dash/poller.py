@@ -12,6 +12,11 @@
 
 Errors never lose cached data. A refused token or a removed share stops polling until
 the owner fixes it (or, for a share, slowly retries); Kobo being down retries as normal.
+
+The project is read for one dashboard owner, through their dashboard account. Each run
+checks that they still own the project in Kobo or hold `manage_asset` on it
+(plans/datasets-plan.md, "Managed projects"); if not, its data stops being shown, it is
+retried slowly, and after NOT_MANAGER_PURGE its cache is deleted.
 """
 
 import random
@@ -30,11 +35,14 @@ from kobo_dash.models import (
     FAILING,
     NEEDS_ACCOUNT,
     NO_ACCESS,
+    NOT_MANAGER,
     OK,
     TOKEN_REFUSED,
     TOO_LARGE,
     Dashboard,
+    DashboardSource,
     FormVersion,
+    Owner,
     PollRun,
     Project,
     Submission,
@@ -45,6 +53,8 @@ PROJECTION = ["_id", "meta/instanceID", "_validation_status"]
 REFETCH_BATCH = 100
 # How often to look again at a project whose share was removed.
 NO_ACCESS_RETRY = 6 * 3600
+# How long a former owner or manager's cache is kept before it is deleted.
+NOT_MANAGER_PURGE = timedelta(days=7)
 
 
 @dataclass
@@ -54,13 +64,18 @@ class Result:
     deleted: int = 0
     reconciled: bool = False
     form_changed: bool = False
+    # Whether viewers may see the data changed (to or from not_manager), or it was
+    # deleted: open pages refetch.
+    shown_changed: bool = False
     error: str | None = None
     status: str = OK
     notes: list[str] = field(default_factory=list)
 
     @property
     def changed(self) -> bool:
-        return bool(self.fetched or self.updated or self.deleted or self.form_changed)
+        return bool(
+            self.fetched or self.updated or self.deleted or self.form_changed or self.shown_changed
+        )
 
 
 def _validation(row: dict[str, Any]) -> str | None:
@@ -103,8 +118,10 @@ async def _upsert(s: AsyncSession, project_id: int, rows: list[dict[str, Any]]) 
 async def interval(s: AsyncSession, project_id: int) -> int | None:
     """The shortest refresh among the project's dashboards; None if all are manual."""
     shortest = await s.scalar(
-        select(func.min(Dashboard.refresh_seconds)).where(
-            Dashboard.project_id == project_id,
+        select(func.min(Dashboard.refresh_seconds))
+        .join(DashboardSource, DashboardSource.dashboard_id == Dashboard.id)
+        .where(
+            DashboardSource.project_id == project_id,
             Dashboard.deleted_at.is_(None),
             Dashboard.refresh_seconds > 0,
         )
@@ -112,6 +129,24 @@ async def interval(s: AsyncSession, project_id: int) -> int | None:
     if shortest is None:
         return None
     return max(int(shortest), get_settings().min_poll_seconds)
+
+
+def _last(url: Any) -> str:
+    """The last path segment of a Kobo URL (`…/users/bob/?format=json` -> bob)."""
+    return str(url or "").split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+
+
+def may_read(asset: dict[str, Any], username: str) -> bool:
+    """Whether `username` owns the project or holds manage_asset on it (KB §10: matched
+    on the exact username from the user URL)."""
+    if asset.get("owner__username") == username:
+        return True
+    return any(
+        isinstance(p, dict)
+        and _last(p.get("user")) == username
+        and _last(p.get("permission")) == "manage_asset"
+        for p in asset.get("permissions") or []
+    )
 
 
 def _next(now: datetime, seconds: int | None) -> datetime | None:
@@ -201,6 +236,8 @@ async def poll(project_id: int, *, force: bool = False) -> Result:
             return Result(status="missing", error="No such project.")
         usable = await credentials.usable(s, project.owner_id, project.server)
         every = await interval(s, project.id)
+        owner = await s.get(Owner, project.owner_id)
+        username = owner.username if owner else ""
     next_at = _next(started, every)
     asset: dict[str, Any] = {}
     if usable is None:
@@ -219,7 +256,14 @@ async def poll(project_id: int, *, force: bool = False) -> Result:
                 if not isinstance(asset, dict):
                     raise kobo.KoboError("Kobo sent an unexpected project.")
                 count = asset.get("deployment__submission_count")
-                if isinstance(count, int) and count > settings.max_submissions:
+                if not may_read(asset, username):
+                    result.status = NOT_MANAGER
+                    result.error = (
+                        f"{username} no longer owns or manages this project in KoboToolbox, "
+                        "so its data isn't shown."
+                    )
+                    next_at = started + timedelta(seconds=max(NO_ACCESS_RETRY, every or 0))
+                elif isinstance(count, int) and count > settings.max_submissions:
                     result.status = TOO_LARGE
                     result.error = (
                         f"The project has {count} submissions; dashboards handle up to "
@@ -261,7 +305,21 @@ async def _finish(
     async with db.session() as s:
         p = await s.get(Project, project.id, with_for_update=True)
         assert p is not None
+        if p.not_manager_since and result.status not in (OK, TOO_LARGE, NOT_MANAGER):
+            # The role couldn't be checked (Kobo down, a refused token): the data stays
+            # withdrawn until a poll confirms the role again.
+            result.status, result.error = NOT_MANAGER, p.last_error
         status_changed = p.status != result.status
+        if status_changed and NOT_MANAGER in (p.status, result.status):
+            # Open pages refetch: the note instead of the figures, or the figures again.
+            result.shown_changed = True
+        if result.status == NOT_MANAGER:
+            p.not_manager_since = p.not_manager_since or now
+            if now - p.not_manager_since >= NOT_MANAGER_PURGE and p.row_count:
+                await _purge(s, p)
+                result.shown_changed = True
+        elif result.status in (OK, TOO_LARGE):  # the role was checked, and holds
+            p.not_manager_since = None
         p.status, p.last_error, p.last_poll_at = result.status, result.error, now
         p.next_poll_at = next_at
         if result.status == OK:
@@ -306,3 +364,12 @@ async def _finish(
                 error=result.error,
             )
         )
+
+
+async def _purge(s: AsyncSession, p: Project) -> None:
+    """Forget a former owner or manager's copy of the data; if they get the role back,
+    the next poll reads it all again."""
+    for table in (Submission, FormVersion):
+        await s.execute(delete(table).where(table.project_id == p.id))
+    p.cursor, p.row_count, p.runs_since_reconcile = 0, 0, 0
+    p.deployed_version_id = p.last_submission_time = None

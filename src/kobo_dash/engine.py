@@ -136,14 +136,18 @@ def matches(row: Row, c: specs.Condition, form: forms.Form) -> bool:
     }[c.op]
 
 
-def _filter_test(f: specs.FilterDef, value: Any, form: forms.Form) -> Callable[[Row], bool]:
-    q = form.get(f.field)
+def _filter_test(
+    f: specs.FilterDef, value: Any, form: forms.Form, field: str | None = None
+) -> Callable[[Row], bool]:
+    """`field`: the one the filter tests on this dataset (spec.filter_field)."""
+    xpath = field or f.field
+    q = form.get(xpath)
     if f.kind == "select":
         wanted = {str(v) for v in (value if isinstance(value, list) else [value])}
         multiple = q is not None and q.kind == forms.SELECT_MULTIPLE
 
         def test(row: Row) -> bool:
-            v = raw(row, f.field)
+            v = raw(row, xpath)
             got = set(names(v)) if multiple else {str(v)} if answered(v) else set()
             return bool(got & wanted)
 
@@ -156,7 +160,7 @@ def _filter_test(f: specs.FilterDef, value: Any, form: forms.Form) -> Callable[[
             raise BadFilter(f"Filter {f.id} takes dates as YYYY-MM-DD.")
 
         def test(row: Row) -> bool:
-            d = day(raw(row, f.field))
+            d = day(raw(row, xpath))
             return d is not None and lo <= d <= hi
 
         return test
@@ -164,7 +168,7 @@ def _filter_test(f: specs.FilterDef, value: Any, form: forms.Form) -> Callable[[
     hi_n = number(value.get("max")) if value.get("max") is not None else None
 
     def test(row: Row) -> bool:
-        n = number(raw(row, f.field))
+        n = number(raw(row, xpath))
         return n is not None and (lo_n is None or n >= lo_n) and (hi_n is None or n <= hi_n)
 
     return test
@@ -176,17 +180,21 @@ def select_rows(
     form: forms.Form,
     filters: dict[str, Any] | None = None,
     where: list[specs.Condition] | None = None,
+    dataset: str | None = None,
 ) -> list[Row]:
-    """The base conditions, then the viewer's filters, then the widget's own `where`."""
+    """The base conditions (on the spec's dataset only), then the viewer's filters
+    that reach `dataset` (default the spec's), then the widget's own `where`."""
+    dataset = dataset or spec.dataset
     by_id = {f.id: f for f in spec.filters}
     tests: list[Callable[[Row], bool]] = []
     for fid, value in (filters or {}).items():
         if fid not in by_id:
             raise BadFilter(f"There is no filter {fid!r}.")
-        if value in (None, "", [], {}):
+        field = spec.filter_field(by_id[fid], dataset)
+        if value in (None, "", [], {}) or field is None:
             continue
-        tests.append(_filter_test(by_id[fid], value, form))
-    conds = [*spec.base, *(where or [])]
+        tests.append(_filter_test(by_id[fid], value, form, field))
+    conds = [*(spec.base if dataset == spec.dataset else []), *(where or [])]
     return [r for r in rows if all(matches(r, c, form) for c in conds) and all(t(r) for t in tests)]
 
 
@@ -428,16 +436,20 @@ def bar(
         series = order[:MAX_SERIES]
         body["series"] = []
         per = {}
+        # An answer that isn't a choice (e.g. a code only one round used) is a 0 in
+        # the groups without it, as a choice is, not a missing (hidden-looking) value.
+        none: dict[str, dict[str, Any]] = {}
         for g in series:
             got = categories(groups[g], w.field, form, specs.BarOptions(top=None), min_n, tip=tip)
             per[g] = {c["name"]: c for c in got["categories"]}
+            none[g] = {"count": 0, "pct": _pct(0, got["n"]), "suppressed": None}
             slot = list(by_labels).index(g) if g in by_labels else len(by_labels) + order.index(g)
             body["series"].append(
                 {"name": g, "label": by_labels.get(g, g), "n": got["n"], "slot": slot}
             )
         for cat in body["categories"]:
             cat["segments"] = [
-                {k: per[g].get(cat["name"], {}).get(k) for k in ("count", "pct", "suppressed")}
+                {k: per[g].get(cat["name"], none[g]).get(k) for k in ("count", "pct", "suppressed")}
                 | {k: per[g][cat["name"]][k] for k in TIP_KEYS if k in per[g].get(cat["name"], {})}
                 | {"name": g}
                 for g in series
@@ -710,7 +722,9 @@ CROSS_TYPES = ("bar", "donut", "tiles", "choropleth")
 MAX_CROSS = 5
 
 
-def cross_conditions(spec: specs.Spec, form: forms.Form, cross: Any) -> list[specs.Condition]:
+def cross_conditions(
+    spec: specs.Spec, form: forms.Form | dict[str, forms.Form], cross: Any
+) -> list[specs.Condition]:
     """A viewer's cross-filter selections, [{field, value}], as conditions. Only fields
     the dashboard charts in a clickable widget are accepted, so a request can't filter
     by a question the dashboard doesn't show."""
@@ -729,7 +743,13 @@ def cross_conditions(spec: specs.Spec, form: forms.Form, cross: Any) -> list[spe
         if field not in shown:
             raise BadFilter(f"Can't cross-filter by {field!r}.")
         value = c["value"][:VALUE_CHARS]
-        q = form.get(field)
+        # With datasets, `form` is each one's: the first that charts the field says
+        # whether it is a select_multiple.
+        if isinstance(form, dict):
+            charted = sorted(spec.cross_datasets(field))
+            q = next((form[x].get(field) for x in charted if x in form), None)
+        else:
+            q = form.get(field)
         if value == MISSING:
             out.append(specs.Condition(field=field, op="missing"))
         elif q is not None and q.kind == forms.SELECT_MULTIPLE:
@@ -760,11 +780,21 @@ def compute(
         return about(w, rows, spec, form, language)
     if w.type == "custom":
         return custom(w, language)
+    if w.type == "references":  # views.page fills in the sources
+        return {"id": w.id, "type": "references", "title": text_for(w.title, language)}
+    if w.type == "narrative":  # it reads several datasets: views.page uses narrative.payload
+        raise ValueError("narratives are computed by narrative.payload")
+    dataset = spec.dataset_of(w)
     own = w.field if w.type in CROSS_TYPES else None
-    where = [*w.where, *(c for c in cross or [] if c.field != own)]
-    payload = _compute(w, rows, spec, form, filters, language, where, **table_args)
+    # A pick applies to widgets on the datasets that chart its field.
+    picks = [c for c in cross or [] if c.field != own and dataset in spec.cross_datasets(c.field)]
+    where = [*w.where, *picks]
+    payload = _compute(w, rows, spec, form, filters, language, where, dataset, **table_args)
     if own is not None and spec.cross_filter:
         payload["cross"] = own
+    unreached = [f.id for f in spec.filters if spec.filter_field(f, dataset) is None]
+    if unreached:
+        payload["not_filtered"] = unreached
     return payload
 
 
@@ -776,9 +806,10 @@ def _compute(
     filters: dict[str, Any] | None,
     language: str | None,
     where: list[specs.Condition],
+    dataset: str | None = None,
     **table_args: Any,
 ) -> dict[str, Any]:
-    chosen = select_rows(rows, spec, form, filters, where)
+    chosen = select_rows(rows, spec, form, filters, where, dataset)
     min_n = w.min_n or spec.min_n
     if w.type in ("bar", "donut", "tiles"):
         return bar(w, chosen, form, language, min_n)

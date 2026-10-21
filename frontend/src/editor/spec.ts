@@ -33,6 +33,25 @@ export type Field = {
   choices: { name: string; label: string }[];
 };
 export type Layer = { key: string; code_property: string; areas: number };
+/** A dataset as the editor gets it (editor.datasets_of): its fields, rows and data
+ * report (datasets.py), or why it can't be built yet. */
+export type DatasetInfo = {
+  id: string;
+  label: string;
+  fields?: Field[];
+  rows?: number;
+  report?: Record<string, any>;
+  /** The report as sentences (datasets.report_lines). */
+  lines?: string[];
+  error?: string;
+};
+export type Source = { alias: string; kind: "project" | "table"; name: string | null };
+export const MAIN = "main";
+
+/** The dataset a widget reads: its own, else the spec's default. */
+export function datasetOf(spec: Spec, w: WidgetSpec): string {
+  return w.dataset ?? spec.dataset ?? MAIN;
+}
 
 export const MAX_ROW = 6;
 export const SO = "select_one", SM = "select_multiple", NUMBER = "number", DATE = "date", TEXT = "text", GEO = "geo";
@@ -51,6 +70,8 @@ export const TYPES: TypeInfo[] = [
   { type: "map", label: "Point map", blurb: "Where submissions came from.", kinds: [GEO] },
   { type: "choropleth", label: "Area map", blurb: "Areas shaded by an answer.", kinds: [SO, TEXT] },
   { type: "text", label: "Text", blurb: "A heading or a note, in Markdown." },
+  { type: "narrative", label: "Narrative", blurb: "Text with live numbers and cited sources." },
+  { type: "references", label: "Sources", blurb: "The sources this page's narratives cite." },
   { type: "custom", label: "Custom HTML", blurb: "Your own HTML, in a sandbox." },
   { type: "image", label: "Image", blurb: "A photo you uploaded in the settings." },
   { type: "about", label: "About this data", blurb: "How many responses, as of when, what's left out." },
@@ -223,7 +244,7 @@ export function newWidget(type: string, fields: Field[], layers: Layer[], taken:
   const t = typeInfo(type);
   const w: WidgetSpec = { id: keep?.id ?? freshId(taken, "w"), type };
   if (keep?.title !== undefined) w.title = keep.title;
-  const base = !["text", "custom", "image", "about"].includes(type);
+  const base = !["text", "custom", "narrative", "references", "image", "about"].includes(type);
   if (base && keep) for (const k of ["note", "min_n", "where"]) if (keep[k] !== undefined) w[k] = keep[k];
   const tooltip = keepTooltip(keep?.tooltip, type);
   if (tooltip) w.tooltip = tooltip;
@@ -266,6 +287,13 @@ export function newWidget(type: string, fields: Field[], layers: Layer[], taken:
       w.image = keep?.image ?? "photo";
       w.alt = keep?.alt ?? "Describe what the image shows";
       delete w.title;
+      break;
+    case "references":
+      if (w.title === undefined) w.title = "Sources";
+      break;
+    case "narrative":
+      w.kind = keep?.kind ?? "synthesis";
+      w.body = keep?.body ?? keep?.markdown ?? "Write the text here.";
       break;
     case "custom":
       w.html = keep?.html ?? "<p>Hello from custom HTML.</p>";

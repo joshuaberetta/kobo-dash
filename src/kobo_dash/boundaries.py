@@ -141,6 +141,14 @@ async def keys(s: AsyncSession, d: Dashboard) -> dict[str, set[str]]:
     return {b.key: {b.code_property} for b in await layers(s, d)}
 
 
+async def codes(s: AsyncSession, d: Dashboard, key: str) -> set[str] | None:
+    """A layer's area codes, or None if there is no such layer."""
+    geojson = await geometry(s, d, key)
+    if geojson is None:
+        return None
+    return {str(f.get("code")) for f in geojson.get("features", []) if isinstance(f, dict)}
+
+
 async def remove(s: AsyncSession, d: Dashboard, key: str) -> bool:
     result = await s.execute(
         delete(Boundary).where(Boundary.dashboard_id == d.id, Boundary.key == key)

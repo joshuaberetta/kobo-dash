@@ -88,14 +88,19 @@ async def database():
 
 @pytest.fixture(autouse=True)
 async def clean(database):
-    from kobo_dash import db
+    from kobo_dash import db, views
 
     yield
+    # Ids restart with the tables below, so cached rows keyed by them would be another
+    # test's.
+    views.clear_caches()
     async with db.engine().begin() as c:
         await c.execute(
             text(
-                "TRUNCATE dashboard_images, boundaries, spec_revisions, poll_runs, submissions, "
-                "form_versions, dashboards, projects, kobo_credentials, owners, used_assertions "
+                "TRUNCATE narrative_citations, narrative_publications, evidence_findings, "
+                "evidence_sources, dashboard_images, boundaries, spec_revisions, "
+                "dashboard_sources, table_rows, tables, poll_runs, submissions, form_versions, "
+                "dashboards, projects, kobo_credentials, owners, used_assertions "
                 "RESTART IDENTITY"
             )
         )
