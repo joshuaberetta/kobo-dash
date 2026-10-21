@@ -77,7 +77,7 @@
 
 <section id="overview">
 <h2>Overview</h2>
-<p>KoboToolbox Dashboards hosts live dashboards of <a href="https://www.kobotoolbox.org">KoboToolbox</a> projects at <code>$url</code>. You design a dashboard with your AI assistant, through the <a href="$mcp_url">KoboToolbox MCP server</a>, or in this site's layout editor, or both. This site keeps a copy of the project's submissions, refreshed on the schedule you choose, and works out every chart and number from it.</p>
+<p>KoboToolbox Dashboards hosts live dashboards of <a href="https://www.kobotoolbox.org">KoboToolbox</a> projects at <code>$url</code>. You design a dashboard with your AI assistant, through the <a href="$mcp_url">KoboToolbox MCP server</a>, or in this site's layout editor, or both. This site keeps a copy of the project's submissions, refreshed on the schedule you choose, and works out every chart and number from it. Your assistant can also research other sources and write cited text about them beside your numbers (see <a href="#narratives">Desk research and narratives</a>).</p>
 <p>Dashboards work with projects on the Global server (<code>kf.kobotoolbox.org</code>) and the EU server (<code>eu.kobotoolbox.org</code>), and only for projects you own, or have <strong>Manage project</strong> permission on.</p>
 </section>
 
@@ -212,6 +212,7 @@
 <section id="narratives">
 <h2>Desk research and narratives</h2>
 <p>Your assistant can research other sources for a dashboard, set them beside the survey's numbers, and write text about both, with citations. It does the research with its own tools and model (web search, pages it opens, files you give it); this site stores what it finds, checks it, and shows it. The <strong>Desk review for a dashboard</strong> prompt in your client walks it through.</p>
+<figure><img src="/static/home/narratives.jpg" width="1280" height="900" alt="A dashboard page: a share of 55.6% with another source's 60.0% under it, a bar chart with a tick at that 60% on the Swimming bar, a cited synthesis paragraph whose numbers are filled from the data, an author's assessment marked Partly consistent, and a Sources block listing each source with the quoted passage behind each numbered finding."></figure>
 <ul>
   <li><strong>Your evidence library.</strong> Each source (the organisation, title, link and the date it was read) and the findings taken from it: a claim, the passage it quotes word for word, and where in the document. <strong>Every figure in a claim must be a figure in its quote</strong>, so a rounded or invented number is refused, in any language (“4,1 millones” backs “4.1 million”). Check and archive them on the admin page's <a href="$url/admin/evidence">Evidence page</a>.</li>
   <li><strong>Narratives.</strong> The survey's numbers in the text are placeholders filled from the live data, over all responses. A source's figures appear only with a citation, numbered, with the source, its quote and a link under the text or in a <strong>Sources</strong> block. Any other number is flagged before it can be published. A text can be about the survey, about the sources, both, or the author's own assessment of how they compare, with a verdict you choose.</li>
@@ -219,6 +220,8 @@
   <li><strong>Drafts, then publishing.</strong> Viewers see a text only once it is published. The assistant shows you how it reads, sources included, and publishes when you say so; or publish it yourself in the dashboard's settings. Viewers keep that text, its numbers up to date, until it is published again or withdrawn.</li>
   <li><strong>When the data moves.</strong> If new submissions move its numbers (a share by 5 points, another number by 20%), or a source it cites is edited, the text is flagged for review. Viewers see when it was written and how many responses there were then, or, if you choose, don't see it until you've read it again.</li>
 </ul>
+<p>Each widget's numbers come from its own dataset when a dashboard combines projects (see <a href="#combining">Combining projects</a>), and so do the placeholders that name it.</p>
+<figure><img src="/static/home/evidence.jpg" width="1100" height="760" alt="The Evidence page: a source with its organisation, publication date, the day it was read and its link, and under it each finding's claim in English and Spanish, the quoted passage, its page, value, area and theme, with Archive and Delete."></figure>
 </section>
 
 <section id="editor">
