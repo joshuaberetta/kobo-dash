@@ -871,3 +871,60 @@ def check(
         found[d.id] = built.form
     problems += specs.check(spec, None, boundaries, found)
     return problems, found
+
+
+def report_lines(report: dict[str, Any] | None) -> list[str]:
+    """A data report as short sentences for the owner (the editor's Data panel and the
+    settings page): what to know before trusting the numbers."""
+    if not report:
+        return []
+
+    def n(count: int, one: str, many: str | None = None) -> str:
+        return f"{count} {one if count == 1 else many or one + 's'}"
+
+    def values(xs: list[dict[str, Any]]) -> str:
+        return ", ".join(f"{x['value']} ({x['count']})" for x in xs[:5])
+
+    out = []
+    inputs = report.get("inputs") or {}
+    if len(inputs) > 1:
+        out.append("Rows per input: " + ", ".join(f"{k} {c}" for k, c in inputs.items()) + ".")
+    for alias, missing in (report.get("missing_fields") or {}).items():
+        more = " …" if len(missing) > 5 else ""
+        out.append(f"Not in {alias}: {', '.join(missing[:5])}{more}.")
+    for alias in report.get("withdrawn") or []:
+        out.append(f"{alias} isn't read: you no longer own or manage it.")
+    for st in report.get("steps") or []:
+        op = st.get("op")
+        if op == "recode" and st.get("uncovered_rows"):
+            out.append(
+                f"{st['field']}: {n(st['uncovered_rows'], 'answer')} the recode didn't cover: "
+                f"{values(st['uncovered'])}."
+            )
+        elif op == "cast" and st.get("unread_rows"):
+            out.append(
+                f"{st['field']}: {n(st['unread_rows'], 'value')} couldn't be read as "
+                f"{st['to']}: {values(st['unread'])}."
+            )
+        elif op == "where" and st.get("dropped"):
+            out.append(f"{n(st['dropped'], 'row')} left out by a condition.")
+        elif op == "dedupe" and st.get("removed"):
+            out.append(
+                f"{n(st['removed'], 'duplicate row')} merged "
+                f"({n(st['keys_repeated'], 'key')} seen more than once)."
+            )
+        elif op == "lookup":
+            line = f"Linked to {st['dataset']}: {st.get('matched_pct') or 0}% matched"
+            if st.get("unmatched"):
+                line += (
+                    f"; {st['unmatched']} not found (e.g. {', '.join(st['unmatched_samples'][:3])})"
+                )
+            if st.get("ambiguous"):
+                line += f"; {n(st['ambiguous'], 'row')} with a key found twice there"
+            out.append(line + ".")
+        elif op == "rollup" and st.get("orphans"):
+            out.append(
+                f"{n(st['orphans'], 'row')} of {st['dataset']} belong to no row here "
+                f"(e.g. {', '.join(st['orphan_samples'][:3])})."
+            )
+    return out

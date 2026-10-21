@@ -1,6 +1,6 @@
 # Several sources in one dashboard: joins, rounds and uploaded tables — Plan
 
-Status: **steps 1–5 of 6 done** (2026-10-21), each on a branch from the one before: `sources`, `datasets`, `joins`, `tables` and `aids` here, and `dash-sources`, `dash-datasets`, `dash-joins`, `dash-tables` and `dash-aids` in kobo-mcp. Step 5's chat-level check is still to be run by hand (see its entry). `dashboards-plan.md` points here from "Later".
+Status: **all 6 steps built** (2026-10-21), each on a branch from the one before: `sources`, `datasets`, `joins`, `tables`, `aids` and `datasets-editor` here, and `dash-sources`, `dash-datasets`, `dash-joins`, `dash-tables` and `dash-aids` in kobo-mcp (step 6 changed nothing there). One check is left, to run by hand: step 5's chat (see its entry). None of it is merged or deployed yet. `dashboards-plan.md` points here from "Later".
 
 Progress:
 - **Step 1, sources: done** (2026-10-19).
@@ -125,6 +125,30 @@ Progress:
   - **Found and changed while building:**
     - **Small samples make fields look unique:** on 3 rows, `hours` was a key candidate. Decimal and range questions are now never key candidates, and a source with under 20 rows gets a `caution` on each.
     - **Averages aren't split by round:** a KPI has no `by`. The generated layout says so and points to the Round filter.
+- **Step 6, editor and docs: done** (2026-10-21), on branch `datasets-editor`.
+  - Built:
+    - The editor's load and preview return each dataset with its fields, rows and report (`editor.datasets_of`), and the dashboard's sources.
+    - The Inspector has a **Dataset** choice when there are several. The question pickers show that dataset's fields; main's also include the draft's top-level calculated fields at once, as before.
+    - A **Data** section in the page panel:
+      - the default dataset;
+      - each dataset with its rows, report sentences, or why it can't be built;
+      - "Edit" opens its definition as JSON (Advanced);
+      - "Add a dataset" starts one that appends every source;
+      - "Remove" takes a dataset out.
+    - `datasets.report_lines`, the report as sentences, shared by the editor and the settings page's new **Data** card (`views.dataset_reports`), which shows only when the layout defines datasets.
+    - The homepage's "Combining projects" section, with an editor bullet, an example prompt, and limit rows for combining and tables. The repeat-group limit now points to datasets.
+  - **Tests:** kobo-dash has 522 unit tests (`report_lines` for rounds and joins) and 12 browser tests. `tests/browser/test_datasets_editor_browser.py` checks the editor and the settings page, and its screenshots were checked.
+  - **Acceptance: passed, 2026-10-21.** In Chromium, a bar on the first project (2 regions) was switched to the rounds dataset (3 regions), then to the merged water question (6 answers, Borehole 3). The Data panel reported "1 answer the recode didn't cover: well (1)". Adding `"well": "borehole"` to the recode as JSON made the bar 5 answers with Borehole 4, and the line went away. The save stored the widget's dataset and the recode, and the settings page's Data card showed the same report.
+  - **Not built:**
+    - a visual step builder ("Later");
+    - a choice-labels editor for tables (step 4 notes it; `set_table_columns` covers it);
+    - the editor previewing a dataset other than through its widgets.
+
+## What is left
+
+- **Step 5's chat check,** by hand, in Claude or another MCP client (see step 5).
+- **Merging** the branches, in order. Then deploying: migrations `0007` and `0008` run in the pre-deploy job, and the step 1 migration drops `dashboards.project_id` and `asset_uid`, so kobo-mcp must be deployed with it, since its tools read `sources`.
+- **⚠ Memory** on the staging instance size, with large datasets (see "Computation and caching").
 
 Asked for (2026-10-19):
 - a dashboard can draw on **more than one Kobo project**;

@@ -294,6 +294,31 @@ def _source_line(x) -> str:
     )
 
 
+def _data_card(reports: list, a: str) -> str:
+    """The layout's datasets and what each found in the data (datasets.report_lines)."""
+    if not reports:
+        return ""
+    items = "".join(
+        f"<li><div><b>{esc(r['label'])}</b> <span class='hint'>{esc(r['id'])} · "
+        + (esc(r["error"]) if "error" in r else f"{r['rows']} rows")
+        + "</span>"
+        + (
+            "<ul class='report'>" + "".join(f"<li>{esc(x)}</li>" for x in r["lines"]) + "</ul>"
+            if r.get("lines")
+            else ""
+        )
+        + "</div></li>"
+        for r in reports
+    )
+    return f"""<section class="card" id="data">
+<h2>Data</h2>
+<p class="hint">The layout's datasets combine its projects and tables. Here is what each
+found in the data: check it before trusting the numbers. Change them in the
+<a href="{a}/layout">layout editor</a>'s Data panel, or ask your assistant.</p>
+<ul class="rows">{items}</ul>
+</section>"""
+
+
 def _projects_line(d) -> str:
     names = [
         esc(x.project.name or x.project.asset_uid) if x.project else esc(f"table {x.table.key}")
@@ -346,6 +371,7 @@ SECTIONS = (
     ("access", "Who can see it"),
     ("updates", "Updates"),
     ("sources", "Projects"),
+    ("data", "Data"),
     ("presentation", "Presentation and data"),
     ("branding", "Logo and map layers"),
     ("history", "History"),
@@ -373,6 +399,7 @@ async def dashboard_page(
                     f = None
             checked = (await views.check(s, d, spec))[1] if spec is not None else {}
             library = await tables.library(s, owner.id)
+            reports = await views.dataset_reports(s, d, spec) if spec is not None else []
             revs = await settings.revisions(s, d)
             layers = await boundaries.layers(s, d)
     except _NotSignedIn:
@@ -542,6 +569,7 @@ async def dashboard_page(
     toc = "".join(
         f"<a href='#{k}'{' class=danger' if k == 'delete' else ''}>{esc(label)}</a>"
         for k, label in SECTIONS
+        if k != "data" or reports
     )
     view_link = (
         f"<a class='btn' href='{esc(view)}' target='_blank' rel='noopener'>Open ↗</a>"
@@ -636,6 +664,7 @@ async def dashboard_page(
 </section>
 
 {_sources(d, a, h, library)}
+{_data_card(reports, a)}
 
 <section class="card" id="presentation">
 <h2>Presentation and data</h2>

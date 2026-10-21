@@ -603,3 +603,21 @@ async def describe_sources(s: AsyncSession, d: Dashboard) -> dict[str, Any]:
             describe.Source(x.alias, "project", p.name, f, await rows(s, p) if readable else None)
         )
     return describe.describe(found)
+
+
+async def dataset_reports(s: AsyncSession, d: Dashboard, spec: specs.Spec) -> list[dict[str, Any]]:
+    """Each defined dataset's rows and report as sentences (datasets.report_lines), or
+    why it can't be built: the settings page's Data card."""
+    out = []
+    for x in spec.datasets:
+        label = engine.text_for(x.label, spec.language) if x.label else None
+        item: dict[str, Any] = {"id": x.id, "label": label or x.id}
+        try:
+            got = await data(s, d, spec, spec.language, only=[x.id])
+        except NotReady as exc:
+            item["error"] = str(exc)
+        else:
+            item["rows"] = len(got.rows[x.id])
+            item["lines"] = datasets.report_lines(got.reports[x.id])
+        out.append(item)
+    return out

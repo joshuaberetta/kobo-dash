@@ -539,7 +539,7 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
 - Private Kobo instances (out of scope for now, per the decision table).
 - Weights. (Calculated fields: done, see "Built after the steps"; more kinds as needed.)
 - Full repeat support: comes with datasets, see the next item.
-- **Several sources per dashboard** (joins on a shared id, appended rounds, cleaning steps, uploaded CSV tables): `plans/datasets-plan.md` (2026-10-19). Step 1 (sources, and managers as well as owners) is built; "Who owns a dashboard", "Polling" and "Data model" above say what changed.
+- **Several sources per dashboard** (joins on a shared id, appended rounds, cleaning steps, uploaded CSV tables): built in `plans/datasets-plan.md` (2026-10-19 to 2026-10-21), including managers as well as owners; "Who owns a dashboard", "Polling" and "Data model" above say what changed.
 - A photo gallery from attachments.
 
 ## Open questions

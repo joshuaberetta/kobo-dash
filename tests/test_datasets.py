@@ -353,3 +353,15 @@ def test_the_other_steps():
     keep = {"id": "k", "from": [{"source": "r2"}], "steps": [{"op": "keep", "fields": ["hh_id"]}]}
     kept = build(keep).form.questions
     assert [x for x in kept if not x.startswith("_")] == ["hh_id"]
+
+
+def test_report_lines():
+    lines = datasets.report_lines(build().report)
+    assert lines == [
+        "Rows per input: main 5, r2 5.",
+        "Not in main: test.",
+        "water_source: 1 answer the recode didn't cover: well (1).",
+        "1 row left out by a condition.",
+        "1 duplicate row merged (1 key seen more than once).",
+    ]
+    assert datasets.report_lines(None) == []

@@ -28,6 +28,25 @@ export type Field = {
   choices: { name: string; label: string }[];
 };
 export type Layer = { key: string; code_property: string; areas: number };
+/** A dataset as the editor gets it (editor.datasets_of): its fields, rows and data
+ * report (datasets.py), or why it can't be built yet. */
+export type DatasetInfo = {
+  id: string;
+  label: string;
+  fields?: Field[];
+  rows?: number;
+  report?: Record<string, any>;
+  /** The report as sentences (datasets.report_lines). */
+  lines?: string[];
+  error?: string;
+};
+export type Source = { alias: string; kind: "project" | "table"; name: string | null };
+export const MAIN = "main";
+
+/** The dataset a widget reads: its own, else the spec's default. */
+export function datasetOf(spec: Spec, w: WidgetSpec): string {
+  return w.dataset ?? spec.dataset ?? MAIN;
+}
 
 export const MAX_ROW = 6;
 export const SO = "select_one", SM = "select_multiple", NUMBER = "number", DATE = "date", TEXT = "text", GEO = "geo";

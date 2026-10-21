@@ -372,3 +372,11 @@ async def test_joins_through_the_api(client, linked):
     reports = {x["id"]: x["report"] for x in details["datasets"]}
     lookup = next(s for s in reports["households"]["steps"] if s["op"] == "lookup")
     assert lookup["matched_pct"] == 40.0
+
+
+def test_join_report_lines():
+    lines = datasets.report_lines(build_all()["households"].report)
+    assert lines == [
+        "Linked to registry: 40.0% matched; 2 not found (e.g. HH03, HH05); 1 row with a key "
+        "found twice there."
+    ]

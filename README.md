@@ -33,7 +33,7 @@ Built so far:
   `tooltip` picks its rows and adds values worked out per mark, such as the average age
   of those who chose an answer (`engine.tips`, `frontend/src/tips.ts`,
   [`plans/tooltips-plan.md`](plans/tooltips-plan.md)).
-- **Several sources** ([`plans/datasets-plan.md`](plans/datasets-plan.md), steps 1–5 of 6
+- **Several sources** ([`plans/datasets-plan.md`](plans/datasets-plan.md), all 6 steps
   done): a dashboard reads several projects (`dashboard_sources`), owned or managed in
   Kobo; each poll checks the role (`poller.may_read`). Datasets (`datasets.py`) append
   them as rounds and clean them in typed steps (rename, recode, cast, dedupe, …), read
@@ -41,7 +41,8 @@ Built so far:
   report for the owner. Owners upload CSV tables to a library (`tables.py`,
   `tables_admin.py`, `/admin/tables/…`), which dashboards read like projects.
   `describe.py` tells the owner's agent how sources' fields line up and which ids could
-  link them, before it builds datasets.
+  link them, before it builds datasets. The editor picks a widget's dataset and shows
+  each dataset's report in its Data panel, as the settings page does.
 
 ## Develop
 
