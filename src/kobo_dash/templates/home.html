@@ -61,6 +61,7 @@
     <li><a href="#filtering">Filters and cross-filtering</a></li>
     <li><a href="#editor">Layout editor</a></li>
     <li><a href="#styles">Styles</a></li>
+    <li><a href="#stories">Stories</a></li>
     <li><a href="#sharing">Sharing</a></li>
     <li><a href="#live">Live updates</a></li>
     <li><a href="#exposure">What viewers see</a></li>
@@ -116,6 +117,8 @@
   <li><q>When someone hovers over a district, show the average household size and the share of households headed by a woman.</q><small><code>update_dashboard</code></small></li>
   <li><q>Only count approved submissions, and hide groups smaller than 5.</q><small><code>update_dashboard</code></small></li>
   <li><q>Give the dashboard the ocean style, always in dark mode.</q><small><code>update_dashboard</code></small></li>
+  <li><q>Turn the dashboard into a story for our donors. Show me the outline first.</q><small><code>get_dashboard</code>, <code>generate_dashboard_layout</code>, <code>update_dashboard</code></small></li>
+  <li><q>In the water chapter, zoom the map to the three counties with most answers, one step each.</q><small><code>update_dashboard</code></small></li>
   <li><q>Make it public, but first tell me what it shows as written.</q><small><code>get_dashboard</code>, <code>set_dashboard_settings</code></small></li>
   <li><q>What does the dashboard show right now? Summarise it for my report.</q><small><code>get_dashboard_data</code></small></li>
   <li><q>Undo the last change to the layout.</q><small><code>list_dashboard_revisions</code>, <code>revert_dashboard</code></small></li>
@@ -140,9 +143,12 @@
     <tr><td>Point map</td><td>Where submissions came from, grouped to about 1 km by default, on an OpenStreetMap street map.</td></tr>
     <tr><td>Area map</td><td>Areas shaded by how many answers name them, from a map layer of your areas.</td></tr>
     <tr><td>Text</td><td>Headings and notes, in Markdown.</td></tr>
-    <tr><td>Custom HTML</td><td>Your own design, in a sandbox, fed with the numbers of the widgets it names and the page's colours, so it can match the style.</td></tr>
+    <tr><td>Custom HTML</td><td>Your own design, in a sandbox, fed with the numbers of the widgets it names and the page's colours, so it can match the style. In a story, it's also told each step as the reader gets there.</td></tr>
+    <tr><td>Image</td><td>A photo you uploaded in the settings, with its alt text, a caption and a credit.</td></tr>
+    <tr><td>About this data</td><td>Where the numbers come from, written out: how many submissions are counted and which are left out, as of when, how often it's updated, the smallest group shown, and what the calculated fields mean.</td></tr>
   </tbody>
 </table></div>
+<p>Every chart and number can have a <strong>subtitle</strong>, its point in a line above it; text can be a lede, a callout, a caveat or a pull quote.</p>
 <p><strong>Tooltips:</strong> hovering a bar, slice, tile, area or dot shows its numbers. You can choose which ones, and in what order, rename them (“households” instead of “respondents”), or turn the tooltip off. You can also add up to 4 values worked out from that mark's own submissions, such as the average age of those who chose an answer or the share of women in each district. The extra values are also columns in the chart's Table tab, and groups smaller than the minimum group size are hidden.</p>
 <p>Any widget can have its own conditions (only adults, only the north) and a minimum group size. A dashboard can have several pages, shown as tabs, and its own title, logo, <a href="#styles">style</a>, light or dark mode, accent colour and default language. Viewers can switch between the form's languages.</p>
 </section>
@@ -221,6 +227,21 @@
 </ul>
 </section>
 
+<section id="stories">
+<h2>Stories</h2>
+<p>A dashboard can also read as a <strong>story</strong>: one scrolling page instead of tabs, like a news explainer. Its pages become chapters under a cover, and in a scrolly section a chart or map stays pinned while short passages of text scroll past it, each one changing what it shows.</p>
+<figure><img src="/static/home/story.jpg" width="1280" height="760" alt="A story's scrolly section: a step's text on the left reads “Golf and tennis follow”, and beside it the bar chart of sports played has Golf and Tennis marked and Swimming dimmed."><figcaption>A scrolly section, at its second step.</figcaption></figure>
+<ul>
+  <li><strong>Chapters.</strong> A cover with a standfirst, a byline, a date and optionally a photo; a chapter list that follows the reader and a progress bar; links to any chapter or step. Rows can run at reading width, wide or edge to edge.</li>
+  <li><strong>Steps.</strong> Each step shows one of the section's charts and highlights answers: the most common ones (which follow the data), the ones you name, a range of a histogram or timeline, or areas of a map. A step can move a map to an area or a box and back, easing between views.</li>
+  <li><strong>Live, and honest about it.</strong> The numbers follow the data like any dashboard's, so write steps in words and let the charts show the numbers: a typed number would stay as written, and the editor flags it. Readers who arrive as data comes in see it update without losing their place.</li>
+  <li><strong>Filters live in an explore chapter,</strong> laid out as a dashboard. Every other chapter shows all the data, so what its text says stays true.</li>
+  <li><strong>For everyone.</strong> On a phone the chart sits across the top with the text below it. <strong>Read as a list</strong> shows each step with its chart in that state, which is also how a story prints. Screen readers hear what each step changed, and reduced motion turns off the fades and map moves.</li>
+  <li><strong>Make one</strong> in the <a href="#editor">layout editor</a> (Format: Story; then <strong>Add a scrolly section</strong>), or ask your assistant: the <strong>Write a story from a dashboard</strong> prompt has it propose an outline for you to approve first. Switching back to a dashboard keeps everything.</li>
+  <li><strong>Images</strong> are uploaded in the dashboard's settings, under <strong>Images</strong>. Each is re-encoded on upload, so what the camera recorded, a phone photo's location included, isn't kept. A public story's link preview shows its cover photo.</li>
+</ul>
+</section>
+
 <section id="sharing">
 <h2>Sharing</h2>
 <ul>
@@ -255,10 +276,10 @@
   <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
   <tbody>
     <tr><td><code>create_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Make a dashboard of a project you own: shows what it will share first, then shares it view-only with your dashboard account and lays it out.</td></tr>
-    <tr><td><code>generate_dashboard_layout</code> <span class="tag tag--write">Changes</span></td><td>Replace a layout with one made from the form, for all questions or some.</td></tr>
+    <tr><td><code>generate_dashboard_layout</code> <span class="tag tag--write">Changes</span></td><td>Replace a layout with one made from the form, for all questions or some, or with a <a href="#stories">story</a>'s outline.</td></tr>
     <tr><td><code>get_dashboard</code></td><td>A dashboard's settings, data status, layout, problems against the form and what it shows as written.</td></tr>
     <tr><td><code>list_dashboards</code></td><td>Your dashboards, with their links and access.</td></tr>
-    <tr><td><code>update_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Add, change, move or remove widgets, pages, filters and calculated fields; set the style.</td></tr>
+    <tr><td><code>update_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Add, change, move or remove widgets, pages, filters and calculated fields; set the style; make it a story, with its chapters, scrolly sections and steps.</td></tr>
     <tr><td><code>set_dashboard_settings</code> <span class="tag tag--write">Changes</span></td><td>Make it public, password-protected or offline; how often it checks for new data.</td></tr>
     <tr><td><code>fetch_dashboard_boundaries</code> <span class="tag tag--write">Changes</span></td><td>Get a country's regions or districts as a map layer.</td></tr>
     <tr><td><code>refresh_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Check KoboToolbox for new data now.</td></tr>
@@ -282,6 +303,8 @@
     <tr><td>Questions in repeat groups</td><td>Not supported yet</td></tr>
     <tr><td>Map layers</td><td>5000 areas each; uploads under 3 MB; up to 10 countries per fetched layer</td></tr>
     <tr><td>Logo</td><td>PNG, JPEG or WebP, under 200 KB</td></tr>
+    <tr><td>Images</td><td>JPEG, PNG or WebP, under 5 MB; 20 per dashboard; stored at 2400 px at most</td></tr>
+    <tr><td>Scrolly sections</td><td>6 charts and 20 steps each</td></tr>
     <tr><td>Cross-filtering</td><td>One pick per question, 5 at a time</td></tr>
     <tr><td>Password attempts</td><td>10 per 10 minutes from one place; a correct one lasts 7 days on that browser</td></tr>
     <tr><td>Signing in here</td><td>12 hours, then sign in again</td></tr>

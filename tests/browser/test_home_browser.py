@@ -93,4 +93,16 @@ async def test_retake_the_homepage_screenshots(server, kobo):  # noqa: F811
         await page.locator("fieldset.styles").screenshot(
             path=str(IMAGES / "styles.jpg"), type="jpeg", quality=80
         )
+
+        # A story: the sports survey's tour, at its second step.
+        from tests.browser.test_story_browser import STORY, _to_step
+
+        async with db.session() as s:
+            await views.save_spec(s, await s.get(Dashboard, d.id), STORY, "mcp")
+        await page.set_viewport_size({"width": 1280, "height": 760})
+        await page.goto(f"{server}/d/{d.slug}")
+        await _to_step(page, "others")
+        await page.mouse.move(0, 0)
+        await page.wait_for_timeout(1200)
+        await page.screenshot(path=str(IMAGES / "story.jpg"), type="jpeg", quality=72)
         await browser.close()
