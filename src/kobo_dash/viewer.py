@@ -3,6 +3,7 @@
 - GET  /d/{slug}            the app shell, the password page, or a 404 when offline
 - POST /d/{slug}/password   checks the password, sets the viewer cookie
 - GET  /api/d/{slug}/page   a page's widget payloads (views.page)
+- GET  /api/d/{slug}/story  every chapter of a story at once (views.story)
 - GET  /api/d/{slug}/widgets/{id}/rows   a table page
 - GET  /api/d/{slug}/version            data_version and spec revision (the fallback)
 - GET  /api/d/{slug}/events             Server-Sent Events: data, layout, status, auth
@@ -115,7 +116,38 @@ async def show(request: Request) -> Response:
         return _password_page(d)
     if not SHELL.is_file():
         return _plain(d.title, "<p>The viewer hasn't been built (npm run build).</p>", 503)
-    return HTMLResponse(SHELL.read_text(), headers=_headers(d))
+    return HTMLResponse(await _shell(d), headers=_headers(d))
+
+
+async def _shell(d: Dashboard) -> str:
+    """The built shell with the dashboard's title, its format (so a story's first
+    request is /story) and, for public dashboards only, share-card tags: a password or
+    offline dashboard's link preview shows nothing but the page's name."""
+    try:
+        async with db.session() as s:
+            spec, _ = await views.current_spec(s, d)
+    except views.NotReady:
+        spec = None
+    lang = spec.language if spec else None
+    title = (engine.text_for(spec.title, lang) if spec else None) or d.title
+    fmt = spec.format if spec else "dashboard"
+    head = [f'<meta name="kd-format" content="{fmt}">']
+    if access.effective(d) == "public":
+        dek = engine.text_for(spec.story.dek, lang) if spec and spec.story else None
+        url = f"{get_settings().public_url.rstrip('/')}/d/{d.slug}"
+        tags = {
+            "og:title": title,
+            "og:type": "article" if fmt == "story" else "website",
+            "og:url": url,
+            "og:site_name": "KoboToolbox dashboards",
+            "og:description": dek,
+        }
+        head += [f'<meta property="{k}" content="{esc(v)}">' for k, v in tags.items() if v]
+        head.append('<meta name="twitter:card" content="summary">')
+        if dek:
+            head.append(f'<meta name="description" content="{esc(dek)}">')
+    html = SHELL.read_text().replace("<title>Dashboard</title>", f"<title>{esc(title)}</title>")
+    return html.replace("</head>", "\n".join(head) + "\n</head>", 1)
 
 
 async def password(request: Request) -> Response:
@@ -196,6 +228,19 @@ async def page(request: Request) -> JSONResponse:
         return _error(409, str(exc))
     except engine.BadFilter as exc:
         return _error(400, str(exc))
+    return JSONResponse(body, headers=_JSON)
+
+
+async def story(request: Request) -> JSONResponse:
+    d = await _viewable(request)
+    if isinstance(d, JSONResponse):
+        return d
+    try:
+        async with db.session() as s:
+            body = await views.story(s, d, request.query_params.get("language"))
+        body = {**body, "logo": settings.logo_url(d), "basemap": get_settings().basemap}
+    except views.NotReady as exc:
+        return _error(409, str(exc))
     return JSONResponse(body, headers=_JSON)
 
 

@@ -9,6 +9,7 @@ shared: callers must not change them.
 
 import json
 from collections import OrderedDict
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -118,12 +119,12 @@ async def save_spec(
     the deployed form (empty if it fits, or if the form isn't known yet). Raises
     pydantic.ValidationError for a spec that isn't valid at all."""
     spec = specs.parse(raw)
-    problems: list[str] = []
+    problems: list[str] = specs.story_problems(spec)
     project = await s.get(Project, d.project_id) if d.project_id else None
     if project is not None:
         content = await form_content(s, project)
         if content is not None:
-            problems = specs.check(
+            problems = specs.check(  # (story_problems included)
                 spec, forms.build(content, spec.language), await boundaries.keys(s, d)
             )
     rev = SpecRevision(dashboard_id=d.id, spec=spec.dump(), author=author, note=note)
@@ -187,6 +188,111 @@ def _version(spec: specs.Spec, rev_id: int | None, w: Any) -> Any:
     return ["draft", w.model_dump(mode="json"), wide]
 
 
+@dataclass
+class _Context:
+    """What computing a dashboard's widgets needs: the spec (saved or a draft), the
+    project, the form and rows with calculated fields, the language and the owner."""
+
+    spec: specs.Spec
+    rev_id: int | None
+    project: Project
+    form: forms.Form
+    data: list[engine.Row]
+    language: str | None
+    owner: str | None
+
+
+async def _context(
+    s: AsyncSession, d: Dashboard, language: str | None, draft: specs.Spec | None
+) -> _Context:
+    if draft is None:
+        spec, rev = await current_spec(s, d)
+        rev_id: int | None = rev.id
+    else:
+        spec, rev_id = draft, None
+    project = await s.get(Project, d.project_id) if d.project_id else None
+    if project is None:
+        raise NotReady("This dashboard has no project.")
+    f, data = await computed(s, d, project, spec, language or spec.language)
+    owner = await s.get(Owner, d.owner_id)
+    # f.language: the form's own name for the language ("es" -> "Español (es)").
+    return _Context(
+        spec=spec,
+        rev_id=rev_id,
+        project=project,
+        form=f,
+        data=data,
+        language=f.language,
+        owner=owner.username if owner else None,
+    )
+
+
+def _widget_rows(
+    c: _Context, d: Dashboard, chosen: specs.Page, filters: dict[str, Any] | None, cross: Any
+) -> tuple[list[list[dict[str, Any]]], list[dict[str, Any]]]:
+    """A page's widget payloads, row by row, and each row's id and width."""
+    spec, project, language = c.spec, c.project, c.language
+    picked = engine.cross_conditions(spec, c.form, cross)
+    selected = [x.model_dump(mode="json") for x in picked]
+
+    def one(w: Any) -> dict[str, Any]:
+        key = _key(
+            project.data_version, _version(spec, c.rev_id, w), filters or {}, language, selected
+        )
+        return _payloads.get_or(
+            key, lambda: engine.compute(w, c.data, spec, c.form, filters, language, picked)
+        )
+
+    widgets = []
+    for row in chosen.rows:
+        out_row = []
+        for w in row.widgets:
+            payload = one(w)
+            if w.type == "custom":
+                # The frame's URL changes with the spec revision, so a new HTML reloads it;
+                # its data is the payloads it uses (tables: their first page).
+                payload = {
+                    **payload,
+                    "frame": f"/frame/{d.slug}/{w.id}?r={c.rev_id}" if c.rev_id else None,
+                    "data": {u: one(spec.widget(u)) for u in w.uses},
+                }
+            out_row.append(payload)
+        widgets.append(out_row)
+    options = [{k: v for k, v in (("id", r.id), ("width", r.width)) if v} for r in chosen.rows]
+    return widgets, options
+
+
+def _around(c: _Context, d: Dashboard) -> dict[str, Any]:
+    """What a page or a story carries besides its widgets."""
+    spec, project, language = c.spec, c.project, c.language
+    return {
+        "format": spec.format,
+        "title": engine.text_for(spec.title, language) or d.title,
+        "language": c.form.language,
+        "languages": c.form.languages,
+        "pages": [_page_meta(p, language) for p in spec.pages],
+        "filters": [_filter(fd, c.form, c.data, language) for fd in spec.filters],
+        "theme": house.payload(spec.theme),
+        "cross_filter": spec.cross_filter,
+        "owner": c.owner,
+        "data_version": project.data_version,
+        "spec_revision": c.rev_id,
+        "as_of": project.last_ok_at.isoformat() if project.last_ok_at else None,
+        "status": project.status,
+    }
+
+
+def _page_meta(p: specs.Page, language: str | None) -> dict[str, Any]:
+    out: dict[str, Any] = {"id": p.id, "title": engine.text_for(p.title, language)}
+    for key in ("kicker", "intro"):
+        value = engine.text_for(getattr(p, key), language)
+        if value:
+            out[key] = value
+    if p.explore:
+        out["explore"] = True
+    return out
+
+
 async def page(
     s: AsyncSession,
     d: Dashboard,
@@ -201,65 +307,35 @@ async def page(
 
     `draft` is an unsaved spec (the layout editor's preview): computed the same way,
     cached by its content rather than a revision, and with no frames for custom HTML."""
-    if draft is None:
-        spec, rev = await current_spec(s, d)
-        rev_id: int | None = rev.id
-    else:
-        spec, rev_id = draft, None
-    project = await s.get(Project, d.project_id) if d.project_id else None
-    if project is None:
-        raise NotReady("This dashboard has no project.")
-    f, data = await computed(s, d, project, spec, language or spec.language)
-    # The form's own name for the language ("es" -> "Español (es)"), for spec texts.
-    language = f.language
-    owner = await s.get(Owner, d.owner_id)
-    owner_name = owner.username if owner else None
-    chosen = next((p for p in spec.pages if p.id == page_id), None) if page_id else spec.pages[0]
+    c = await _context(s, d, language, draft)
+    pages = c.spec.pages
+    chosen = next((p for p in pages if p.id == page_id), None) if page_id else pages[0]
     if chosen is None:
         raise NotReady(f"There is no page {page_id!r}.")
+    rows, options = _widget_rows(c, d, chosen, filters, cross)
+    return {**_around(c, d), "page": chosen.id, "rows": rows, "row_options": options}
 
-    picked = engine.cross_conditions(spec, f, cross)
-    selected = [c.model_dump(mode="json") for c in picked]
 
-    def one(w: Any) -> dict[str, Any]:
-        key = _key(
-            project.data_version, _version(spec, rev_id, w), filters or {}, language, selected
-        )
-        return _payloads.get_or(
-            key, lambda: engine.compute(w, data, spec, f, filters, language, picked)
-        )
-
-    widgets = []
-    for row in chosen.rows:
-        out_row = []
-        for w in row.widgets:
-            payload = one(w)
-            if w.type == "custom":
-                # The frame's URL changes with the spec revision, so a new HTML reloads it;
-                # its data is the payloads it uses (tables: their first page).
-                payload = {
-                    **payload,
-                    "frame": f"/frame/{d.slug}/{w.id}?r={rev_id}" if rev_id else None,
-                    "data": {u: one(spec.widget(u)) for u in w.uses},
-                }
-            out_row.append(payload)
-        widgets.append(out_row)
-    return {
-        "title": engine.text_for(spec.title, language) or d.title,
-        "language": f.language,
-        "languages": f.languages,
-        "pages": [{"id": p.id, "title": engine.text_for(p.title, language)} for p in spec.pages],
-        "page": chosen.id,
-        "filters": [_filter(fd, f, data, language) for fd in spec.filters],
-        "rows": widgets,
-        "theme": house.payload(spec.theme),
-        "cross_filter": spec.cross_filter,
-        "owner": owner_name,
-        "data_version": project.data_version,
-        "spec_revision": rev_id,
-        "as_of": project.last_ok_at.isoformat() if project.last_ok_at else None,
-        "status": project.status,
+async def story(
+    s: AsyncSession, d: Dashboard, language: str | None = None, draft: specs.Spec | None = None
+) -> dict[str, Any]:
+    """Every chapter of a story at once (plans/story-plan.md, "Loading"), with no viewer
+    filters or cross-filters: an explore chapter refetches through page() when its
+    filters change. Works on a dashboard too, which is then read as one."""
+    c = await _context(s, d, language, draft)
+    chapters = []
+    for p in c.spec.pages:
+        rows, options = _widget_rows(c, d, p, None, None)
+        chapters.append({**_page_meta(p, c.language), "rows": rows, "row_options": options})
+    st = c.spec.story or specs.Story()
+    cover = {
+        "dek": engine.text_for(st.dek, c.language),
+        "byline": engine.text_for(st.byline, c.language),
+        "date": st.date,
+        "toc": st.toc,
+        "progress": st.progress,
     }
+    return {**_around(c, d), "story": cover, "chapters": chapters}
 
 
 def _filter(fd: specs.FilterDef, f: forms.Form, data: list[engine.Row], language: str | None):

@@ -6,6 +6,7 @@ conditions are typed, never free text. Unknown keys are refused, so a typo can't
 silently do nothing.
 """
 
+import re
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -119,6 +120,8 @@ class Measure(Strict):
 class Base(Strict):
     id: Id
     title: Text | None = None
+    # The figure's point in a line, above it (a story's takeaway; works in dashboards).
+    subtitle: Text | None = None
     note: Text | None = None
     # Hide groups smaller than this (plan: optional, off by default).
     min_n: Annotated[int, Field(ge=1, le=1000)] | None = None
@@ -346,9 +349,13 @@ class Custom(Strict):
 
 
 class TextBlock(Strict):
+    """Markdown. `style`: body (the default), lede (a larger opening), callout (a boxed
+    key finding), caveat (a side rule: what the numbers don't show) or quote."""
+
     id: Id
     type: Literal["text"]
     markdown: Text
+    style: Literal["body", "lede", "callout", "caveat", "quote"] | None = None
 
 
 Widget = Annotated[
@@ -473,17 +480,45 @@ Calculated = Annotated[
 
 
 class Row(Strict):
+    # In a story: an anchor (#id) and how wide the row runs: column (a reading
+    # measure), wide (the default) or full (edge to edge). A dashboard ignores both.
+    id: Id | None = None
+    width: Literal["column", "wide", "full"] | None = None
     widgets: Annotated[list[Widget], Field(min_length=1, max_length=6)]
 
 
 class Page(Strict):
+    """A tab of a dashboard, or a chapter of a story (plans/story-plan.md)."""
+
     id: Id
     title: Text | None = None
+    # A story's chapter label ("Chapter 2"), above the title.
+    kicker: Text | None = None
+    # A lede under the title (and under the tabs in a dashboard).
+    intro: Text | None = None
+    # A story chapter that viewers filter and cross-filter, laid out as a dashboard.
+    explore: bool = False
     rows: list[Row] = []
+
+
+DATE = r"^\d{4}(-\d{2}(-\d{2})?)?$"
+
+
+class Story(Strict):
+    """A story's cover and furniture; ignored when the format is dashboard."""
+
+    dek: Text | None = None  # the standfirst under the title
+    byline: Text | None = None
+    date: Annotated[str, Field(pattern=DATE)] | None = None  # YYYY, YYYY-MM or YYYY-MM-DD
+    toc: bool = True  # the sticky chapter nav
+    progress: bool = True  # the reading-progress bar
 
 
 class Spec(Strict):
     schema_: Literal[1] = Field(1, alias="schema")
+    # dashboard: tabs of grids. story: one scrolling page of chapters.
+    format: Literal["dashboard", "story"] = "dashboard"
+    story: Story | None = None
     title: Text | None = None
     language: str | None = None
     theme: Theme = Theme()
@@ -509,6 +544,9 @@ class Spec(Strict):
         pages = [p.id for p in self.pages]
         if len(set(pages)) != len(pages):
             raise ValueError("page ids must be unique")
+        anchors = [*pages, *(r.id for p in self.pages for r in p.rows if r.id)]
+        if len(set(anchors)) != len(anchors):
+            raise ValueError("row ids must be unique, and differ from the page ids")
         filters = [f.id for f in self.filters]
         if len(set(filters)) != len(filters):
             raise ValueError("filter ids must be unique")
@@ -591,6 +629,7 @@ def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None =
         if m.denominator:
             field(f"{where} (denominator)", m.denominator, {forms.NUMBER})
 
+    problems += story_problems(spec)
     for c in spec.base:
         field("base", c.field)
     for f in spec.filters:
@@ -627,4 +666,35 @@ def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None =
         )
         if layer and boundaries is not None and layer not in boundaries:
             problems.append(f"{where}: there is no boundary layer {layer!r}; upload it first.")
+    return problems
+
+
+# In-page links in markdown: [text](#id), to a page (chapter) or a row with an id.
+_ANCHOR = re.compile(r"\]\(#([^)\s]*)\)")
+
+
+def _texts(value: Text | None) -> list[str]:
+    if value is None:
+        return []
+    return [value] if isinstance(value, str) else list(value.values())
+
+
+def story_problems(spec: Spec) -> list[str]:
+    """What doesn't fit the format, and in-page links to nothing. They don't need the
+    form, so they're found even before the project is read."""
+    problems = []
+    if spec.format != "story":
+        problems += [
+            f"page {p.id}: `explore` works in a story only; a dashboard ignores it."
+            for p in spec.pages
+            if p.explore
+        ]
+    anchors = {p.id for p in spec.pages} | {r.id for p in spec.pages for r in p.rows if r.id}
+    for w in spec.widgets():
+        if w.type != "text":
+            continue
+        for text in _texts(w.markdown):
+            for target in _ANCHOR.findall(text):
+                if target not in anchors:
+                    problems.append(f"widget {w.id}: the link #{target} goes to no page or row.")
     return problems

@@ -235,9 +235,10 @@ def scale_order(form: forms.Form, xpath: str, order: list[str] | None) -> list[s
 
 def _envelope(w: Any, language: str | None, **body: Any) -> dict[str, Any]:
     out = {"id": w.id, "type": w.type, "title": text_for(getattr(w, "title", None), language)}
-    note = text_for(getattr(w, "note", None), language)
-    if note:
-        out["note"] = note
+    for key in ("subtitle", "note"):
+        value = text_for(getattr(w, key, None), language)
+        if value:
+            out[key] = value
     tooltip = getattr(w, "tooltip", None)
     if tooltip is not None:
         out["tooltip"] = _tooltip(tooltip, language)
@@ -699,7 +700,10 @@ def table(
 
 
 def text(w: specs.TextBlock, language: str | None) -> dict[str, Any]:
-    return {"id": w.id, "type": "text", "markdown": text_for(w.markdown, language) or ""}
+    out = {"id": w.id, "type": "text", "markdown": text_for(w.markdown, language) or ""}
+    if w.style and w.style != "body":
+        out["style"] = w.style
+    return out
 
 
 CROSS_TYPES = ("bar", "donut", "tiles", "choropleth")

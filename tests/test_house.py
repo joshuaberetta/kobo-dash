@@ -168,3 +168,31 @@ def test_swatches_cover_every_style():
     for name in house.STYLE_NAMES:
         assert f".sw-{name} .sw-head" in house.SWATCH_CSS
     assert "var(" not in house.SWATCH_CSS
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("axes", COMBOS, ids=_id)
+def test_story_contrast(axes, mode):
+    """What a story adds (plans/story-plan.md; frontend/src/story/story.css), on every
+    mix, the standard style included, since none of it existed before: the cover in
+    the header's colours, the chapter nav and kicker, and the callout's tint."""
+    v = {k: _hex(c) for k, c in house.effective(axes, mode).items()}
+    callout = _mix(v["--surface-1"], v["--accent"], 0.08)
+    pairs = [
+        ("cover title and dek", v["--header-text"], v["--header-bg"], TEXT),
+        ("cover byline", v["--header-meta"], v["--header-bg"], TEXT),
+        ("nav link", v["--text-secondary"], v["--surface-1"], TEXT),
+        ("nav current chapter's rule", v["--accent"], v["--surface-1"], NON_TEXT),
+        ("progress bar", v["--accent"], v["--surface-1"], NON_TEXT),
+        ("kicker and intro", v["--text-secondary"], v["--page"], TEXT),
+        ("chapter title", v["--text-primary"], v["--page"], TEXT),
+        ("callout text", v["--text-primary"], callout, TEXT),
+        ("callout secondary text", v["--text-secondary"], callout, TEXT),
+        ("quote rule", v["--accent"], v["--page"], NON_TEXT),
+    ]
+    fails = [
+        f"{name}: {contrast(a, b):.2f} < {need}"
+        for name, a, b, need in pairs
+        if contrast(a, b) < need
+    ]
+    assert fails == []

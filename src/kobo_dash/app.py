@@ -95,6 +95,7 @@ def build_app() -> Starlette:
         Route("/d/{slug}", viewer.show, methods=["GET"]),
         Route("/d/{slug}/password", viewer.password, methods=["POST"]),
         Route("/api/d/{slug}/page", viewer.page, methods=["GET"]),
+        Route("/api/d/{slug}/story", viewer.story, methods=["GET"]),
         Route("/api/d/{slug}/widgets/{widget}/rows", viewer.table_rows, methods=["GET"]),
         Route("/api/d/{slug}/version", viewer.version, methods=["GET"]),
         Route("/api/d/{slug}/events", viewer.events, methods=["GET"]),
