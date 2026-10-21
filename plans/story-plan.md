@@ -1,6 +1,6 @@
 # Stories: a scrolling, narrated format for dashboards — Plan
 
-Status: **steps 1–4 and 6 done, step 7 built but not accepted** (2026-10-21), on branches `story-1` to `story-4`, `story-6` and `story-7` here (`dash-story-1` to `dash-story-3`, `dash-story-6` and `dash-story-7` in kobo-mcp; step 4 needed nothing there), each from the one before. Step 5 waits for the evidence work on `main`, so step 6 came first. Open questions resolved (2026-10-21). `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift: steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables, on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
+Status: **steps 1–6 done, step 7 built; its acceptance chat is the user's** (2026-10-21). On branches `story-1` to `story-7` here, each from the one before; `story-5` merges `main` (the evidence and datasets work) on top of `story-7`. In kobo-mcp: `dash-story-1` to `dash-story-3`, `dash-story-6`, `dash-story-7` and `dash-story-5` (with `main` merged); step 4 needed nothing there. `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift) and fits `datasets-plan.md` (several sources, joins and tables), both on `main` since 2026-10-21.
 
 Progress:
 - **Step 1: done** (2026-10-21).
@@ -153,7 +153,42 @@ Progress:
     - **There is no "fit to the current map view" for focus.** A box takes four numbers, and areas come from the layer.
     - **Row ids aren't edited in the editor.** A scrolly section gets one when it's made; other rows' ids (for #links) stay an MCP or Advanced JSON edit.
     - **The format switch is in the page panel,** as planned, and the cover settings sit beside it. The admin page doesn't show them.
-- **Step 5: waiting** (2026-10-21). It needs `secondary-evidence-plan.md` step 3 (publication) on `main`. That is built on `evidence-3` and later branches, but not merged. Step 6 doesn't depend on it, so it was built first.
+- **Step 5: done** (2026-10-21), on branch `story-5` and `dash-story-5`. These branches first merge `main` (the evidence and datasets work) into the story branches (step 7's).
+  - **The merge:**
+    - `views.page` was rebuilt on `main`'s: a `_Page` context (`main` has a `_Context` of its own, for datasets), `_one` (the cached payload), and an async `_shown` per widget (narratives' publications, frames, images, the about widget, reference markers), which rows and scrolly steps both use.
+    - `_cite` runs over a scrolly row's step texts, then its graphic, where the row is.
+    - The scrolly step is `ScrollyStep` (`main`'s `Step` is a dataset pipeline's).
+    - `spec.check` takes `datasets` and then `images`. Highlights are checked against each graphic's own dataset. Image problems are added in `views.check`.
+    - The images migration is `0011`, after `main`'s `0010`. The chain goes up, down and up again.
+    - In kobo-mcp, `generate_dashboard_layout` takes both `format` and `main`'s `dataset`, and refuses both at once.
+  - kobo-dash:
+    - `ScrollyStep.text` is a `text` or a `narrative`. `narrative.narratives`, publishing, drift and the checks reach step texts through `Spec.widgets()`.
+    - For viewers, a step whose narrative has no publication (or one that needs review, on a dashboard that hides those) is left out, along with its graphic state.
+    - `views.story` numbers citations across all chapters, so a references block lists the whole story's sources.
+    - `RefHighlight` (`highlight: {"reference": finding}`) must name one of the graphic's `reference` markers. The payload carries `reference`, marks the answer the marker compares with, and gets an alt text.
+    - **Two real bugs fixed on the way:**
+      - `publishing.listing` walked payload rows and missed narratives in scrolly steps; it now uses `views.flat`;
+      - `narrative_context` walked `Row.widgets`, which is `None` on a scrolly row, so it failed on any story with one; it now uses `Row.all_widgets()`.
+    - **Frontend:**
+      - a step's text renders as a narrative too;
+      - `useMarks().referenced` marks a reference note in `Refs.tsx` and a bar's reference tick;
+      - step cards style any figure.
+      - The editor's step panel switches a step's text between plain text and a narrative (keeping the text) and sets its kind; values and citations stay with the agent's tools, as for any narrative.
+    - The homepage's Stories section adds sources beside the survey.
+  - kobo-mcp:
+    - SPEC_HELP: narrative steps, `{reference}` highlights, and story-wide numbering.
+    - `write_story` adds the desk-review path: primary and secondary narrative steps, reference highlights, a references block, and publishing only after the user has seen `publish_narrative`'s preview.
+  - **Tests:**
+    - kobo-dash:
+      - `tests/test_story_evidence.py`, 6: a narrative step, the reference highlight's refusal, drafts for the owner (story-wide numbers, the marker, the marks, the alt), viewers before and after publishing, the listing and the agent's context covering step texts, and a typed figure in a step refused at publish;
+      - `test_story_browser.py::test_cited_steps_publish_and_number_across_chapters`: drafts hidden; after a publish, the narrative step's live value, its citation 1, the water chapter's citations 2 and 1, and the reference highlight marking the note, the tick and the answer;
+      - the merge updated two tests (`narrative_version` in the payload, sources instead of `project_id`).
+      - 804 unit and 26 browser tests pass (two skipped). `story-cited-step.png` was checked by eye.
+    - kobo-mcp: 931 pass.
+  - **Acceptance: passed, 2026-10-21:** draft steps hidden; a publish shows them with citations numbered across two chapters and one list of sources; the number check refuses a typed figure in a step.
+  - **Changed from the design while building:**
+    - **`highlight.reference` came with this step,** since `main` has the reference markers (evidence step 5).
+    - **A step left out for viewers still moves the map for later steps.** A step's focus is the author's intent, so the steps after it look where the author meant them to.
 - **Step 6: done** (2026-10-21), on branch `story-6` (from `story-4`) and `dash-story-6` (from `dash-story-3`).
   - kobo-dash:
     - `images.py`:
@@ -230,7 +265,7 @@ Progress:
       - `test_the_write_story_prompt`.
       - 914 pass. The outline for the test form parses in kobo-dash and has no problems against that form.
     - kobo-dash: the homepage tests pass with the new section and screenshot.
-  - **Not yet accepted:** the Claude Desktop run ("turn my dashboard into a story with a desk review", ending in a published story with cited secondary steps). It needs step 5 (the evidence work on `main`), and a person in the chat.
+  - **Not yet accepted:** the Claude Desktop run ("turn my dashboard into a story with a desk review", ending in a published story with cited secondary steps). Step 5 is now done, so this only needs a person in the chat.
 
 The idea: the same spec, the same widgets and the same live data, but read as **one long page that scrolls**, like an ArcGIS StoryMap or a newsroom explainer. It opens with a cover. Chapters run one after another. In scrollytelling sections a chart or map stays pinned while short passages of text scroll past it, and each passage changes what the chart shows. The narrative and desk research from the evidence work go in as step text, with live numbers and citations. An "explore" chapter at the end gives readers the filters.
 
