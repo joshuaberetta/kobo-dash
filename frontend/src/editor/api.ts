@@ -39,6 +39,8 @@ export type Loaded = {
   languages: string[];
   boundaries: Layer[];
   logo: string | null;
+  /** The images uploaded in the settings, for image widgets and a story's cover. */
+  images: { key: string; width: number; height: number; src: string }[];
   /** The saved style, as the viewer gets it (house.payload). */
   theme?: Theme;
   basemap: Basemap | null;

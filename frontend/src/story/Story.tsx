@@ -167,7 +167,10 @@ export function Story() {
     <CrossContext.Provider value={null}>
       <div ref={rootRef} className={`viz-root story${dark ? " viz-dark" : ""}`} data-format="story" {...houseAttrs(story.theme)}>
       <TooltipProvider>
-        <header className="story-cover">
+        <header className={`story-cover${s.cover?.src ? " has-photo" : ""}`}>
+          {s.cover?.src && (
+            <img className="story-cover-photo" src={s.cover.src} alt={s.cover.alt} width={s.cover.width} height={s.cover.height} />
+          )}
           <div className="story-cover-in">
             {story.logo && <img className="story-logo" src={story.logo} alt="" height={36} />}
             <h1>{story.title}</h1>

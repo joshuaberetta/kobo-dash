@@ -40,6 +40,7 @@ export function AddPanel(props: { fields: Field[]; layers: Layer[]; where: strin
 
 type PageProps = {
   spec: Spec;
+  images: { key: string }[];
   page: number;
   fields: Field[];
   layers: Layer[];
@@ -49,7 +50,7 @@ type PageProps = {
   onRemovePage: () => void;
 };
 
-export function PagePanel({ spec, page, fields, layers, problems, onChange, onMovePage, onRemovePage }: PageProps) {
+export function PagePanel({ spec, page, images, fields, layers, problems, onChange, onMovePage, onRemovePage }: PageProps) {
   const p = spec.pages[page];
   const filters = spec.filters ?? [];
   const setFilters = (next: FilterSpec[]) => {
@@ -69,7 +70,7 @@ export function PagePanel({ spec, page, fields, layers, problems, onChange, onMo
           <ul className="ed-problems">{problems.map((x) => <li key={x}>{x}</li>)}</ul>
         </section>
       )}
-      <StorySection spec={spec} page={page} onChange={onChange} />
+      <StorySection spec={spec} page={page} images={images} onChange={onChange} />
       <section className="ed-section">
         <h2>{spec.format === "story" ? "Chapter" : "This page"}</h2>
         <TextBox label={spec.format === "story" ? "Chapter title" : "Tab title"} value={p.title} placeholder={p.id}

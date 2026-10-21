@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kobo_dash import boundaries, calc, engine, geo, house
+from kobo_dash import boundaries, calc, engine, geo, house, images
 from kobo_dash import form as forms
 from kobo_dash import spec as specs
 from kobo_dash.models import (
@@ -119,13 +119,14 @@ async def save_spec(
     the deployed form (empty if it fits, or if the form isn't known yet). Raises
     pydantic.ValidationError for a spec that isn't valid at all."""
     spec = specs.parse(raw)
-    problems: list[str] = specs.story_problems(spec)
+    keys = set(await images.listing(s, d))
+    problems: list[str] = specs.story_problems(spec) + specs.image_problems(spec, keys)
     project = await s.get(Project, d.project_id) if d.project_id else None
     if project is not None:
         content = await form_content(s, project)
         if content is not None:
-            problems = specs.check(  # (story_problems included)
-                spec, forms.build(content, spec.language), await boundaries.keys(s, d)
+            problems = specs.check(  # (story_problems and image_problems included)
+                spec, forms.build(content, spec.language), await boundaries.keys(s, d), keys
             )
     rev = SpecRevision(dashboard_id=d.id, spec=spec.dump(), author=author, note=note)
     s.add(rev)
@@ -137,6 +138,15 @@ async def save_spec(
         text("SELECT pg_notify(:c, :m)"), {"c": LAYOUT_CHANNEL, "m": f"{d.id}:{rev.id}"}
     )
     return rev, problems
+
+
+async def announce_layout(s: AsyncSession, d: Dashboard) -> None:
+    """Tell open viewers the page changed without a new revision (an image uploaded
+    again under its key), so they fetch it again."""
+    await s.execute(
+        text("SELECT pg_notify(:c, :m)"),
+        {"c": LAYOUT_CHANNEL, "m": f"{d.id}:{d.spec_revision_id or 0}"},
+    )
 
 
 async def areas(s: AsyncSession, d: Dashboard, spec: specs.Spec) -> tuple[calc.Areas, list[int]]:
@@ -200,6 +210,9 @@ class _Context:
     data: list[engine.Row]
     language: str | None
     owner: str | None
+    # The dashboard's images by key, and where the page fetches them (images.py).
+    images: dict[str, dict[str, Any]]
+    image_base: str
 
 
 async def _context(
@@ -215,8 +228,12 @@ async def _context(
         raise NotReady("This dashboard has no project.")
     f, data = await computed(s, d, project, spec, language or spec.language)
     owner = await s.get(Owner, d.owner_id)
+    # A draft is the editor's, which reads images through the owner's route.
+    where = "/api/d" if draft is None else "/admin/api/d"
     # f.language: the form's own name for the language ("es" -> "Español (es)").
     return _Context(
+        images=await images.listing(s, d),
+        image_base=f"{where}/{d.slug}/images",
         spec=spec,
         rev_id=rev_id,
         project=project,
@@ -245,6 +262,12 @@ def _widget_rows(
 
     def shown(w: Any) -> dict[str, Any]:
         payload = one(w)
+        if w.type == "image":
+            # Outside the payload cache: an image uploaded again under its key changes
+            # its version, not the spec.
+            payload = {**payload, **_image(c, w.image)}
+        elif w.type == "about":
+            payload = {**payload, "as_of": _as_of(project), "refresh_seconds": d.refresh_seconds}
         if w.type == "custom":
             # The frame's URL changes with the spec revision, so a new HTML reloads it;
             # its data is the payloads it uses (tables: their first page).
@@ -263,6 +286,22 @@ def _widget_rows(
             widgets.append([shown(w) for w in row.widgets or []])
     options = [{k: v for k, v in (("id", r.id), ("width", r.width)) if v} for r in chosen.rows]
     return widgets, options
+
+
+def _image(c: _Context, key: str) -> dict[str, Any]:
+    """Where to fetch an image and its size, or that it's missing."""
+    found = c.images.get(key)
+    if found is None:
+        return {"missing": True}
+    return {
+        "src": f"{c.image_base}/{key}?v={found['version']}",
+        "width": found["width"],
+        "height": found["height"],
+    }
+
+
+def _as_of(project: Project) -> str | None:
+    return project.last_ok_at.isoformat() if project.last_ok_at else None
 
 
 def _scrolly(row: specs.Row, shown: Any, language: str | None) -> dict[str, Any]:
@@ -410,7 +449,11 @@ async def story(
         rows, options = _widget_rows(c, d, p, None, None)
         chapters.append({**_page_meta(p, c.language), "rows": rows, "row_options": options})
     st = c.spec.story or specs.Story()
+    photo = None
+    if st.cover is not None:
+        photo = {**_image(c, st.cover.image), "alt": engine.text_for(st.cover.alt, c.language)}
     cover = {
+        "cover": photo,
         "dek": engine.text_for(st.dek, c.language),
         "byline": engine.text_for(st.byline, c.language),
         "date": st.date,

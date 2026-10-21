@@ -199,6 +199,25 @@ class SpecRevision(Base):
     created_at: Mapped[datetime] = _now()
 
 
+class DashboardImage(Base):
+    """An image the owner uploaded for a story (images.py): re-encoded on the way in, so
+    no EXIF (a phone photo's GPS) is kept. Keyed for specs to name."""
+
+    __tablename__ = "dashboard_images"
+    __table_args__ = (UniqueConstraint("dashboard_id", "key"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    dashboard_id: Mapped[int] = mapped_column(ForeignKey("dashboards.id"), index=True)
+    key: Mapped[str] = mapped_column(String(40))
+    mime: Mapped[str] = mapped_column(String(20))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    created_at: Mapped[datetime] = _now()
+
+
 class Boundary(Base):
     """A map layer the owner uploaded (GeoJSON), keyed for specs to name. Only each
     feature's join code, an optional name and its geometry are kept."""

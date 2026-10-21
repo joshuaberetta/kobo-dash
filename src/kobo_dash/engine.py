@@ -754,6 +754,10 @@ def compute(
     field, which stay whole so the viewer sees what they picked among the rest."""
     if w.type == "text":
         return text(w, language)
+    if w.type == "image":
+        return image(w, language)
+    if w.type == "about":
+        return about(w, rows, spec, form, language)
     if w.type == "custom":
         return custom(w, language)
     own = w.field if w.type in CROSS_TYPES else None
@@ -998,4 +1002,93 @@ def custom(w: specs.Custom, language: str | None) -> dict[str, Any]:
         "title": text_for(w.title, language),
         "height": w.height,
         "uses": list(w.uses),
+    }
+
+
+def image(w: specs.ImageWidget, language: str | None) -> dict[str, Any]:
+    """The image's texts; views.page adds where to fetch it and its size."""
+    out = {"id": w.id, "type": "image", "image": w.image, "alt": text_for(w.alt, language) or ""}
+    for key in ("caption", "credit"):
+        value = text_for(getattr(w, key), language)
+        if value:
+            out[key] = value
+    return out
+
+
+_OPS = {
+    "eq": "is",
+    "ne": "is not",
+    "in": "is one of",
+    "nin": "is none of",
+    "gt": "is more than",
+    "gte": "is at least",
+    "lt": "is less than",
+    "lte": "is at most",
+    "exists": "is answered",
+    "missing": "is not answered",
+    "has": "includes",
+}
+
+
+def _label(form: forms.Form, xpath: str) -> str:
+    if xpath in forms.META_LABELS:
+        return forms.META_LABELS[xpath]
+    q = form.get(xpath)
+    return q.label if q and q.label else xpath
+
+
+def in_words(c: specs.Condition, form: forms.Form) -> str:
+    """A condition as a sentence: "Validation status is Approved"."""
+    labels = _choices(form, c.field)
+    shown = lambda v: labels.get(str(v), str(v))  # noqa: E731
+    value = c.value
+    if isinstance(value, list):
+        said = ", ".join(shown(v) for v in value)
+    elif value is None:
+        said = ""
+    else:
+        said = shown(value)
+    return f"{_label(form, c.field)} {_OPS[c.op]}{' ' + said if said else ''}"
+
+
+def _calc_words(c: Any, form: forms.Form) -> str:
+    """What a calculated field is, in words."""
+    if c.kind == "cases":
+        return "a category, from conditions on the answers"
+    if c.kind == "bands":
+        return f"{_label(form, c.field)} in ranges"
+    if c.kind == "sum":
+        return "the sum of " + ", ".join(_label(form, f) for f in c.fields)
+    if c.kind == "difference":
+        return f"{_label(form, c.fields[0])} minus {_label(form, c.fields[1])}"
+    if c.kind == "ratio":
+        per = " as a percentage" if c.percent else ""
+        return f"{_label(form, c.fields[0])} over {_label(form, c.fields[1])}{per}"
+    if c.kind == "count_selected":
+        return f"how many answers were chosen in {_label(form, c.field)}"
+    if c.kind == "duration":
+        return f"the time from {_label(form, c.start)} to {_label(form, c.end)}, in {c.unit}"
+    return f"the area of the {c.boundary} layer each {_label(form, c.field)} lies in"
+
+
+def about(
+    w: specs.About, rows: list[Row], spec: specs.Spec, form: forms.Form, language: str | None
+) -> dict[str, Any]:
+    """Where the numbers come from (plans/story-plan.md, "about"): how many submissions
+    the dashboard counts after its base conditions, which those are, the smallest group
+    shown, and what its calculated fields mean. views.page adds the data's age and how
+    often it is read."""
+    counted = select_rows(rows, spec, form)
+    return {
+        "id": w.id,
+        "type": "about",
+        "title": text_for(w.title, language),
+        "n": len(counted),
+        "total": len(list(rows)),
+        "base": [in_words(c, form) for c in spec.base],
+        "min_n": spec.min_n,
+        "calculated": [
+            {"label": text_for(c.label, language) or c.id, "what": _calc_words(c, form)}
+            for c in spec.calculated
+        ],
     }

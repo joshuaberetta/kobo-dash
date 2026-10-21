@@ -21,6 +21,7 @@ from kobo_dash import (
     dashboards,
     db,
     house,
+    images,
     owners,
     settings,
     views,
@@ -261,6 +262,20 @@ ACCESS_LABELS = {
 }
 
 
+def _images(found: dict, a: str, h: str) -> str:
+    out = "".join(
+        f"<li><div class='image-row'><img src='/admin/api{a[6:]}/images/{esc(k)}?v={v['version']}' "
+        f"alt='' height='48'><div><b>{esc(k)}</b> <span class='hint'>{v['width']} × "
+        f"{v['height']} px, {v['size'] // 1000} KB</span></div></div>"
+        f"<form method='post' action='{a}/images/remove'>{h}"
+        f"<input type='hidden' name='key' value='{esc(k)}'>"
+        "<button class='btn small' type='submit'>Remove</button></form></li>"
+        for k, v in found.items()
+    )
+    none = "<p class='hint'>None yet. A story's cover and image widgets name them by key.</p>"
+    return f"<ul class='rows'>{out}</ul>" if out else none
+
+
 def _layers(layers: list, a: str, h: str) -> str:
     out = "".join(
         f"<li><div><b>{esc(b.key)}</b> <span class='hint'>{b.features} areas, codes from "
@@ -289,7 +304,7 @@ SECTIONS = (
     ("access", "Who can see it"),
     ("updates", "Updates"),
     ("presentation", "Presentation and data"),
-    ("branding", "Logo and map layers"),
+    ("branding", "Logo, images and map layers"),
     ("history", "History"),
     ("delete", "Delete"),
 )
@@ -315,6 +330,7 @@ async def dashboard_page(
                     f = None
             revs = await settings.revisions(s, d)
             layers = await boundaries.layers(s, d)
+            uploaded = await images.listing(s, d)
     except _NotSignedIn:
         return _to_login()
     except dashboards.InvalidRequest:
@@ -582,7 +598,7 @@ async def dashboard_page(
 </section>
 
 <section class="card" id="branding">
-<h2>Logo and map layers</h2>
+<h2>Logo, images and map layers</h2>
 <h3>Logo</h3>
 {logo_html}
 <form method="post" action="{a}/logo" enctype="multipart/form-data">{h}
@@ -592,6 +608,27 @@ async def dashboard_page(
   </div>
   <div class="hint">PNG, JPEG or WebP, under 200 KB.</div>
 </form>
+<div class="subsection">
+<h3>Images</h3>
+<p class="hint">Photos and pictures for a story's cover and its image widgets, which name
+them by key. Each is re-encoded here on upload, so what the camera recorded, a phone
+photo's location included, is not kept. Don't upload photos of respondents without
+their consent.</p>
+{_images(uploaded, a, h)}
+<form method="post" action="{a}/images" enctype="multipart/form-data">{h}
+  <div class="grid3">
+    <div><label for="ifile">Image</label>
+    <input id="ifile" type="file" name="image" required
+           accept="image/png,image/jpeg,image/webp"></div>
+    <div><label for="ikey">Key</label>
+    <input id="ikey" name="key" type="text" placeholder="From the file's name" maxlength="40"
+           pattern="[a-z0-9_-]{{1,40}}"></div>
+    <div class="align-end"><button class="btn" type="submit">Upload</button></div>
+  </div>
+  <div class="hint">JPEG, PNG or WebP, under 5 MB; up to {images.MAX_IMAGES} per dashboard.
+  The same key replaces the image.</div>
+</form>
+</div>
 <div class="subsection">
 <h3>Map layers</h3>
 <p class="hint">Area boundaries, to shade maps and to find the area each submission's
@@ -809,6 +846,34 @@ async def remove_logo(request: Request) -> Response:
     async def apply(s, d, p, form) -> str:
         settings.remove_logo(d)
         return "Logo removed."
+
+    return await _dashboard_form(request, apply)
+
+
+async def upload_image(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        upload = form.get("image")
+        if upload is None or isinstance(upload, str):
+            raise settings.SettingProblem("Choose an image.")
+        raw = await upload.read(images.MAX_IN + 1)
+        try:
+            key = images.key_from(str(form.get("key", "")), upload.filename or "")
+            found = await images.save(s, d, key, raw)
+        except images.ImageProblem as exc:
+            raise settings.SettingProblem(str(exc)) from None
+        await views.announce_layout(s, d)
+        return f"Saved the image {key} ({found.width} × {found.height} px)."
+
+    return await _dashboard_form(request, apply, max_upload=images.MAX_IN)
+
+
+async def remove_image(request: Request) -> Response:
+    async def apply(s, d, p, form) -> str:
+        key = str(form.get("key", ""))
+        if not await images.remove(s, d, key):
+            raise settings.SettingProblem("There is no such image.")
+        await views.announce_layout(s, d)
+        return f"Removed the image {key}."
 
     return await _dashboard_form(request, apply)
 

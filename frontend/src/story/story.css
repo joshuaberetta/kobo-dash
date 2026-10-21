@@ -158,3 +158,20 @@
   .story-view { display: none !important; }
   .scrolly-list-step { break-inside: avoid; }
 }
+
+/* -- a cover photo, images and the about block (step 6) ----------------------------------- */
+/* Over a photo the cover's text is white on a scrim strong enough for any photo: white on
+   a white photo under 58% black is 5.3:1 (tests/test_house.py). */
+.story-cover.has-photo { position: relative; overflow: hidden; color: #fff; border-bottom-color: transparent;
+  min-height: min(78vh, 720px); display: flex; align-items: flex-end; }
+.story-cover-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.story-cover.has-photo::after { content: ""; position: absolute; inset: 0; background: rgba(0, 0, 0, 0.58); }
+.story-cover.has-photo .story-cover-in { position: relative; z-index: 1; width: 100%; }
+.story-cover.has-photo h1, .story-cover.has-photo .story-dek, .story-cover.has-photo .story-skip,
+.story-cover.has-photo .story-view { color: #fff; }
+.story-cover.has-photo .story-byline, .story-cover.has-photo .dash-meta { color: rgba(255, 255, 255, 0.9); }
+.story-cover.has-photo .story-view { border-color: rgba(255, 255, 255, 0.7); }
+.story-cover.has-photo .lang select { background: rgba(0, 0, 0, 0.35); color: #fff; border-color: rgba(255, 255, 255, 0.6); }
+.story .image-figure { background: none; border: 0; padding: 0; }
+.story-row.w-full .image-figure figcaption { padding: 0 1.5rem; }
+.story-row.w-full .image-figure img { border-radius: 0; }

@@ -22,6 +22,7 @@ type Props = {
   /** In a story's scrolly graphic: no row position, only graphic types, and a way back. */
   inGraphic?: boolean;
   onBack?: () => void;
+  images?: { key: string }[];
 };
 
 export const MEASURES: { op: string; label: string; kinds?: string[] }[] = [
@@ -220,7 +221,7 @@ export function Inspector(props: Props) {
   };
   const o = w.options ?? {};
   const info = typeInfo(w.type);
-  const base = !["text", "custom"].includes(w.type);
+  const base = !["text", "custom", "image", "about"].includes(w.type);
   const field = fields.find((f) => f.xpath === w.field);
   const users = usedBy(props.spec, w.id);
 
@@ -241,7 +242,7 @@ export function Inspector(props: Props) {
           })}
         </select>
       </Labeled>
-      {w.type !== "text" && <TextBox label="Title" value={w.title} onChange={(v) => set("title", v)} placeholder="Shown above the figure" />}
+      {w.type !== "text" && w.type !== "image" && <TextBox label="Title" value={w.title} onChange={(v) => set("title", v)} placeholder="Shown above the figure" />}
       {base && <TextBox label="Subtitle" value={w.subtitle} onChange={(v) => set("subtitle", v)} placeholder="The figure's point, in a line" />}
       {base && <TextBox label="Note" value={w.note} onChange={(v) => set("note", v)} placeholder="Optional, under the title" />}
 
@@ -343,6 +344,21 @@ export function Inspector(props: Props) {
           <Choice label="Style" value={w.style ?? "body"} onChange={(v) => set("style", v === "body" ? undefined : v, false)}
             options={[["body", "Body text"], ["lede", "Lede (larger, for openings)"], ["callout", "Callout (a key finding)"],
               ["caveat", "Caveat (what the numbers don't show)"], ["quote", "Pull quote"]]} />
+        </>
+      )}
+
+      {w.type === "image" && (
+        <>
+          <Labeled label="Image" hint="Upload images in the dashboard's settings, under Images.">
+            <select value={w.image} onChange={(e) => set("image", e.target.value, false)}>
+              {!(props.images ?? []).some((i) => i.key === w.image) && <option value={w.image}>{w.image} (not uploaded)</option>}
+              {(props.images ?? []).map((i) => <option key={i.key} value={i.key}>{i.key}</option>)}
+            </select>
+          </Labeled>
+          <TextBox label="Alt text" value={w.alt} onChange={(v) => set("alt", v ?? "")}
+            placeholder="What the image shows, for those who can't see it" />
+          <TextBox label="Caption" value={w.caption} onChange={(v) => set("caption", v)} placeholder="Optional" />
+          <TextBox label="Credit" value={w.credit} onChange={(v) => set("credit", v)} placeholder="e.g. Photo: the field team" />
         </>
       )}
 

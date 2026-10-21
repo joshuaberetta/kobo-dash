@@ -27,7 +27,9 @@ from kobo_dash import (
     db,
     engine,
     house,
+    images,
     settings,
+    viewer,
     views,
 )
 from kobo_dash import form as forms
@@ -41,13 +43,7 @@ SHELL = files("kobo_dash").joinpath("viewer/editor.html")
 MAX_SPEC = 512_000
 MAX_CHOICES = 300
 _JSON = {"Cache-Control": "no-store"}
-META_LABELS = {
-    "_submission_time": "Submission time",
-    "_geolocation": "Location (the form's first geopoint)",
-    "_submitted_by": "Submitted by (username)",
-    "_validation_status": "Validation status",
-    "__version__": "Form version",
-}
+META_LABELS = forms.META_LABELS
 
 
 class _Refused(Exception):
@@ -190,6 +186,7 @@ async def load(request: Request) -> Response:
             except views.NotReady:
                 f = None
         layers = await boundaries.layers(s, d)
+        uploaded = await images.listing(s, d)
     return JSONResponse(
         {
             "dashboard": {
@@ -208,6 +205,15 @@ async def load(request: Request) -> Response:
             "boundaries": [
                 {"key": b.key, "code_property": b.code_property, "areas": b.features}
                 for b in layers
+            ],
+            "images": [
+                {
+                    "key": k,
+                    "width": v["width"],
+                    "height": v["height"],
+                    "src": f"/admin/api/d/{d.slug}/images/{k}?v={v['version']}",
+                }
+                for k, v in uploaded.items()
             ],
             "logo": settings.logo_url(d),
             # The saved look: the editor previews in it, and doesn't change it.
@@ -243,7 +249,8 @@ async def preview(request: Request) -> Response:
             content = await views.form_content(s, p)
             if content is not None:
                 f = forms.build(content, draft.language)
-                problems = specs.check(draft, f, await boundaries.keys(s, d))
+                keys = set(await images.listing(s, d))
+                problems = specs.check(draft, f, await boundaries.keys(s, d), keys)
     return JSONResponse({**out, "problems": problems}, headers=_JSON)
 
 
@@ -304,6 +311,14 @@ async def save(request: Request) -> Response:
 
 
 @_handled
+async def image(request: Request) -> Response:
+    """An uploaded image for the owner's preview, also of an offline dashboard."""
+    async with db.session() as s:
+        d, _ = await _mine(request, s)
+        found = await images.get(s, d, request.path_params["key"])
+    return viewer.image_response(found, request, public=False)
+
+
 async def boundary(request: Request) -> Response:
     async with db.session() as s:
         d, _ = await _mine(request, s)

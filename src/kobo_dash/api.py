@@ -21,6 +21,7 @@ from kobo_dash import (
     dashboards,
     db,
     engine,
+    images,
     owners,
     settings,
     views,
@@ -100,6 +101,10 @@ async def _details(s: AsyncSession, d, project) -> dict[str, Any]:
         {"key": b.key, "code_property": b.code_property, "areas": b.features}
         for b in await boundaries.layers(s, d)
     ]
+    found = await images.listing(s, d)
+    out["images"] = [
+        {"key": k, "width": v["width"], "height": v["height"]} for k, v in found.items()
+    ]
     try:
         spec, _ = await views.current_spec(s, d)
     except views.NotReady:
@@ -110,7 +115,9 @@ async def _details(s: AsyncSession, d, project) -> dict[str, Any]:
         out["problems"], out["shown_as_written"] = [], []
         return out
     form = forms.build(content, spec.language)
-    out["problems"] = specs.check(spec, form, {b["key"]: set() for b in out["boundaries"]})
+    out["problems"] = specs.check(
+        spec, form, {b["key"]: set() for b in out["boundaries"]}, set(found)
+    )
     out["shown_as_written"] = [
         {"field": e.field, "label": e.label, "where": e.where, "sensitive": e.sensitive}
         for e in settings.exposure(spec, form)

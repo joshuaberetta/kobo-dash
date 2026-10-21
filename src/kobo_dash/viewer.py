@@ -4,6 +4,7 @@
 - POST /d/{slug}/password   checks the password, sets the viewer cookie
 - GET  /api/d/{slug}/page   a page's widget payloads (views.page)
 - GET  /api/d/{slug}/story  every chapter of a story at once (views.story)
+- GET  /api/d/{slug}/images/{key}       an uploaded image (images.py)
 - GET  /api/d/{slug}/widgets/{id}/rows   a table page
 - GET  /api/d/{slug}/version            data_version and spec revision (the fallback)
 - GET  /api/d/{slug}/events             Server-Sent Events: data, layout, status, auth
@@ -29,7 +30,7 @@ from starlette.responses import (
     StreamingResponse,
 )
 
-from kobo_dash import access, boundaries, db, engine, settings, views
+from kobo_dash import access, boundaries, db, engine, images, settings, views
 from kobo_dash.config import get_settings
 from kobo_dash.live import broker
 from kobo_dash.models import OFFLINE, PASSWORD, Dashboard, Project
@@ -143,7 +144,24 @@ async def _shell(d: Dashboard) -> str:
             "og:description": dek,
         }
         head += [f'<meta property="{k}" content="{esc(v)}">' for k, v in tags.items() if v]
-        head.append('<meta name="twitter:card" content="summary">')
+        cover = spec.story.cover if spec and spec.story and fmt == "story" else None
+        found = None
+        if cover is not None:
+            async with db.session() as s:
+                found = (await images.listing(s, d)).get(cover.image)
+        if cover is not None and found is not None:
+            root = get_settings().public_url.rstrip("/")
+            src = f"{root}/api/d/{d.slug}/images/{cover.image}?v={found['version']}"
+            alt = engine.text_for(cover.alt, lang) or ""
+            head += [
+                f'<meta property="og:image" content="{esc(src)}">',
+                f'<meta property="og:image:width" content="{found["width"]}">',
+                f'<meta property="og:image:height" content="{found["height"]}">',
+                f'<meta property="og:image:alt" content="{esc(alt)}">',
+                '<meta name="twitter:card" content="summary_large_image">',
+            ]
+        else:
+            head.append('<meta name="twitter:card" content="summary">')
         if dek:
             head.append(f'<meta name="description" content="{esc(dek)}">')
     html = SHELL.read_text().replace("<title>Dashboard</title>", f"<title>{esc(title)}</title>")
@@ -242,6 +260,35 @@ async def story(request: Request) -> JSONResponse:
     except views.NotReady as exc:
         return _error(409, str(exc))
     return JSONResponse(body, headers=_JSON)
+
+
+async def image(request: Request) -> Response:
+    """An uploaded image, for anyone who may view the dashboard. Cached for good at its
+    version when public; a password or offline change reaches it within the hour."""
+    d = await _dashboard(request.path_params["slug"])
+    if d is None or access.effective(d) == OFFLINE or not access.can_view(request, d):
+        return Response(status_code=404)
+    async with db.session() as s:
+        found = await images.get(s, d, request.path_params["key"])
+    return image_response(found, request, public=access.effective(d) == "public")
+
+
+def image_response(found: Any, request: Request, *, public: bool) -> Response:
+    if found is None:
+        return Response(status_code=404)
+    current = request.query_params.get("v") == found.sha256[:12]
+    return Response(
+        found.data,
+        media_type=found.mime,
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable"
+            if public and current
+            else "private, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'",
+            "Cross-Origin-Resource-Policy": "same-site" if not public else "cross-origin",
+        },
+    )
 
 
 async def table_rows(request: Request) -> JSONResponse:

@@ -26,6 +26,7 @@ from kobo_dash.models import (
     PUBLIC,
     Boundary,
     Dashboard,
+    DashboardImage,
     FormVersion,
     PollRun,
     Project,
@@ -279,6 +280,7 @@ async def delete_dashboard(s: AsyncSession, d: Dashboard) -> bool:
     await s.flush()
     await s.execute(delete(SpecRevision).where(SpecRevision.dashboard_id == d.id))
     await s.execute(delete(Boundary).where(Boundary.dashboard_id == d.id))
+    await s.execute(delete(DashboardImage).where(DashboardImage.dashboard_id == d.id))
     await s.delete(d)
     await s.flush()
     if project_id is None:

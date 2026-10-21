@@ -132,6 +132,14 @@ export type TablePayload = Common & {
   page_size: number;
 };
 
+/** An uploaded image (views._image adds where it is, or that it's missing). */
+export type ImagePayload = { id: string; type: "image"; image: string; alt: string; caption?: string; credit?: string;
+  src?: string; width?: number; height?: number; missing?: boolean };
+
+/** Where the numbers come from (engine.about). */
+export type AboutPayload = { id: string; type: "about"; title?: string | null; n: number; total: number; base: string[];
+  min_n: number | null; calculated: { label: string; what: string }[]; as_of: string | null; refresh_seconds: number };
+
 export type TextPayload = { id: string; type: "text"; markdown: string;
   style?: "lede" | "callout" | "caveat" | "quote" };
 
@@ -145,6 +153,8 @@ export type ScrollyPayload = { id: string; type: "scrolly"; side: "left" | "righ
 
 export type Widget =
   | ScrollyPayload
+  | ImagePayload
+  | AboutPayload
   | MatrixPayload
   | RankingPayload
   | MapPayload
@@ -198,7 +208,10 @@ export type PagePayload = Around & {
 export type Chapter = PageMeta & { rows: Widget[][]; row_options: RowOptions[] };
 
 export type StoryPayload = Around & {
-  story: { dek: string | null; byline: string | null; date: string | null; toc: boolean; progress: boolean };
+  story: {
+    cover: { src?: string; width?: number; height?: number; missing?: boolean; alt: string } | null;
+    dek: string | null; byline: string | null; date: string | null; toc: boolean; progress: boolean;
+  };
   chapters: Chapter[];
 };
 

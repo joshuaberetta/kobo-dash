@@ -58,6 +58,14 @@ META = {
     "_validation_status": SELECT_ONE,
     "__version__": TEXT,
 }
+# What people call the metadata fields (the editor's pickers, the about widget).
+META_LABELS = {
+    "_submission_time": "Submission time",
+    "_geolocation": "Location (the form's first geopoint)",
+    "_submitted_by": "Submitted by (username)",
+    "_validation_status": "Validation status",
+    "__version__": "Form version",
+}
 VALIDATION_CHOICES = {
     "validation_status_approved": "Approved",
     "validation_status_not_approved": "Not approved",

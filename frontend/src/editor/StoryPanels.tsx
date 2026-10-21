@@ -16,7 +16,9 @@ import {
 } from "./spec";
 
 /** The format switch, a story's cover, and the chapter's own settings. */
-export function StorySection({ spec, page, onChange }: { spec: Spec; page: number; onChange: (s: Spec, coalesce?: string) => void }) {
+export function StorySection({ spec, page, images, onChange }: {
+  spec: Spec; page: number; images: { key: string }[]; onChange: (s: Spec, coalesce?: string) => void;
+}) {
   const story = spec.format === "story";
   const st = spec.story ?? {};
   const p = spec.pages[page];
@@ -37,6 +39,18 @@ export function StorySection({ spec, page, onChange }: { spec: Spec; page: numbe
       {story && (
         <section className="ed-section">
           <h2>Cover</h2>
+          <Labeled label="Photo" hint={images.length ? "Behind the title, under a dark scrim." : "Upload images in the dashboard's settings."}>
+            <select value={st.cover?.image ?? ""} onChange={(e) => onChange(setStory(spec, {
+              cover: e.target.value ? { image: e.target.value, alt: st.cover?.alt ?? "Describe what the photo shows" } : undefined,
+            }))}>
+              <option value="">None: the style's header</option>
+              {images.map((i) => <option key={i.key} value={i.key}>{i.key}</option>)}
+            </select>
+          </Labeled>
+          {st.cover && (
+            <TextBox label="Photo's alt text" value={st.cover.alt}
+              onChange={(v) => onChange(setStory(spec, { cover: { ...st.cover, alt: v ?? "" } }), "story.cover.alt")} />
+          )}
           <TextBox label="Standfirst" value={st.dek} placeholder="A sentence under the title"
             onChange={(v) => onChange(setStory(spec, { dek: v }), "story.dek")} />
           <TextBox label="Byline" value={st.byline} placeholder="Who made it"

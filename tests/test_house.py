@@ -196,3 +196,12 @@ def test_story_contrast(axes, mode):
         if contrast(a, b) < need
     ]
     assert fails == []
+
+
+def test_cover_photo_scrim():
+    """A story's cover photo (story.css .has-photo): white text on the photo under a 58%
+    black scrim, checked against the worst photo for it, a white one."""
+    ground = _mix("#ffffff", "#000000", 0.58)
+    assert contrast("#ffffff", ground) >= TEXT
+    byline = _mix(ground, "#ffffff", 0.9)  # rgba(255, 255, 255, 0.9)
+    assert contrast(byline, ground) >= TEXT

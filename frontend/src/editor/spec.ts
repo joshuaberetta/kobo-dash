@@ -52,6 +52,8 @@ export const TYPES: TypeInfo[] = [
   { type: "choropleth", label: "Area map", blurb: "Areas shaded by an answer.", kinds: [SO, TEXT] },
   { type: "text", label: "Text", blurb: "A heading or a note, in Markdown." },
   { type: "custom", label: "Custom HTML", blurb: "Your own HTML, in a sandbox." },
+  { type: "image", label: "Image", blurb: "A photo you uploaded in the settings." },
+  { type: "about", label: "About this data", blurb: "How many responses, as of when, what's left out." },
 ];
 /** Each chart's built-in tooltip rows, in their default order, with their names in
  * the panel. spec.py's TIP_ROWS has the same names (tests/test_tooltips.py checks). */
@@ -221,7 +223,7 @@ export function newWidget(type: string, fields: Field[], layers: Layer[], taken:
   const t = typeInfo(type);
   const w: WidgetSpec = { id: keep?.id ?? freshId(taken, "w"), type };
   if (keep?.title !== undefined) w.title = keep.title;
-  const base = !["text", "custom"].includes(type);
+  const base = !["text", "custom", "image", "about"].includes(type);
   if (base && keep) for (const k of ["note", "min_n", "where"]) if (keep[k] !== undefined) w[k] = keep[k];
   const tooltip = keepTooltip(keep?.tooltip, type);
   if (tooltip) w.tooltip = tooltip;
@@ -258,6 +260,12 @@ export function newWidget(type: string, fields: Field[], layers: Layer[], taken:
       break;
     case "text":
       w.markdown = keep?.markdown ?? "## A heading\n\nWrite something here.";
+      break;
+    case "image":
+      // Its key is set from the uploaded images where it's added (Editor.tsx).
+      w.image = keep?.image ?? "photo";
+      w.alt = keep?.alt ?? "Describe what the image shows";
+      delete w.title;
       break;
     case "custom":
       w.html = keep?.html ?? "<p>Hello from custom HTML.</p>";
@@ -440,7 +448,7 @@ export const usedBy = (spec: Spec, id: string) =>
 
 export const MAX_GRAPHIC = 6, MAX_STEPS = 20;
 /** Graphic widget types (spec.py GRAPHIC_TYPES), and what a step can do on each. */
-export const GRAPHIC = ["kpi", "bar", "donut", "tiles", "histogram", "timeline", "matrix", "ranking", "map", "choropleth", "custom"];
+export const GRAPHIC = ["kpi", "bar", "donut", "tiles", "histogram", "timeline", "matrix", "ranking", "map", "choropleth", "custom", "image"];
 export const NAMED = ["bar", "donut", "tiles", "ranking", "matrix", "choropleth"];
 export const RANKED = ["bar", "donut", "tiles", "ranking", "choropleth"];
 export const SPANNED = ["histogram", "timeline"];

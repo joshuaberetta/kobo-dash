@@ -359,6 +359,32 @@ class TextBlock(Strict):
     style: Literal["body", "lede", "callout", "caveat", "quote"] | None = None
 
 
+NonEmpty = Annotated[str, Field(min_length=1, max_length=500)]
+NonEmptyText = NonEmpty | dict[str, NonEmpty]
+
+
+class ImageWidget(Strict):
+    """An image the owner uploaded (images.py), by its key. Alt text is required: what
+    the image shows, for those who can't see it."""
+
+    id: Id
+    type: Literal["image"]
+    image: Id
+    alt: NonEmptyText
+    caption: Text | None = None
+    credit: Text | None = None
+
+
+class About(Strict):
+    """Where the numbers come from, written out from the spec and the data: how many
+    submissions, as of when, what's left out (base), the smallest group shown, and what
+    the calculated fields mean."""
+
+    id: Id
+    type: Literal["about"]
+    title: Text | None = None
+
+
 Widget = Annotated[
     Kpi
     | Bar
@@ -372,7 +398,9 @@ Widget = Annotated[
     | Map
     | Choropleth
     | Custom
-    | TextBlock,
+    | TextBlock
+    | ImageWidget
+    | About,
     Field(discriminator="type"),
 ]
 
@@ -512,7 +540,7 @@ Highlight = Names | Top | Span
 NAMED = {"bar", "donut", "tiles", "ranking", "matrix", "choropleth"}
 RANKED = {"bar", "donut", "tiles", "ranking", "choropleth"}
 SPANNED = {"histogram", "timeline"}
-GRAPHIC_TYPES = {*NAMED, *SPANNED, "kpi", "map", "choropleth", "custom"}
+GRAPHIC_TYPES = {*NAMED, *SPANNED, "kpi", "map", "choropleth", "custom", "image"}
 
 
 class AreaFocus(Strict):
@@ -643,9 +671,17 @@ class Page(Strict):
     rows: list[Row] = []
 
 
+class Cover(Strict):
+    """A story's cover photo: an uploaded image's key, and what it shows."""
+
+    image: Id
+    alt: NonEmptyText
+
+
 class Story(Strict):
     """A story's cover and furniture; ignored when the format is dashboard."""
 
+    cover: Cover | None = None
     dek: Text | None = None  # the standfirst under the title
     byline: Text | None = None
     date: Annotated[str, Field(pattern=DATE)] | None = None  # YYYY, YYYY-MM or YYYY-MM-DD
@@ -745,10 +781,16 @@ _FILTER_KINDS = {
 }
 
 
-def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None = None) -> list[str]:
+def check(
+    spec: Spec,
+    form: forms.Form,
+    boundaries: dict[str, set[str]] | None = None,
+    images: set[str] | None = None,
+) -> list[str]:
     """Problems with fields: missing from the form, inside a repeat (not supported yet),
-    or the wrong type for where they are used; and boundary layers that don't exist
-    (`boundaries`: key -> its property names, when known). Empty means it fits."""
+    or the wrong type for where they are used; boundary layers that don't exist
+    (`boundaries`: key -> its property names, when known); and images that haven't been
+    uploaded (`images`: their keys, when known). Empty means it fits."""
     # Calculated fields first: they become questions of the form for the rest. (A
     # late import: calc.py computes with the engine, which uses this module.)
     from kobo_dash import calc
@@ -773,6 +815,8 @@ def check(spec: Spec, form: forms.Form, boundaries: dict[str, set[str]] | None =
             field(f"{where} (denominator)", m.denominator, {forms.NUMBER})
 
     problems += story_problems(spec)
+    if images is not None:
+        problems += image_problems(spec, images)
     for c in spec.base:
         field("base", c.field)
     for f in spec.filters:
@@ -905,3 +949,15 @@ def _typed_numbers(spec: Spec) -> list[str]:
                 "say it in words, or let the chart beside it show the number."
             )
     return out
+
+
+def image_problems(spec: Spec, images: set[str]) -> list[str]:
+    """Images the spec names that haven't been uploaded (in the admin page)."""
+    named = [(f"widget {w.id}", w.image) for w in spec.widgets() if w.type == "image"]
+    if spec.story and spec.story.cover:
+        named.append(("the cover", spec.story.cover.image))
+    return [
+        f"{where}: there is no image {key!r}; upload it in the dashboard's settings."
+        for where, key in named
+        if key not in images
+    ]

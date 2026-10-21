@@ -153,6 +153,7 @@ async def test_the_story_has_every_chapter_unfiltered(kobo):
     assert play["rows"][0][0]["graphic"][0]["subtitle"].startswith("Swimming")
     assert play["rows"][1][0]["style"] == "callout"
     assert story["story"] == {
+        "cover": None,
         "dek": "Who plays what, how often, and where: the answers so far, updated as they arrive.",
         "byline": "Sports club survey team",
         "date": "2026-10",

@@ -445,3 +445,80 @@ async def test_a_dashboard_and_the_editor_show_a_scrolly_as_its_list(server, kob
     assert [r.id for r in rows] == ["tour", None, "regions"][:1] + [r.id for r in rows][1:]
     assert rows[2].widgets[0].id == "finding"  # moved down past the regions row
     assert errors == [], errors
+
+
+# -- a cover photo, an image widget and the about block (step 6) ------------------------
+
+
+async def test_cover_photo_image_and_about(server, kobo):  # noqa: F811
+    from kobo_dash import images
+    from kobo_dash.app import SESSION_COOKIE
+    from tests.browser.test_editor_browser import session_cookie
+    from tests.test_images import jpeg_with_gps
+
+    spec = copy.deepcopy(STORY)
+    spec["story"]["cover"] = {"image": "flood", "alt": "A flooded street"}
+    spec["pages"][-1]["rows"].append(
+        {
+            "width": "full",
+            "widgets": [
+                {
+                    "id": "pic",
+                    "type": "image",
+                    "image": "flood",
+                    "alt": "Water in the street",
+                    "caption": "After the rains",
+                    "credit": "Photo: the team",
+                }
+            ],
+        }
+    )
+    spec["pages"][-1]["rows"].append(
+        {"width": "column", "widgets": [{"id": "ab", "type": "about"}]}
+    )
+    slug, _ = await _story(kobo, STORY)
+    async with db.session() as s:
+        d = await s.scalar(select(Dashboard).where(Dashboard.slug == slug))
+        await images.save(s, d, "flood", jpeg_with_gps((1600, 900)))
+        _, problems = await views.save_spec(s, d, spec, "mcp")
+        owner = d.owner_id
+    assert problems == []
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        context = await browser.new_context(viewport={"width": 1280, "height": 900})
+        page = await context.new_page()
+        errors = _errors(page)
+        await page.goto(f"{server}/d/{slug}")
+        photo = page.locator("img.story-cover-photo")
+        await expect(photo).to_have_attribute("alt", "A flooded street")
+        await page.wait_for_function(
+            "() => document.querySelector('img.story-cover-photo').naturalWidth === 1600"
+        )
+        # The title is white over the scrim.
+        h1 = page.get_by_role("heading", level=1)
+        await expect(h1).to_have_css("color", "rgb(255, 255, 255)")
+        await page.screenshot(path=str(SHOTS / "story-cover-photo.png"))
+        pic = page.get_by_role("img", name="Water in the street")
+        await pic.scroll_into_view_if_needed()
+        await page.wait_for_function(
+            "() => [...document.images]"
+            ".some(i => i.alt === 'Water in the street' && i.naturalWidth > 0)"
+        )
+        await expect(page.locator(".image-figure figcaption")).to_contain_text("After the rains")
+        await expect(page.locator(".image-credit")).to_have_text("Photo: the team")
+        about = page.locator(".about")
+        await expect(about).to_contain_text("10 submissions.")
+        await expect(about).to_contain_text("read from KoboToolbox every hour")
+        await about.scroll_into_view_if_needed()
+        await page.screenshot(path=str(SHOTS / "story-about.png"))
+
+        # The editor's cover picker lists the uploads.
+        await context.add_cookies(
+            [{"name": SESSION_COOKIE, "value": session_cookie(owner), "url": server}]
+        )
+        await page.goto(f"{server}/admin/d/{slug}/layout")
+        await expect(page.locator(".ed-panel").get_by_label("Photo", exact=True)).to_have_value(
+            "flood"
+        )
+        await browser.close()
+    assert errors == [], errors

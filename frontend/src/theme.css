@@ -293,6 +293,13 @@ svg.chart .span-band { fill: var(--accent); opacity: 0.12; }
 @media (prefers-reduced-motion: no-preference) {
   .marked, .dimmed, svg.chart .col { transition: opacity 300ms ease; }
 }
+.image-figure { margin: 0; }
+.image-figure img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.image-figure figcaption { color: var(--text-secondary); font-size: 0.875rem; margin-top: 0.5rem; }
+.image-credit { color: var(--text-muted); margin-left: 0.5rem; }
+.about-list dt { color: var(--text-secondary); font-size: 0.8rem; font-weight: 600; margin-top: 0.6rem; }
+.about-list dd { margin: 0.15rem 0 0; }
+.about-list ul { margin: 0.2rem 0 0; padding-left: 1.1rem; }
 .banner { padding: 0.6rem 1.5rem; background: var(--wash); color: var(--text-secondary);
   font-size: 0.875rem; }
 .footer { color: var(--text-muted); font-size: 0.8rem; padding: 0 1.5rem 2rem; }
