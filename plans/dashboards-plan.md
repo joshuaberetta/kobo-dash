@@ -529,7 +529,7 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
 - PDF and PNG export (ven-eq-rna's Typst report and server-side SVG charts).
 - LLM figure captions grounded on the payload numbers, shown only after the owner reviews them (ven-eq-rna `FigureCaption`).
 - Desk research, triangulation and cited narrative written by the owner's own agent: planned in `plans/secondary-evidence-plan.md`.
-- A story format (one scrolling page with chapters, sticky graphics with steps and map tours, with narrative and evidence woven in): planned in `plans/story-plan.md`; steps 1–4 and 6 (the format, chapters, the sticky nav, explore chapters; scrolly rows; map tours; the editor; images, the cover photo and the about widget) built on branches `story-1` to `story-4` and `story-6`; step 5 waits for the evidence work on `main`.
+- A story format (one scrolling page with chapters, sticky graphics with steps and map tours, with narrative and evidence woven in): planned in `plans/story-plan.md`; steps 1–4, 6 and 7 (the format, chapters, the sticky nav, explore chapters; scrolly rows; map tours; the editor; images, the cover photo and the about widget; the story outline, the write_story prompt and the homepages) built on branches `story-1` to `story-4`, `story-6` and `story-7`; step 5 waits for the evidence work on `main`, and step 7's Claude Desktop acceptance waits for step 5.
 - Scheduled email digests through the relay.
 - Private Kobo instances (out of scope for now, per the decision table).
 - Weights. (Calculated fields: done, see "Built after the steps"; more kinds as needed.)

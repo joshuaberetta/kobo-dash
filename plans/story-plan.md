@@ -1,6 +1,6 @@
 # Stories: a scrolling, narrated format for dashboards — Plan
 
-Status: **steps 1–4 and 6 done** (2026-10-21), on branches `story-1` to `story-4` and `story-6` here (`dash-story-1` to `dash-story-3` and `dash-story-6` in kobo-mcp; step 4 needed nothing there), each from the one before. Step 5 waits for the evidence work on `main`, so step 6 came first. Open questions resolved (2026-10-21). `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift: steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables, on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
+Status: **steps 1–4 and 6 done, step 7 built but not accepted** (2026-10-21), on branches `story-1` to `story-4`, `story-6` and `story-7` here (`dash-story-1` to `dash-story-3`, `dash-story-6` and `dash-story-7` in kobo-mcp; step 4 needed nothing there), each from the one before. Step 5 waits for the evidence work on `main`, so step 6 came first. Open questions resolved (2026-10-21). `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift: steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables, on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
 
 Progress:
 - **Step 1: done** (2026-10-21).
@@ -199,6 +199,38 @@ Progress:
     - **The callout, caveat and quote styles were already in step 1,** so this step had none left to add.
     - **Re-uploading under a key tells open viewers,** like a layout change, so they fetch the new version.
     - **Step 6 came before step 5,** which waits for the evidence work.
+- **Step 7: built, acceptance waiting** (2026-10-21), on branch `story-7` (from `story-6`) and `dash-story-7` (from `dash-story-6`).
+  - kobo-mcp:
+    - `dashlayout.generate_story` reuses the dashboard generator's charts. It makes:
+      - a cover with a placeholder standfirst;
+      - an opening chapter (lede, responses, timeline);
+      - a chapter per top-level form group (up to 6 charts), or per 4 charts in a flat form. Each is a scrolly section with a placeholder step per chart and `top: 1` on what ranks;
+      - an explore chapter with the grid (ids `x_…`) and its filters;
+      - About, with a caveat and the about widget.
+
+      The placeholders type no numbers. A KPI's group comes from its measure's field.
+    - `generate_dashboard_layout(format="story")`, saved as "Generated story outline".
+    - The `write_story` prompt, "Write a story from a dashboard" (registered when dashboards are enabled):
+      - get the dashboard and its data;
+      - propose an outline and wait;
+      - build it with the ops;
+      - words, not typed numbers, and `top` highlights;
+      - fix the problems; no respondents' free text in public;
+      - hand over the link.
+    - Homepage: stories in the dashboards section, the prompt, and the generator's story outline.
+  - kobo-dash homepage:
+    - a Stories section (`#stories`) with `static/home/story.jpg`, retaken by `HOME_SHOTS=1`;
+    - two example prompts;
+    - Image and About in the widgets table, subtitles and text styles;
+    - the tools table, and the image and scrolly limits.
+  - **Tests:**
+    - kobo-mcp:
+      - `test_a_story_outline` (a flat form) and `test_a_story_outline_by_group`;
+      - `test_generate_dashboard_layout_as_a_story`;
+      - `test_the_write_story_prompt`.
+      - 914 pass. The outline for the test form parses in kobo-dash and has no problems against that form.
+    - kobo-dash: the homepage tests pass with the new section and screenshot.
+  - **Not yet accepted:** the Claude Desktop run ("turn my dashboard into a story with a desk review", ending in a published story with cited secondary steps). It needs step 5 (the evidence work on `main`), and a person in the chat.
 
 The idea: the same spec, the same widgets and the same live data, but read as **one long page that scrolls**, like an ArcGIS StoryMap or a newsroom explainer. It opens with a cover. Chapters run one after another. In scrollytelling sections a chart or map stays pinned while short passages of text scroll past it, and each passage changes what the chart shows. The narrative and desk research from the evidence work go in as step text, with live numbers and citations. An "explore" chapter at the end gives readers the filters.
 
