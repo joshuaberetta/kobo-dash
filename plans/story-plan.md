@@ -1,6 +1,55 @@
 # Stories: a scrolling, narrated format for dashboards — Plan
 
-Status: **planned** (2026-10-19); open questions resolved (2026-10-21); step 1 on branch `story-1`. `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift; steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables; on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
+Status: **step 1 done** (2026-10-21), on branch `story-1` here and `dash-story-1` in kobo-mcp. Open questions resolved (2026-10-21). `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift: steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables, on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
+
+Progress:
+- **Step 1: done** (2026-10-21).
+  - kobo-dash:
+    - `spec.py`:
+      - `format`, `Story` (dek, byline, date, toc, progress);
+      - `Page.kicker`, `intro` and `explore`; `Row.id` and `width`;
+      - `subtitle` on every chart, KPI and table (`Base`), and `TextBlock.style`.
+      - Row ids must be unique and differ from page ids.
+      - `story_problems` reports an `explore` chapter in a dashboard and in-page links to nothing. It runs on every save, even before the form is known.
+    - `views.py`:
+      - `page()` is split into `_context`, `_widget_rows` and `_around`, so `story()` computes every chapter with the same per-widget cache.
+      - The page payload gains `format`, `row_options` (each row's id and width, beside the unchanged `rows`) and the pages' `kicker`, `intro` and `explore`.
+    - `viewer.py`:
+      - `GET /api/d/{slug}/story`.
+      - The shell is filled in on the server: `<title>`, `<meta name="kd-format">` and, for public dashboards only, `og:*`, `twitter:card` and `description`.
+    - Frontend:
+      - `story/Story.tsx`: cover, chapters, sticky nav with scrollspy, progress, #links, the language switch keeping its chapter, and the reload pill;
+      - `story/Explore.tsx` and `story/Rows.tsx`; `story/story.css`;
+      - `components/Meta.tsx` and `components/Picks.tsx`, shared with the dashboard's `App.tsx`;
+      - subtitles in `Figure`, the text styles in `theme.css`, and `#` links in `Markdown.tsx`.
+    - `examples/sports-story.json`.
+  - kobo-mcp:
+    - `set` takes `format` and `story`; `add_page` takes kicker, intro and explore;
+    - new `update_page` and `update_row` ops;
+    - a story section in SPEC_HELP.
+  - **Tests:**
+    - kobo-dash:
+      - `tests/test_story.py`, 17: the spec, refusals, problems, payloads, languages, access, share cards with hostile text, and the timing;
+      - `test_house.py::test_story_contrast`: 120 cases, every colour mix in both modes, standard included;
+      - `tests/browser/test_story_browser.py`, 3: the full walk, a landing link with mobile and reduced motion, and every style in both modes, with screenshots checked by eye.
+      - 603 unit tests pass and all 13 browser tests pass (one skipped: the opt-in homepage reshoot).
+    - kobo-mcp: `test_a_story_through_ops`; 907 pass. A spec built by the ops parses in kobo-dash with no problems.
+  - **Acceptance: passed, 2026-10-21:**
+    - the sample, as a story, renders every chapter;
+    - scrollspy and #links work, and so do filters, but only in the explore chapter;
+    - a dashboard's payload changes only by `format` and `row_options`;
+    - the five styles in both modes pass contrast and were screenshotted.
+    - **Timing:** `/story` on 15 chapters, 60 widgets (two point maps) and 5,000 rows took 0.45 s cold and 19 ms warm, for 0.54 MB. That is well under the 2 s and 3 MB threshold, so one request for every chapter stays.
+  - **Changed from the design while building:**
+    - **The scrollspy reads positions on scroll** (one `requestAnimationFrame` per frame), not through an `IntersectionObserver`. An observer's band misses the chapter you scroll back into when the one above it leaves. At the bottom of the page the last chapter is current, since a short one never reaches the line.
+    - **The server tells the browser the format** (`kd-format` in the shell), so a story's first request is `/story`, not a `/page` thrown away.
+    - **The page payload keeps `rows` as it was** and adds `row_options` beside it, so the editor and kobo-mcp's `get_dashboard_data` read it unchanged.
+    - **In a story, any KPI alone in its row is a hero,** not only the first row.
+    - **Figure titles are `h3` in a story** (`FigureHeading` context), under the chapters' `h2`.
+    - **The text styles carry no label** ("Key finding", "Caveat"). The viewer's own words are English only, and a story is often not. Authors write the label in the text, as the example does.
+    - **kobo-mcp has `update_page` and `update_row`.** Without them, setting a kicker or a row's width meant `replace`.
+    - `/story` works on a dashboard too, read as one; only stories ask for it.
+  - **Not done:** the live run of kobo-mcp's `scripts/verify_dash_tools.py` with a story (step 7's acceptance covers it in Claude Desktop). The homepage waits for step 7.
 
 The idea: the same spec, the same widgets and the same live data, but read as **one long page that scrolls**, like an ArcGIS StoryMap or a newsroom explainer. It opens with a cover. Chapters run one after another. In scrollytelling sections a chart or map stays pinned while short passages of text scroll past it, and each passage changes what the chart shows. The narrative and desk research from the evidence work go in as step text, with live numbers and citations. An "explore" chapter at the end gives readers the filters.
 
