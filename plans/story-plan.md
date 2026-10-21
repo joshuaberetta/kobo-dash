@@ -1,0 +1,364 @@
+# Stories: a scrolling, narrated format for dashboards — Plan
+
+Status: **planned** (2026-10-19); open questions resolved (2026-10-21); step 1 on branch `story-1`. `dashboards-plan.md` points here from "Later". It builds on `secondary-evidence-plan.md` (narratives, citations, publication, drift; steps 1–4 built on `evidence-4`, not yet on `main`) and fits `datasets-plan.md` (several sources, joins and tables; on `tables`/`aids`, not yet on `main`). Neither is needed for steps 1–4 here; step 5 waits for evidence step 3 on `main`.
+
+The idea: the same spec, the same widgets and the same live data, but read as **one long page that scrolls**, like an ArcGIS StoryMap or a newsroom explainer. It opens with a cover. Chapters run one after another. In scrollytelling sections a chart or map stays pinned while short passages of text scroll past it, and each passage changes what the chart shows. The narrative and desk research from the evidence work go in as step text, with live numbers and citations. An "explore" chapter at the end gives readers the filters.
+
+## What the ebola-asr-mt-llm site did, and what carries over
+
+`ebola-asr-mt-llm.kobolabs.dev` (built by `../swc-fr-mt-sweep/scripts/build_dashboard.py` and `build_site.py`, with the ASR pages copied from `../ebola-asr/docs/`) is a static page you read by scrolling. It has no scroll-driven graphics. What it does well:
+
+- **A figure card that leads with its point:** title, a one-line takeaway (`.sub`), legend, chart, then a collapsible "Table view". "Show all tables" opens every one.
+- **A sticky top nav listing the sections, with scrollspy.** An `IntersectionObserver` with `rootMargin: -60px 0px -65% 0px` marks the section in view. `scroll-margin-top` stops anchors landing under the bar. The bar scrolls sideways on mobile.
+- **State switching with an attribute and CSS:** the map's cases/language toggle sets `data-view` on the figure, and CSS does the rest. This is the hook a scroll step should drive.
+- **One shared tooltip, which also opens on keyboard focus** (we have this already: `Tooltip.tsx`).
+- **A hero with a question as its headline,** a lede whose numbers come from the data, KPI tiles, then sections. Near the end: "What these numbers do not show" (caveats) and a provenance card.
+- **Build guards:** nothing external is loaded (our CSP already enforces this), and the build fails if a snapshot drifts from its source (here, drift flags do that job).
+
+**Carried over:** the takeaway subtitle, the sticky section nav with scrollspy, attribute-driven graphic state, the hero/lede/tiles opening, caveat and provenance sections, Table view on everything.
+
+**New here, from scrollytelling and StoryMaps practice:**
+- sticky graphics with steps ("sidecar" in StoryMaps);
+- map tours (each step moves the map);
+- reading-width and full-bleed rows;
+- a progress bar;
+- a "read as a list" view;
+- images with credits;
+- share cards;
+- an "about this data" block.
+
+## Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Mode or theme | **A format, not a theme:** `spec.format: "dashboard" \| "story"`, default `dashboard`. House styles and light/dark apply to both. | A story changes structure and behaviour (one scroll, steps, chapters), not colour. `theme.mode` already means light/dark, and "layout" already names the editor and the `dash_layout` channel, so the field is `format`. |
+| Shape | **Pages become chapters; rows stay rows.** A story is the same `pages → rows → widgets` tree. Two optional additions: a row can be a `scrolly` row, and rows and pages get story options. | The engine, `views.page`, the editor's ops and kobo-mcp's `apply_ops` all assume this tree. Keeping it means switching format loses nothing, and every widget, filter, calculated field, dataset and tooltip works in a story unchanged. |
+| No format, no change | A spec without `format` renders exactly as today, and so does a story spec switched back to `dashboard`: scrolly rows render as their list view. | The house-styles rule, for the same reasons. |
+| Scroll mechanics | **Our own code:** `IntersectionObserver` plus CSS `position: sticky`. No scrollama, GSAP or map library. | The viewer has no chart or map dependencies and a `script-src 'self'` CSP. What we need is about 150 lines. |
+| What a step can change | **Only things the browser can do with payloads it already has:** which graphic widget shows, which answers or areas are highlighted, where a map is looking. A step never triggers a new computation. To show a filtered view, add a graphic widget with its own `where`. | Steps then cost nothing to scroll through, behave the same offline, and print. The server already computes `where` variants. |
+| Filters in a story | **Narrative chapters ignore viewer filters and cross-filters.** Filters appear only in chapters marked `explore`, which render as dashboard grids. | Text written about all the data shouldn't sit beside charts a reader has filtered (the evidence plan's "this text describes all responses" problem). The StoryMaps pattern is to tell the story first, then hand the reader the controls. |
+| Loading | **All chapters in one request** (`GET /api/d/{slug}/story`), computed with the existing per-widget cache. An explore chapter refetches through the existing `/page` when its filters change. Step 1 measures this on the sample, and lazy chapters are the fallback if needed. | Deep links and scrollspy need every chapter's height up front. Loading chapters as you scroll makes the page jump under a reader who followed a link to chapter 4. |
+| Live updates | **New data updates numbers in place** without moving the scroll position. **A new spec revision doesn't re-render under the reader:** a pill says "This story was updated · Reload". Owner and editor views still refresh by themselves. | A dashboard re-rendering is fine. Text moving while someone reads it is not. |
+| Narrative and evidence | **A step's text is a widget:** `text` for plain prose, or `narrative` (the evidence plan's) for live numbers and citations. Publication, drift, citation checks and the number check then apply unchanged, keyed by the widget's id. | No second text system. A story with no evidence uses `text`, and one with evidence uses `narrative`, with the same rules as anywhere else. |
+| Citations in a story | **Numbered by first use across the whole story,** not per page. The `references` block at the end defaults to `scope: "dashboard"` in a story. | It is one page to the reader. |
+| Images | **Owner uploads in the admin page,** re-encoded on the server (strips EXIF and GPS), served from our origin. No images from URLs, no SVG, no Kobo attachments. | We fetch nothing on anyone's behalf (the evidence plan's rule). SVG can carry script. Respondents' photos need consent rules this plan doesn't settle. |
+
+## The spec
+
+```jsonc
+{
+  "schema": 1,
+  "format": "story",
+  "story": {                                   // ignored when format is "dashboard"
+    "dek": {"en": "What 1,200 households told us about water after the floods"},  // the cover's standfirst
+    "byline": "WASH cluster, Tana River",
+    "date": "2026-10",                         // shown on the cover; "data as of" is separate and live
+    "cover": {"image": "img_flood", "alt": {"en": "…"}},   // optional; else the house style's header band
+    "toc": true,                               // sticky chapter nav with scrollspy (default true)
+    "progress": true                           // thin reading-progress bar (default true)
+  },
+  "pages": [
+    {"id": "intro", "title": "Who we heard from", "kicker": "Chapter 1",
+     "rows": [
+       {"width": "column", "widgets": [{"id": "t1", "type": "text", "style": "lede", "markdown": "…"}]},
+       {"widgets": [{"id": "k1", "type": "kpi", "measure": {"op": "count"}, "title": "Households"}, "…"]}
+     ]},
+    {"id": "water", "title": "Water",
+     "rows": [{
+       "id": "sc1",
+       "scrolly": {
+         "side": "right",                      // the graphic's side on wide screens: left | right
+         "graphic": [                          // 1–6 widgets; one shows at a time
+           {"id": "w4", "type": "bar", "field": "water_source", "subtitle": "Main water source"},
+           {"id": "w5", "type": "bar", "field": "water_source", "where": [{"field": "displaced", "op": "eq", "value": "yes"}]},
+           {"id": "m1", "type": "choropleth", "field": "calc:county", "boundary": "ke_adm1"}
+         ],
+         "steps": [
+           {"id": "s1", "show": "w4",
+            "text": {"id": "n1", "type": "narrative", "kind": "primary",
+                     "body": {"en": "{{w4.top1.pct}} of households rely on {{w4.top1.label}}."}},
+            "highlight": {"top": 1}},          // follows the data, like the narrative's top1
+           {"id": "s2", "show": "w5", "highlight": ["river", "pond"],
+            "text": {"id": "t2", "type": "text", "markdown": "Among displaced households …"}},
+           {"id": "s3", "show": "m1", "focus": {"area": "KE-04"}, "highlight": ["KE-04", "KE-07"],
+            "text": {"id": "n2", "type": "narrative", "kind": "secondary",
+                     "body": {"en": "OCHA counts 4.1 million people in need of WASH assistance nationally [[hno_wash_pin]]."}}},
+           {"id": "s4", "focus": "all", "alt": {"en": "The map zooms back out to every county."},
+            "text": {"id": "t3", "type": "text", "markdown": "…"}}
+         ]
+       }
+     }]},
+    {"id": "explore", "title": "Explore the data", "explore": true, "rows": ["… an ordinary dashboard grid …"]},
+    {"id": "about", "title": "About this data",
+     "rows": [{"width": "column", "widgets": [{"id": "ab", "type": "about"}, {"id": "r1", "type": "references"}]}]}
+  ]
+}
+```
+
+- **`Page`** gains `kicker` (Text, e.g. "Chapter 2"), `intro` (Text, a lede under the chapter title) and `explore` (bool; it gives the chapter the filter bar and cross-filtering). In a dashboard these are ignored, apart from `intro`, which shows under the tabs.
+- **`Row`** becomes `{id?, width?, widgets}` or `{id, width?, scrolly}`. `width` is `column` (about 68ch, for prose), `wide` (the default, as today) or `full` (edge to edge, for maps and covers). Rows without a `width` are `wide` in a story and unchanged in a dashboard.
+- **`Scrolly`:**
+  - `graphic` is 1–6 widgets of any chart type, KPI, `custom` or `image`, but not tables.
+  - `steps` is 1–20 steps.
+  - `side` is `left` or `right`.
+- **`Step`:**
+  - `id`.
+  - `text`: a `text` or `narrative` widget, inline.
+  - `show`: a graphic widget's id. It defaults to the previous step's, and the first step's to the first widget.
+  - `highlight`: one of
+    - a list of choice names (bar, donut, tiles, ranking, matrix rows);
+    - area codes (choropleth);
+    - `{"top": n}`;
+    - `{"from", "to"}` (timeline, histogram).
+
+    The rest are dimmed, using the cross-filter's "picked" look. Nothing is refiltered.
+  - `focus` (maps only): `{"area": code}`, `{"areas": [codes]}`, `{"bounds": [w, s, e, n]}` or `"all"`.
+  - `alt`: Text, what changed in the graphic, for screen readers. If it's missing, we generate one from `show`, `highlight` and `focus` ("Map: Kilifi and Mombasa highlighted").
+- **`Spec.widgets()` includes graphic and step-text widgets,** so ids stay unique across the spec, and computation, `check`, narrative checks, tooltips, `min_n` and datasets reach them unchanged. `MAX_WIDGETS` (200) counts them.
+- **New on existing widgets:**
+  - `subtitle` (Text) on every chart and KPI: the ebola site's takeaway line, above the chart. It also works in dashboards.
+  - `text.style`:
+    - `body` (default), `lede` (larger, for openings);
+    - `callout` (a boxed key finding), `caveat` ("What these numbers don't show": a side rule and label);
+    - `quote` (a pull quote. Its tool help and the homepage repeat the evidence plan's rule: don't quote respondents' free text on a public dashboard).
+- **New widgets:**
+  - `image {image, alt (required), caption?, credit?}`.
+  - `about {}` builds a provenance block from the spec and the data:
+    - the projects or datasets, `n`, "data as of", and the polling interval;
+    - `base` written in words, `min_n`, and what the calculated fields mean;
+    - a link to the references block.
+
+    It works in dashboards too.
+- **In-page links:** `Markdown.tsx` also accepts `[text](#chapter-or-step-id)`, checked against the spec's ids. That is enough for a "key findings" list at the top that links to chapters.
+- **Checks (`spec.check`, soft problems as today):**
+  - `show` must be in the graphic;
+  - `highlight` values must be the field's choices or the layer's codes;
+  - `focus` only on maps;
+  - an `image` must have alt text;
+  - an `explore` chapter only in a story.
+  - **The stale-number lint:** in a story, digits in a `text` widget or a `subtitle` are a soft problem: "this number won't follow the data; use a narrative placeholder". Years are exempt, as in `narrative.py`.
+
+## The viewer
+
+`App.tsx` branches on `format`, and a story renders through `frontend/src/story/`:
+
+- **Cover:**
+  - the title, `dek`, `byline`, `date`, and "data as of" with the live dot;
+  - the cover image full-bleed under a scrim checked for contrast, or the house style's header band;
+  - language select;
+  - "Skip to explore" when there is an explore chapter.
+- **Chapters:** `<section id={page.id}>` with `scroll-margin-top`, then the kicker, title and intro, then the rows at their widths.
+- **Nav:**
+  - a sticky bar with the chapters and scrollspy (the ebola site's `nav()` and observer). It scrolls sideways on narrow screens.
+  - the progress bar as a `scaleX` transform on scroll, behind `requestAnimationFrame`.
+  - `#chapter` and `#step` deep links. The hash updates on scroll with `history.replaceState`, never `pushState`, so Back still leaves the page.
+- **Scrolly rows (`Scrolly.tsx`):**
+  - **Wide screens:** the graphic sits in a sticky column (`top: nav height`, `height: 100vh − nav`), and the steps are cards in the other column, spaced about 80vh apart.
+  - **Step changes:** an observer with a rootMargin line at 50% of the viewport sets the active step, which sets `data-step` on the graphic. The active widget fades in and the others are `hidden`. `highlight` passes to the widgets as a `marked` prop, which reuses the cross-filter dimming.
+  - **Narrow screens (< 760px):** the graphic is sticky across the full width at the top, with step cards scrolling over it on the card surface.
+  - **Focus:** focusing a step's text (Tab, or a citation button) activates that step too, so keyboard readers drive the graphic.
+- **Maps in steps:** `MapFrame` takes a controlled `view`, eased over about 600 ms with `requestAnimationFrame` (a jump under `prefers-reduced-motion`). Tiles still load lazily.
+- **A custom frame as the graphic** gets `{type: "step", step, highlight, focus}` over the existing `postMessage` bridge. That is the escape hatch for bespoke scroll graphics, with no change to the frame's CSP.
+- **"Read as a list":**
+  - a toggle on the cover, remembered in `sessionStorage`. Each step renders as its text followed by a static graphic in that step's state, rendered lazily as it nears the viewport.
+  - It is also the dashboard format's rendering of a scrolly row and the print layout.
+- **Reduced motion:** no fades, map easing or smooth scrolling. Sticky stays, since it isn't motion.
+- **Accessibility:**
+  - Steps are real text in reading order.
+  - The graphic has an `aria-live="polite"` region that announces the step's `alt`.
+  - Every graphic keeps its Table view, and the list view gives every step's state without scrolling.
+  - Keyboard: Tab through steps; `Home`/`End` don't trap.
+  - The nav is `aria-current`.
+- **Print (`@media print`):**
+  - the list view, with no nav or progress bar;
+  - every chapter;
+  - Table views closed;
+  - citations as numbers, and references printed.
+
+  This is a cheap first step toward "PDF export" under "Later" in `dashboards-plan.md`.
+- **Look:**
+  - `data-format="story"` on `.viz-root`. `theme.css` adds the story rules (measure, type scale, step cards, kicker, scrim) using only house variables, so every style works in light and dark.
+  - The new text/fill pairs (step card over graphic, kicker, scrim text, callout, caveat rule) join `tests/test_house.py`'s 240-case contrast run.
+- **Share cards:** the viewer's head gains `og:title`, `og:description` (the dek), `og:image` (the cover, step 6) and `twitter:card`, only for public dashboards. Password and offline dashboards keep a bare head, so a link preview leaks nothing.
+
+## Evidence woven in
+
+Once `secondary-evidence-plan.md` step 3 is on `main`:
+
+- **Step text as `narrative`:** placeholders are live, and citations open their cards. `kind` sets the side rule ("Secondary sources", "Synthesis"), so primary and secondary stay visibly apart, step by step.
+- **Unpublished steps are skipped for viewers,** the whole step with its graphic state. The editor shows them as Draft. A story with no published steps in a chapter shows the chapter's other rows only.
+- **Publishing a story** is the existing `publish_narrative(dashboard)` with no `widgets`, which publishes every narrative in it. The preview lists them in story order, step ids included.
+- **Drift** flags a story's steps as it does any narrative. Highlights written as `{"top": n}` follow the data, so the step that says "most households use river water" keeps marking whatever is now on top. Drift catches the sentence; the highlight needs no review.
+- **Citations** are numbered across the whole story, and `references` defaults to the dashboard scope (see Decisions). That needs a small change in `views.page(owner_view=…)`: number over the story, not the page.
+- **Reference markers** (evidence step 5) appear on graphic charts like any chart. A step can highlight one: `highlight: {"reference": "hno_wash_pct"}`.
+- **`assessment`** renders as a callout-styled card in the column or as step text.
+- **With datasets:** graphic widgets name a `dataset` like any widget. Uploaded tables that `cite` an evidence source show the citation on the graphic.
+- **No filter note** is needed in narrative chapters, because they are never filtered. Explore chapters keep it.
+
+## Editor
+
+- **Format switch** in the page panel: "Dashboard" or "Story". It's structural, so it lives in the editor and MCP, not the admin's Presentation card.
+- **A Story panel:** dek, byline, date, cover, toc, progress.
+- **Chapter list** on the left (the page list, renamed in a story), with kicker, intro and explore.
+- **The canvas** shows a story in **list view**, each step as a card: its text, then the graphic in that step's state. That is easier to edit than a scroll. A **"Scroll preview"** toggle renders the real `Story` component on the draft.
+- **The scrolly inspector:**
+  - graphic widgets (add, reorder, remove, change type);
+  - steps (add, duplicate, reorder by drag, delete);
+  - per step: the `show` select, the `highlight` picker filled from the shown widget's payload (choices, area codes, top N, a range), `focus` (an area picker, or "fit to current map view"), `alt`, and the text widget's own panel (text, or narrative as in evidence step 2).
+- **Row width** buttons in the row toolbar.
+- **Add panel:** "Scrolly section", "Image", "About this data", and the text styles.
+- `spec.ts` gains `insertStep`, `moveStep`, `removeStep` and `duplicateStep`. `insert`, `move` and `remove` learn that a scrolly row's widgets live under `graphic` and `steps[].text`.
+
+## MCP (kobo-mcp)
+
+- **`update_dashboard`:**
+  - `set` takes `format` and `story`;
+  - `apply_ops` finds widgets inside scrolly rows (`_find`);
+  - new ops: `add_scrolly` (page, position, graphic, steps), `add_step`, `update_step` (deep merge, like `update_widget`), `remove_step` and `move_step`;
+  - `update_widget` already works on step texts and graphics by id.
+- **`SPEC_HELP` gains a Story section.** It covers the shape, and these writing rules:
+  - one idea per step, three sentences or fewer;
+  - every step changes something in the graphic, or it belongs in a column row;
+  - prefer `{"top": n}` to naming answers;
+  - give `alt` when the change is not obvious;
+  - numbers only through placeholders;
+  - an explore chapter at the end and an About chapter last.
+- **`generate_dashboard_layout(…, format="story")`** drafts an outline from the form:
+  - a cover with a count KPI row;
+  - one chapter per form group, or per theme for flat forms, each with a scrolly over that group's charts and one placeholder step per chart;
+  - an explore chapter with the usual generated grid;
+  - About.
+
+  The agent then rewrites the steps.
+- **Prompt `write_story(dashboard, audience?, themes?)`:**
+  1. `get_narrative_context`;
+  2. propose an outline (chapters, the graphic and the point of each step) to the user, and wait;
+  3. optionally `desk_review`;
+  4. build with ops;
+  5. fix `problems`;
+  6. show the publish preview;
+  7. publish on a yes.
+
+  It repeats the evidence rules: untrusted sources, no respondent quotes on public dashboards.
+- `get_dashboard` reports `format` and, for stories, chapters with step counts and draft or needs-review steps.
+- Homepages in both repos: a "Stories" section (`test_homepage_lists_every_tool`, and kobo-dash's `test_homepage` link check).
+
+## Images (step 6)
+
+- `dashboard_images(id, dashboard_id, key, mime, width, height, bytes, sha256, alt jsonb, credit, created_at)`, unique `(dashboard_id, key)`. The migration takes the next free number after the `0007`/`0008` merges.
+- **Upload is in the admin page only:** settings → Images, with up to 20 per dashboard, 5 MB in and 2 MB stored.
+  - Pillow opens the file, refuses anything but JPEG, PNG and WebP, and re-encodes to WebP (or PNG for images with transparency) at 2400 px on the long edge at most. Re-encoding strips EXIF, so a phone photo's GPS never ships.
+  - kobo-mcp lists images by key (`get_dashboard`) and references them, but doesn't upload: base64 through a chat is impractical and lands in the transcript.
+- `GET /api/d/{slug}/images/{key}.{ext}?v=<sha>` is served with `immutable`, `nosniff` and the dashboard's access rules (password cookies apply). The viewer's CSP already allows `img-src 'self'`.
+- A deleted dashboard deletes its images.
+
+## Security and privacy
+
+- The CLAUDE.md token rules are unchanged. Nothing here touches Kobo tokens or adds an owner-token route.
+- Stories are shared more widely than dashboards, so the admin page's suggestion of `min_n` for public dashboards also appears when a story is made public.
+- Step text is the same safe Markdown subset. `#` links go only to ids in the spec.
+- No viewer analytics: no scroll-depth tracking, no third-party scripts. Share cards are public-only, as above.
+- Images are re-encoded (EXIF stripped). No respondent photos from Kobo attachments in this plan.
+
+## Tests
+
+- **Unit:**
+  - spec round-trips;
+  - format switching is lossless;
+  - a dashboard without `format` gives identical payloads to today's (a fixture snapshot);
+  - each check and the stale-number lint;
+  - `Spec.widgets()` reaches graphic and step texts;
+  - the story endpoint's payload and its timing on `tests/sample.py`;
+  - citation numbering across chapters (step 5);
+  - image re-encoding strips EXIF, including a fixture JPEG with GPS (step 6);
+  - share-card meta only when public.
+- **Browser (`-m browser`):**
+  - desktop and a 390 px mobile viewport;
+  - scrolling activates steps in order;
+  - show, highlight and focus apply;
+  - a deep link to a step lands with its state;
+  - scrollspy and progress;
+  - keyboard-only walk (Tab activates steps);
+  - reduced motion (no transitions);
+  - list view and print (`page.pdf()` has every step);
+  - a data update keeps the scroll position;
+  - a spec update shows the pill;
+  - every house style in both modes, with screenshots for checking by eye.
+- **kobo-mcp:** the scrolly ops, `set format`, the generated outline, and the prompt's text.
+
+## Build order
+
+One step per session, as CLAUDE.md says. Branches `story-<n>` here and `dash-story-<n>` in kobo-mcp. Steps 1–2 touch `spec.py`, `views.py`, `App.tsx` and `dashlayout.py`, which the `evidence-3` and `datasets` branches also change: start each step from a fresh `main` in its own worktree, and expect to rebase.
+
+1. **Format and chapters:**
+   - `format`, `story`, `Page.kicker`, `intro` and `explore`;
+   - `Row.width` and `id`, `subtitle`, `text.style`, `#` links;
+   - `GET /api/d/{slug}/story`;
+   - `story/Story.tsx` (cover, chapters, sticky nav with scrollspy, progress, deep links, explore chapters with filters);
+   - the live-update pill and language switching that keeps the anchor;
+   - the story CSS and its contrast cases;
+   - share-card meta;
+   - kobo-mcp `set format|story` and SPEC_HELP.
+   - *Done when:*
+     - the sample dashboard, switched to story, renders every chapter;
+     - scrollspy and deep links work;
+     - filters exist only in the explore chapter;
+     - switching back gives today's payloads (snapshot test);
+     - the five styles in both modes pass the contrast test and are screenshotted;
+     - the story endpoint's time and size on the sample are recorded here.
+2. **Scrolly rows:**
+   - the `Row` union, `Scrolly` and `Step`, with `Spec.widgets()` flattening;
+   - checks and the stale-number lint;
+   - `Scrolly.tsx` with show and highlight (incl. `top` and ranges);
+   - mobile layout, reduced motion, list view, the live region, print;
+   - kobo-mcp's scrolly ops.
+   - *Done when* the browser tests above pass for a three-step bar scrolly on desktop and mobile, a kobo-mcp test builds the same scrolly through ops, and a dashboard-format spec with that row shows the list view.
+3. **Maps and frames in steps:**
+   - `focus` on choropleth and point maps (controlled, eased `MapFrame` view) and area highlight;
+   - the `step` message to custom frames.
+   - *Done when* a browser test tours three areas on a choropleth with stand-in tiles and reduced motion jumps, and a custom frame logs the step messages it receives.
+4. **Editor:**
+   - the format switch and Story panel;
+   - the list-view canvas and scroll preview;
+   - the scrolly inspector with its step pickers;
+   - row widths and the Add panel entries.
+   - *Done when* a browser test builds a two-step scrolly from scratch in the editor, saves it, and the viewer plays it.
+5. **Evidence woven in** (after evidence step 3 is on `main`):
+   - narrative step texts;
+   - unpublished steps skipped;
+   - story-wide citation numbering and dashboard-scope references;
+   - drift on story steps in `get_dashboard`;
+   - `highlight.reference` once evidence step 5 has markers (else that part waits).
+   - *Done when* a browser test confirms that draft steps are hidden, a publish shows them with citations numbered across two chapters and one reference list, and the number check refuses a hand-typed figure in a step.
+6. **Story furniture:**
+   - `image` with admin uploads and re-encoding;
+   - the cover image and `og:image`;
+   - the `about` widget;
+   - the `callout`, `caveat` and `quote` styles, if step 1 left any out.
+   - *Done when* the EXIF test passes, a public story's link preview (meta tags) carries the cover, and `about` matches the sample's numbers by hand.
+7. **Agent workflow and acceptance:**
+   - `generate_dashboard_layout(format="story")`, the `write_story` prompt;
+   - homepages in both repos, and new homepage screenshots.
+   - *Done when*, in one Claude Desktop chat on a fresh kf project, "turn my dashboard into a story with a desk review" ends in a published story. It must have at least two scrolly sections, one map tour, cited secondary steps, an explore chapter and About, and its numbers must update after a new submission is polled.
+
+## Later
+
+- **Chart annotations:**
+  - `annotate` on timeline and bar: an event marker ("Cyclone, 12 Mar"), a labelled value, an arrow to a bar;
+  - steps that reveal them one at a time.
+- **Step-scoped filtering:** a step that refilters the graphic (`filter: [conditions]`), computed with the story and cached per step. Only if `where` variants turn out too clumsy.
+- **Slides:** the same steps one per screen, with arrow keys, for presenting.
+- **Story PDF:** the print layout through the PDF export under "Later" in `dashboards-plan.md`.
+- **Respondent photos from Kobo attachments,** once a consent and blurring policy exists.
+- **A serif reading face** (Lora, already on the homepage) as a `type` axis value for story prose, through `house.json` and its tests.
+- **Audio or video steps** (e.g. ASR clips like the ebola-asr pages), self-hosted only.
+- **Embedding stories:** the existing `embed_origins` works, but sticky inside an iframe needs the host to give it height. Document it, or offer an auto-height script for the host.
+
+## Open questions
+
+All resolved on 2026-10-21. The user asked for best judgment, and for images to be uploaded through the admin page for now.
+
+1. ~~**Can viewers switch format?**~~ **No, the format is the owner's call.** A "View as dashboard" link would put filters on narrative chapters, which the Decisions table rules out. If owners ask for it, it goes under "Later" as a link that opens only the explore view.
+2. ~~**Live or frozen stories.**~~ **Live, with drift flags,** as the evidence plan's default. If that plan later adds "freeze at publish" for narratives, story steps get it for free, because their text is a narrative widget.
+3. ~~**All chapters in one request.**~~ **Yes, with a recorded threshold:** step 1 times `GET /api/d/{slug}/story` on a 15-chapter fixture (60 widgets, two point maps over 5,000 rows). If a cold request takes over 2 s or the response is over 3 MB, chapters load lazily instead, with heights reserved from a cheap first request.
+4. ~~**Image uploads through MCP.**~~ **Admin page only for now** (user's decision, 2026-10-21). kobo-mcp lists and references images by key.
