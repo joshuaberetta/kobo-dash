@@ -5,7 +5,8 @@ the editor and the style picker, from the sample survey, tests/sample.py; and fo
 table, from tests/sample_rounds.py; and for "Desk research and narratives", a page with
 reference markers, a published assessment and its sources, and the Evidence page; and
 for "Stories", a cover with a photo, a step on a phone, a map tour, a cited step and the
-editor's step panel), so they follow the look of the dashboards:
+editor's step panel; and an area map and heatmap shaded by a measure, from
+tests/sample_needs.py), so they follow the look of the dashboards:
 
     HOME_SHOTS=1 uv run pytest -m browser tests/browser/test_home_browser.py
 """
@@ -533,4 +534,28 @@ async def test_retake_the_story_cited_screenshot(server, kobo):  # noqa: F811
         await _to_step(page, "theirs")
         await page.wait_for_timeout(1000)
         await _jpeg(page, "story-cited.jpg")
+        await browser.close()
+
+
+@SKIP
+async def test_retake_the_shading_screenshot(server, kobo):  # noqa: F811
+    """An area map shaded by a measure and a heatmap (static/home/shading.jpg), from
+    tests/sample_needs.py's needs assessment."""
+    import json
+
+    from kobo_dash import boundaries
+    from tests import sample_needs
+
+    async def layer(s, d):
+        geo = json.dumps(sample_needs.GEOJSON).encode()
+        await boundaries.save(s, d, "districts", geo, "pcode")
+
+    d = await _public(kobo, sample_needs.CONTENT, sample_needs.rows(), sample_needs.SPEC, layer)
+    async with async_playwright() as pw:
+        browser, page = await _browser(pw, server, d.owner_id)
+        await page.goto(f"{server}/d/{d.slug}")
+        await expect(page.locator(".heatmap td.cell").first).to_be_visible()
+        await expect(page.locator("path.area-shape")).to_have_count(8)
+        await page.wait_for_timeout(500)
+        await _jpeg(page, "shading.jpg")
         await browser.close()

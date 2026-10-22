@@ -179,4 +179,4 @@ On `tests/sample2.py` (agree scale sd < d < n < a < sa, levels 1–5), by hand:
   - in kobo-mcp, `test_a_heatmap_and_a_shaded_choropleth_through_the_ops`.
 
   kobo-dash: 831 pass, and 28 browser tests (6 homepage-shot tests skipped without `HOME_SHOTS`). kobo-mcp: 932 unit tests.
-- **Homepage:** the widgets table describes both. No new screenshot was taken.
+- **Homepage:** the widgets table describes both, with `shading.jpg` under it, drawn from `tests/sample_needs.py` (a needs assessment of 8 districts and 5 sectors) by `test_retake_the_shading_screenshot`.

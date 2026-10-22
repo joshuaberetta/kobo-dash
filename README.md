@@ -64,7 +64,10 @@ Built so far:
   choropleth's `measure` also takes a KPI measure over each area's submissions, and the
   `heatmap` widget shows questions across the groups of a `by` field, a measure per cell
   (`engine.heatmap`, `frontend/src/widgets/Heatmap.tsx`, `shade.ts`). An ordinal mean is
-  shaded by its place on its own scale; a heatmap's columns cross-filter by `by`.
+  shaded by its place on its own scale; a heatmap's columns cross-filter by `by`. The
+  homepage's `shading.jpg` (`HOME_SHOTS=1 uv run pytest -m browser
+  tests/browser/test_home_browser.py`) is drawn from `tests/sample_needs.py`, a needs
+  assessment of 8 districts.
 
 ## Develop
 
