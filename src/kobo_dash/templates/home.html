@@ -144,9 +144,10 @@
     <tr><td>Timeline</td><td>Submissions, or any date, per day, week or month, or as a running total.</td></tr>
     <tr><td>Table</td><td>Chosen answers row by row, with search, sorting and paging.</td></tr>
     <tr><td>Likert matrix</td><td>Several questions on one scale (disagree … agree), a 100% bar each.</td></tr>
+    <tr><td>Heatmap</td><td>Several questions across the answers of another, a cell each: for example how severe each sector's needs are in each state. A cell shows an average on an ordered scale, an average, median, total, lowest or highest, or the share choosing an answer, with its value written in it. On an ordered scale, each row is shaded by its place on its own scale, so a colour means the same level in every row. Columns can be sorted by value, and an “All” column added; click one to filter the rest of the page by it.</td></tr>
     <tr><td>Ranking</td><td>1st, 2nd and 3rd choices scored together (Borda), for “rank your top three” questions.</td></tr>
     <tr><td>Point map</td><td>Where submissions came from, grouped to about 1 km by default, on an OpenStreetMap street map.</td></tr>
-    <tr><td>Area map</td><td>Areas shaded by how many answers name them, from a map layer of your areas.</td></tr>
+    <tr><td>Area map</td><td>Areas shaded by how many answers name them, from a map layer of your areas, or by a measure of each area's own answers: the average level of an ordered question (how damaged is housing?), an average, or the share choosing an answer. An ordered scale keeps its colours on every view, so the darkest areas are always the highest level, whatever is filtered.</td></tr>
     <tr><td>Text</td><td>Headings and notes, in Markdown.</td></tr>
     <tr><td>Custom HTML</td><td>Your own design, in a sandbox, fed with the numbers of the widgets it names and the page's colours, so it can match the style. In a story, it's also told each step as the reader gets there.</td></tr>
     <tr><td>Image</td><td>A photo you uploaded in the settings, with its alt text, a caption and a credit.</td></tr>
@@ -154,7 +155,7 @@
   </tbody>
 </table></div>
 <p>Every chart and number can have a <strong>subtitle</strong>, its point in a line above it; text can be a lede, a callout, a caveat or a pull quote.</p>
-<p><strong>Tooltips:</strong> hovering a bar, slice, tile, area or dot shows its numbers. You can choose which ones, and in what order, rename them (“households” instead of “respondents”), or turn the tooltip off. You can also add up to 4 values worked out from that mark's own submissions, such as the average age of those who chose an answer or the share of women in each district. The extra values are also columns in the chart's Table tab, and groups smaller than the minimum group size are hidden.</p>
+<p><strong>Tooltips:</strong> hovering a bar, slice, tile, area, cell or dot shows its numbers. You can choose which ones, and in what order, rename them (“households” instead of “respondents”), or turn the tooltip off. You can also add up to 4 values worked out from that mark's own submissions, such as the average age of those who chose an answer or the share of women in each district. The extra values are also columns in the chart's Table tab, and groups smaller than the minimum group size are hidden.</p>
 <p>Any widget can have its own conditions (only adults, only the north) and a minimum group size. A dashboard can have several pages, shown as tabs, and its own title, logo, <a href="#styles">style</a>, light or dark mode, accent colour and default language. Viewers can switch between the form's languages.</p>
 </section>
 

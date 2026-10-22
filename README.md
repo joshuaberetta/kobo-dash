@@ -60,6 +60,12 @@ Built so far:
   cited narratives; images are uploaded in the admin page and re-encoded (`images.py`);
   an `about` widget writes out where the numbers come from.
 
+- **Shading by a measure** ([`plans/shading-plan.md`](plans/shading-plan.md)): a
+  choropleth's `measure` also takes a KPI measure over each area's submissions, and the
+  `heatmap` widget shows questions across the groups of a `by` field, a measure per cell
+  (`engine.heatmap`, `frontend/src/widgets/Heatmap.tsx`, `shade.ts`). An ordinal mean is
+  shaded by its place on its own scale; a heatmap's columns cross-filter by `by`.
+
 ## Develop
 
 ```sh

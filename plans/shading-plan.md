@@ -1,6 +1,6 @@
 # Shading by a measure — Plan
 
-Status: **planned** (2026-10-22, user's request: item 2 of the ven-eq-rna comparison, "shading by a measure"). Branch `shading` here, `dash-shading` in kobo-mcp. `dashboards-plan.md` points here from "Later".
+Status: **built** (2026-10-22, user's request: item 2 of the ven-eq-rna comparison, "shading by a measure"). Branch `shading` here, `dash-shading` in kobo-mcp. `dashboards-plan.md` points here from "Later". The sections below are the plan as written; "Changed while building" says where the build differs.
 
 ven-eq-rna's two most-read figures colour areas by how severe things are:
 - the overview map, each state shaded by its severity;
@@ -66,7 +66,7 @@ Both work on submissions as they are (key informants, in an RNA). Grouping submi
 
 - **Choropleth with a measure:**
   - each area also gets `value` and `answered`, from `engine.measure` over its rows; `value` is null when `answered < min_n`;
-  - the envelope gets `measure: "value"` and `shade`: `{op, percent, decimals_hint?, scale?: [{name, label}]}` (`scale` for an ordinal mean);
+  - the envelope gets `measure: "value"` and `shade`: `{op, percent, scale?: [{name, label}]}` (`scale` for an ordinal mean);
   - each area also gets `nearest`, the label of the closest level.
 - **Heatmap:**
   - groups the rows by `by` (choice order, then other answers as they come);
@@ -161,3 +161,22 @@ On `tests/sample2.py` (agree scale sd < d < n < a < sa, levels 1–5), by hand:
 - **Severity as a dashboard concept** (sectors from form groups, "worst observed severity per sector", compounding needs). With item 1's community rows, those are calculated fields read by these widgets.
 - **Diverging shading** for a measure around a midpoint. It can come as `options.diverging`, as on a matrix.
 - **Categorical shading by `mode`** (decision 2).
+
+## Changed while building
+
+- **The "All" column isn't a column in the payload.** Each row carries it as `total` (a cell), and the envelope has `total: {n}`, so `columns` stay the groups of `by` that `top` and `sort` apply to.
+- **`shade.scale` only on a choropleth.** A heatmap's rows can be on different scales, so each row carries its own `scale`, and `shade` is `{op, percent}`.
+- **Hidden values:**
+  - an area whose measure has fewer than `min_n` answers gets `value: null`, `answered: null` and `suppressed`;
+  - a cell hidden by `min_n`, alone or with its column, gets `suppressed`;
+  - the column gets `n: null`.
+- **Cells print short values:** an ordinal mean to 1 place and a share as a whole percentage. The tooltip and the table view carry the full value (to 2 places), with the nearest level's label.
+- **The heatmap is an HTML table,** with `th` headers, so screen readers read it by row and column. Its headers turn vertical past 8 columns.
+- **kobo-mcp's `NARRATIVE_RULES`** (the narrative-writing help) also gained the two placeholders, as well as `SPEC_HELP`.
+- **Tests:**
+  - `tests/test_shading.py`: 26 tests;
+  - `tests/browser/test_shading_browser.py`: the viewer and the editor;
+  - in kobo-mcp, `test_a_heatmap_and_a_shaded_choropleth_through_the_ops`.
+
+  kobo-dash: 831 pass, and 28 browser tests (6 homepage-shot tests skipped without `HOME_SHOTS`). kobo-mcp: 932 unit tests.
+- **Homepage:** the widgets table describes both. No new screenshot was taken.
