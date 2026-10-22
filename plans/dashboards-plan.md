@@ -533,6 +533,7 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
 - `preview_dashboard` as an MCP App.
 - A webhook accelerator for near-instant updates.
 - PDF and PNG export (ven-eq-rna's Typst report and server-side SVG charts).
+- Shading by a measure, for ven-eq-rna's severity map and cross-sectoral matrix: a choropleth shaded by a KPI measure per area, and a `heatmap` widget (questions × groups). Built on branch `shading` (2026-10-22): `plans/shading-plan.md`.
 - LLM figure captions grounded on the payload numbers, shown only after the owner reviews them (ven-eq-rna `FigureCaption`).
 - Desk research, triangulation and cited narrative written by the owner's own agent: `plans/secondary-evidence-plan.md`, built (steps 1–6) and merged into `main` (2026-10-21), with narratives per dataset.
 - A story format (one scrolling page with chapters, sticky graphics with steps and map tours, with narrative and evidence woven in): `plans/story-plan.md`; steps 1–6 built on branches `story-1` to `story-7` and `story-5` (which merges `main`). Step 7's acceptance chat in Claude Desktop is the user's.

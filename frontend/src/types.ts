@@ -97,12 +97,32 @@ export type MapPayload = Common & {
   basemap?: boolean;
 };
 
+/** How a measure colours a map or a heatmap (engine._shade, widgets/shade.ts). */
+export type Shade = { op: string; percent: boolean; scale?: { name: string; label: string }[] };
+
 export type ChoroplethPayload = Common & {
   type: "choropleth";
-  areas: (Tipped & { code: string; label: string; count: number | null; pct: number | null; suppressed?: boolean })[];
+  areas: (Tipped & { code: string; label: string; count: number | null; pct: number | null; suppressed?: boolean;
+    /** Shaded by a measure: its value over the area's submissions, and how many answered. */
+    value?: number | null; answered?: number | null; nearest?: string })[];
   boundary: string;
   basemap?: boolean;
-  measure: "count" | "pct";
+  measure: "count" | "pct" | "value";
+  shade?: Shade;
+  missing?: number;
+};
+
+export type HeatCell = Tipped & { name: string; value: number | null; n: number | null; nearest?: string;
+  suppressed?: boolean };
+
+export type HeatmapPayload = Common & {
+  type: "heatmap";
+  columns: { name: string; label: string; n: number | null; suppressed?: boolean }[];
+  rows: { field: string; label: string; n: number; cells: HeatCell[]; total?: HeatCell;
+    scale?: { name: string; label: string }[] }[];
+  shade: Shade;
+  total?: { n: number };
+  more: number;
   missing?: number;
 };
 
@@ -236,6 +256,7 @@ export type Widget =
   | RankingPayload
   | MapPayload
   | ChoroplethPayload
+  | HeatmapPayload
   | CustomPayload
   | BarPayload
   | KpiPayload

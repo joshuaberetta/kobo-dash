@@ -735,6 +735,7 @@ def cross_conditions(
     if not isinstance(cross, list) or len(cross) > MAX_CROSS:
         raise BadFilter(f"cross is a list of at most {MAX_CROSS} {{field, value}}.")
     shown = {w.field for w in spec.widgets() if w.type in CROSS_TYPES}
+    shown |= {w.by for w in spec.widgets() if w.type == "heatmap"}
     out = []
     for c in cross:
         if not isinstance(c, dict) or not isinstance(c.get("value"), str):
@@ -785,7 +786,7 @@ def compute(
     if w.type == "narrative":  # it reads several datasets: views.page uses narrative.payload
         raise ValueError("narratives are computed by narrative.payload")
     dataset = spec.dataset_of(w)
-    own = w.field if w.type in CROSS_TYPES else None
+    own = w.field if w.type in CROSS_TYPES else (w.by if w.type == "heatmap" else None)
     # A pick applies to widgets on the datasets that chart its field.
     picks = [c for c in cross or [] if c.field != own and dataset in spec.cross_datasets(c.field)]
     where = [*w.where, *picks]
@@ -827,6 +828,8 @@ def _compute(
         return geo_map(w, chosen, form, language, min_n)
     if w.type == "choropleth":
         return choropleth(w, chosen, form, language, min_n)
+    if w.type == "heatmap":
+        return heatmap(w, chosen, form, language, min_n)
     return table(w, chosen, form, language, min_n, **table_args)
 
 
@@ -998,6 +1001,7 @@ def choropleth(
     tally = Counter(values)
     total = len(values)
     tip = tips(w, form, min_n)
+    shade = w.measure if isinstance(w.measure, specs.Measure) else None
     areas = [
         _hide(
             {"code": code, "label": labels.get(code, code), "count": c, "pct": _pct(c, total)},
@@ -1005,23 +1009,151 @@ def choropleth(
         )
         for code, c in tally.items()
     ]
-    if tip is not None:
+    if tip is not None or shade is not None:
         members: dict[str, list[Row]] = {}
         for r in rows:
             if answered(raw(r, w.field)):
                 members.setdefault(str(raw(r, w.field)), []).append(r)
         for a in areas:
-            a.update(tip(members[a["code"]], bool(a.get("suppressed"))))
+            if shade is not None:
+                a.update(_shaded(shade, members[a["code"]], form, min_n, a.get("suppressed")))
+            if tip is not None:
+                a.update(tip(members[a["code"]], bool(a.get("suppressed"))))
     return _envelope(
         w,
         language,
         areas=areas,
         boundary=w.boundary,
         basemap=w.basemap,
-        measure=w.measure,
+        measure="value" if shade is not None else w.measure,
+        **({"shade": _shade(shade, [shade.field or ""], form)} if shade is not None else {}),
         n=total,
         missing=len(rows) - total,
         denominator={"kind": "respondents", "value": total},
+    )
+
+
+def _shaded(
+    m: specs.Measure, rows: list[Row], form: forms.Form, min_n: int | None, hidden: Any = False
+) -> dict[str, Any]:
+    """A measure that colours an area or a cell: its value, how many answered, and for
+    an ordinal mean the nearest level's label. Hidden with its group, or when fewer
+    than min_n answered."""
+    if hidden:
+        return {"value": None, "answered": None}
+    got = measure(m, rows, form)
+    if min_n and 0 < got["n"] < min_n:
+        return {"value": None, "answered": None, "suppressed": True}
+    out = {"value": got["value"], "answered": got["n"]}
+    if got["value"] is not None and "nearest" in got:
+        out["nearest"] = got["nearest"]
+    return out
+
+
+def _shade(m: Any, fields: list[str], form: forms.Form) -> dict[str, Any]:
+    """How the viewer colours a measure (plans/shading-plan.md): an ordinal mean by its
+    place on the scale, so a colour is the same level everywhere; the rest from 0 (or
+    the lowest value, when negative) to the highest."""
+    out: dict[str, Any] = {
+        "op": m.op,
+        "percent": m.op in _PERCENT_OPS or (m.op == "ratio" and getattr(m, "percent", False)),
+    }
+    if m.op == "ordinal_mean" and len(fields) == 1:
+        labels = _choices(form, fields[0])
+        scale = scale_order(form, fields[0], m.order) or []
+        out["scale"] = [{"name": c, "label": labels.get(c, c)} for c in scale]
+    return out
+
+
+ALL = "__all__"  # a heatmap's "All" column (options.total)
+
+
+def heatmap(
+    w: specs.Heatmap, rows: list[Row], form: forms.Form, language: str | None, min_n: int | None
+) -> dict[str, Any]:
+    """Each question's measure per group of `by`: rows are the questions, columns the
+    groups, in the form's choice order (then other answers), or sorted."""
+    by_labels = _choices(form, w.by)
+    groups: dict[str, list[Row]] = {}
+    for r in rows:
+        v = raw(r, w.by)
+        if answered(v):
+            groups.setdefault(_clip(str(v)), []).append(r)
+    order = [g for g in by_labels if g in groups] + [g for g in groups if g not in by_labels]
+    small = {g for g in order if min_n and len(groups[g]) < min_n}
+    tip = tips(w, form, min_n)
+    per = {x: w.measure.on(x) for x in w.fields}
+    scales = (
+        {x: scale_order(form, x, w.measure.order) or [] for x in w.fields}
+        if w.measure.op == "ordinal_mean"
+        else {}
+    )
+
+    def cell(x: str, members: list[Row], hidden: bool) -> dict[str, Any]:
+        got = _shaded(per[x], members, form, min_n, hidden)
+        out = {"value": got["value"], "n": got["answered"]}
+        if hidden or got.get("suppressed"):
+            out["suppressed"] = True
+        if "nearest" in got:
+            out["nearest"] = got["nearest"]
+        if tip is not None:
+            out.update(
+                tip([r for r in members if answered(raw(r, x))], bool(out.get("suppressed")))
+            )
+        return out
+
+    cells = {(x, g): cell(x, groups[g], g in small) for x in w.fields for g in order}
+
+    def position(x: str, v: Any) -> float | None:
+        """A value for sorting: an ordinal mean's place on its scale, 0 to 1."""
+        if not isinstance(v, int | float):
+            return None
+        if x not in scales:
+            return float(v)
+        k = len(scales[x])
+        return (v - 1) / (k - 1) if k > 1 else 0.0
+
+    if w.options.sort == "count":
+        order.sort(key=lambda g: -len(groups[g]))  # stable: ties keep the form's order
+    elif w.options.sort == "value":
+
+        def score(g: str) -> float:
+            got = [p for x in w.fields if (p := position(x, cells[(x, g)]["value"])) is not None]
+            return statistics.fmean(got) if got else float("-inf")
+
+        order.sort(key=lambda g: -score(g))
+    shown = order[: w.options.top] if w.options.top else order
+    out_rows = []
+    for x in w.fields:
+        q = form.get(x)
+        row: dict[str, Any] = {
+            "field": x,
+            "label": (q.label if q else None) or x,
+            "n": sum(1 for r in rows if answered(raw(r, x))),
+            "cells": [{"name": g, **cells[(x, g)]} for g in shown],
+        }
+        if x in scales:
+            labels = _choices(form, x)
+            row["scale"] = [{"name": c, "label": labels.get(c, c)} for c in scales[x]]
+        if w.options.total:
+            row["total"] = cell(x, rows, False)
+        out_rows.append(row)
+    columns = [
+        {"name": g, "label": by_labels.get(g, g), "n": None if g in small else len(groups[g])}
+        | ({"suppressed": True} if g in small else {})
+        for g in shown
+    ]
+    return _envelope(
+        w,
+        language,
+        columns=columns,
+        rows=out_rows,
+        shade=_shade(w.measure, w.fields, form),
+        **({"total": {"n": len(rows)}} if w.options.total else {}),
+        more=len(order) - len(shown),
+        n=len(rows),
+        missing=len(rows) - sum(len(v) for v in groups.values()),
+        denominator={"kind": "respondents", "value": len(rows)},
     )
 
 

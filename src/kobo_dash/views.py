@@ -795,10 +795,14 @@ def _items(p: dict[str, Any]) -> list[tuple[str, str, float]]:
     elif p["type"] == "matrix":
         found = [(r["field"], r["label"], r["n"]) for r in p.get("rows", [])]
     elif p["type"] == "choropleth":
+        # Shaded by a measure, the top areas are the highest values.
+        size = "value" if p.get("measure") == "value" else "count"
         found = [
-            (a["code"], a["label"], a["count"])
-            for a in p.get("areas", [])
-            if a.get("count") is not None
+            (a["code"], a["label"], a[size]) for a in p.get("areas", []) if a.get(size) is not None
+        ]
+    elif p["type"] == "heatmap":
+        found = [(r["field"], r["label"], r["n"]) for r in p.get("rows", [])] + [
+            (c["name"], c["label"], c["n"] or 0) for c in p.get("columns", [])
         ]
     else:
         found = [
@@ -1170,7 +1174,8 @@ CONTEXT_HELP = (
     "Placeholders: {{<widget>.n}}, {{<kpi>.value}}, {{<bar>.pct:<choice>}}, "
     "{{<bar>.count:<choice>}}, {{<bar>.top1.label|pct|count}} (to top3), "
     "{{<bar with by>.group:<g>.n|pct:<choice>|count:<choice>}}, "
-    "{{<choropleth>.area:<code>.count|pct}}, and {{v.<id>}} for a narrative's own `values` "
+    "{{<choropleth>.area:<code>.count|pct}} (and .value when it is shaded by a measure), "
+    "{{<heatmap>.cell:<field>:<group>.value|n}}, and {{v.<id>}} for a narrative's own `values` "
     "(a measure with conditions, for a number no widget shows). Cite findings as [[key]] in "
     "the sentence that uses their figures. Every other number written in the text is a "
     "problem (years excepted). Values are over all the data, never the viewer's filters."

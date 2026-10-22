@@ -16,6 +16,8 @@ the functions here take the rows and forms by dataset.
     <widget>.top1.label|pct|count  (to top3)        bar, donut, tiles: most common first
     <widget>.group:<g>.n|pct:<choice>|count:<choice>  bar with `by`
     <widget>.area:<code>.count|pct                  choropleth
+    <widget>.area:<code>.value                      choropleth shaded by a measure
+    <widget>.cell:<field>:<group>.value|n           heatmap
     v.<id>, v.<id>.n                   the narrative's own typed `values`
 
 The checks:
@@ -49,7 +51,8 @@ _PATH = re.compile(
     rf"|(?P<cat_op>pct|count):(?P<cat>[^\s{{}}]+)"
     r"|top(?P<top>[1-9])\.(?P<top_part>label|pct|count)"
     rf"|group:(?P<group>{_NAME})\.(?:(?P<group_n>n)|(?P<group_op>pct|count):(?P<group_cat>[^\s{{}}]+))"
-    rf"|area:(?P<area>{_NAME})\.(?P<area_op>count|pct)"
+    rf"|area:(?P<area>{_NAME})\.(?P<area_op>count|pct|value)"
+    r"|cell:(?P<cell_f>(?:calc:)?[^\s{}:]+):(?P<cell_g>[^\s{}]+)\.(?P<cell_op>value|n)"
     r")$"
 )
 _VALUE_PATH = re.compile(rf"^{VALUES}\.(?P<id>{_W})(?:\.(?P<n>n))?$")
@@ -136,11 +139,25 @@ def available(w: Any, payload: dict[str, Any], form: forms.Form) -> dict[str, di
                         label=f"{c['label']} ({s['label']})",
                     )
     if w.type == "choropleth":
+        shade = w.measure if isinstance(w.measure, specs.Measure) else None
         for a in payload.get("areas", []):
             for op in ("count", "pct"):
                 out[f"{wid}.area:{a['code']}.{op}"] = _entry(
                     a.get(op), "pct" if op == "pct" else "count", n, wid, label=a["label"]
                 )
+            if shade is not None:
+                out[f"{wid}.area:{a['code']}.value"] = _entry(
+                    a.get("value"), _kpi_kind(shade, form), a.get("answered"), wid, label=a["label"]
+                )
+    if w.type == "heatmap":
+        columns = {c["name"]: c["label"] for c in payload.get("columns", [])}
+        for r in payload.get("rows", []):
+            kind = _kpi_kind(w.measure.on(r["field"]), form)
+            for c in r["cells"]:
+                label = f"{r['label']} ({columns.get(c['name'], c['name'])})"
+                key = f"{wid}.cell:{r['field']}:{c['name']}"
+                out[f"{key}.value"] = _entry(c.get("value"), kind, c.get("n"), wid, label=label)
+                out[f"{key}.n"] = _entry(c.get("n"), "count", c.get("n"), wid, label=label)
     title = payload.get("title")
     if title:
         for entry in out.values():
@@ -149,8 +166,9 @@ def available(w: Any, payload: dict[str, Any], form: forms.Form) -> dict[str, di
 
 
 def _whole(w: Any) -> Any:
-    """A bar-like widget with every category, so a placeholder can name any answer."""
-    if w.type in BAR_LIKE and w.options.top is not None:
+    """A bar-like widget with every category (a heatmap with every group), so a
+    placeholder can name any answer."""
+    if w.type in (*BAR_LIKE, "heatmap") and w.options.top is not None:
         return w.model_copy(update={"options": w.options.model_copy(update={"top": None})})
     return w
 
@@ -272,7 +290,8 @@ def path_problem(path: str, n: specs.Narrative, spec: specs.Spec, forms_by: Form
         return (
             f"{tok} isn't a placeholder. Use <widget>.n, .value, .pct:<choice>, "
             ".count:<choice>, .top1.label|pct|count, .group:<g>.pct:<choice> or "
-            ".area:<code>.count|pct (see get_narrative_context)."
+            ".area:<code>.count|pct|value or .cell:<field>:<group>.value|n "
+            "(see get_narrative_context)."
         )
     w = spec.widget(m["w"])
     if w is None:
@@ -301,6 +320,16 @@ def path_problem(path: str, n: specs.Narrative, spec: specs.Spec, forms_by: Form
             return f"{tok}: {m['group_cat']!r} isn't a choice of {w.field!r}."
     if m["area"] and w.type != "choropleth":
         return f"{tok}: only a choropleth has areas."
+    if m["area_op"] == "value" and not isinstance(w.measure, specs.Measure):
+        return f"{tok}: only a choropleth shaded by a measure has an area's .value."
+    if m["cell_f"]:
+        if w.type != "heatmap":
+            return f"{tok}: only a heatmap has cells."
+        if m["cell_f"] not in w.fields:
+            return f"{tok}: {m['cell_f']!r} isn't one of {w.id}'s questions."
+        groups = _choices(form, w.by)
+        if groups is not None and m["cell_g"] not in groups:
+            return f"{tok}: {m['cell_g']!r} isn't a choice of {w.by!r}."
     return None
 
 

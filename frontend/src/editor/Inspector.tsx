@@ -329,6 +329,8 @@ export function Inspector(props: Props) {
         </>
       )}
 
+      {w.type === "heatmap" && <HeatmapFields {...props} />}
+
       {w.type === "map" && (
         <>
           <FieldPick label="Location" fields={fields} kinds={[GEO]} value={w.field} onChange={(v) => set("field", v ?? "_geolocation", false)} />
@@ -347,8 +349,13 @@ export function Inspector(props: Props) {
             hint="Its choice names must be the layer's codes." />
           <Choice label="Map layer" value={w.boundary ?? ""} onChange={(v) => set("boundary", v, false)}
             options={layers.map((l): [string, string] => [l.key, `${l.key} (${l.areas} areas)`])} />
-          <Choice label="Shade by" value={w.measure ?? "count"} onChange={(v) => set("measure", v === "count" ? undefined : v, false)}
-            options={[["count", "Count"], ["pct", "Percent"]]} />
+          <Choice label="Shade by" value={typeof w.measure === "object" ? "measure" : w.measure ?? "count"}
+            onChange={(v) => set("measure", v === "count" ? undefined : v === "measure" ? SHADE_DEFAULT(fields) : v, false)}
+            options={[["count", "Count"], ["pct", "Percent"], ["measure", "A measure of each area's answers"]]} />
+          {typeof w.measure === "object" && (
+            <MeasurePick label="Measure" m={w.measure} fields={fields} ops={SHADE_OPS}
+              onChange={(next) => set("measure", next, false)} />
+          )}
           <Check label="Street map underneath" value={!!w.basemap} onChange={(v) => set("basemap", v || undefined, false)} />
         </>
       )}
@@ -445,6 +452,80 @@ export function Inspector(props: Props) {
   );
 }
 
+/** What a measure can shade by: a number, so never `mode`. */
+const SHADE_OPS = MEASURES.map((x) => x.op).filter((op) => op !== "mode");
+const SHADE_DEFAULT = (fields: Field[]) => {
+  const so = usable(fields, [SO]).find((f) => !f.meta);
+  return so ? { op: "ordinal_mean", field: so.xpath } : { op: "count" };
+};
+
+const CELL_OPS: [string, string, string[]][] = [
+  ["ordinal_mean", "Average on an ordered scale", [SO]],
+  ["mean", "Average", [NUMBER]],
+  ["median", "Median", [NUMBER]],
+  ["sum", "Total", [NUMBER]],
+  ["min", "Lowest", [NUMBER]],
+  ["max", "Highest", [NUMBER]],
+  ["pct_of_respondents", "% of respondents choosing…", [SO, SM, TEXT]],
+  ["pct_of_answers", "% of answers that are…", [SO, SM, TEXT]],
+];
+
+/** A heatmap: its questions (rows), the question whose answers are its columns, and
+ * what each cell shows. */
+function HeatmapFields({ w, fields, onChange }: Props) {
+  const m = w.measure ?? { op: "ordinal_mean" };
+  const o = w.options ?? {};
+  const kinds = CELL_OPS.find(([op]) => op === m.op)?.[2] ?? [SO];
+  const pctOp = m.op.startsWith("pct_");
+  const answers = new Map<string, string>();
+  for (const x of w.fields ?? []) for (const c of fields.find((f) => f.xpath === x)?.choices ?? []) if (!answers.has(c.name)) answers.set(c.name, c.label);
+  const put = (k: string, v: unknown, coalesce?: string) => {
+    const next = { ...w };
+    if (v === undefined) delete next[k];
+    else next[k] = v;
+    onChange(next, coalesce);
+  };
+  const opt = (k: string, v: unknown) => {
+    const options = { ...o };
+    if (v === undefined) delete options[k];
+    else options[k] = v;
+    put("options", Object.keys(options).length ? options : undefined, `${w.id}.options`);
+  };
+  const setOp = (op: string) => {
+    const next: Record<string, unknown> = { op };
+    if (op.startsWith("pct_")) next.value = m.value ?? [...answers.keys()][0] ?? "";
+    put("measure", next);
+  };
+  return (
+    <>
+      <Choice label="Each cell shows" value={m.op} onChange={setOp}
+        options={CELL_OPS.map(([op, label]): [string, string] => [op, label])} />
+      {pctOp && (
+        answers.size ? (
+          <Labeled label="The answer">
+            <select value={m.value ?? ""} onChange={(e) => put("measure", { ...m, value: e.target.value })}>
+              {[...answers].map(([name, label]) => <option key={name} value={name}>{label}</option>)}
+            </select>
+          </Labeled>
+        ) : (
+          <Labeled label="The answer">
+            <input type="text" value={m.value ?? ""} onChange={(e) => put("measure", { ...m, value: e.target.value }, `${w.id}.measure`)} />
+          </Labeled>
+        )
+      )}
+      <FieldList label="Questions (one row each)" fields={fields} kinds={kinds} value={w.fields ?? []} max={30}
+        onChange={(v) => put("fields", v)}
+        hint={m.op === "ordinal_mean" ? "Each row is shaded on its own scale, low to high as in the form." : undefined} />
+      <FieldPick label="Columns: one per answer of" fields={fields} kinds={[SO, TEXT]} value={w.by}
+        onChange={(v) => put("by", v ?? "")} hint="e.g. the area each response is from." />
+      <Choice label="Column order" value={o.sort ?? "form"} onChange={(v) => opt("sort", v === "form" ? undefined : v)}
+        options={[["form", "As in the form"], ["count", "Most responses first"], ["value", "Highest values first"]]} />
+      <Num label="Columns at most" value={o.top} min={1} max={100} placeholder="30" onChange={(v) => opt("top", v)} />
+      <Check label="An “All” column first" value={!!o.total} onChange={(v) => opt("total", v || undefined)} />
+    </>
+  );
+}
+
 function KpiFields({ w, fields, onChange }: Props) {
   const m = w.measure ?? { op: "count" };
   return (
@@ -464,8 +545,10 @@ function KpiFields({ w, fields, onChange }: Props) {
 
 /** A measure: what it shows, of which field, and the answer or divisor it needs. A
  * KPI's value, and a tooltip's extra values. */
-function MeasurePick({ m, fields, onChange, label = "Shows" }: {
+function MeasurePick({ m, fields, onChange, label = "Shows", ops }: {
   m: Record<string, any>; fields: Field[]; onChange: (m: Record<string, unknown>) => void; label?: string;
+  /** The ops it offers; default all of them. */
+  ops?: string[];
 }) {
   const def = MEASURES.find((x) => x.op === m.op) ?? MEASURES[0];
   const setMeasure = onChange;
@@ -484,7 +567,7 @@ function MeasurePick({ m, fields, onChange, label = "Shows" }: {
     <>
       <Labeled label={label}>
         <select value={m.op} onChange={(e) => setOp(e.target.value)}>
-          {MEASURES.map((x) => <option key={x.op} value={x.op}>{x.label}</option>)}
+          {MEASURES.filter((x) => !ops || ops.includes(x.op)).map((x) => <option key={x.op} value={x.op}>{x.label}</option>)}
         </select>
       </Labeled>
       {m.op !== "count" && (

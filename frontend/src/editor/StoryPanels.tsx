@@ -229,6 +229,8 @@ function namedOptions(g: Payload | undefined): Option[] {
   if (!g) return [];
   if (g.type === "ranking") return g.items.map((i) => ({ name: i.name, label: i.label }));
   if (g.type === "matrix") return g.rows.map((r) => ({ name: r.field, label: r.label }));
+  if (g.type === "heatmap")
+    return [...g.rows.map((r) => ({ name: r.field, label: r.label })), ...g.columns.map((c) => ({ name: c.name, label: c.label }))];
   if (g.type === "choropleth") return g.areas.map((a) => ({ name: a.code, label: a.label }));
   if (g.type === "bar" || g.type === "donut" || g.type === "tiles")
     return g.categories.filter((c) => !c.missing || c.name).map((c) => ({ name: c.name, label: c.label }));
