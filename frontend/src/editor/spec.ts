@@ -66,9 +66,10 @@ export const TYPES: TypeInfo[] = [
   { type: "timeline", label: "Timeline", blurb: "Submissions or dates over time.", kinds: [DATE] },
   { type: "table", label: "Table", blurb: "Answers row by row, searchable." },
   { type: "matrix", label: "Likert matrix", blurb: "Several questions on one scale.", kinds: [SO] },
+  { type: "heatmap", label: "Heatmap", blurb: "Several questions across groups, e.g. by area.", kinds: [SO] },
   { type: "ranking", label: "Ranking", blurb: "1st, 2nd, 3rd choices, scored.", kinds: [SO] },
   { type: "map", label: "Point map", blurb: "Where submissions came from.", kinds: [GEO] },
-  { type: "choropleth", label: "Area map", blurb: "Areas shaded by an answer.", kinds: [SO, TEXT] },
+  { type: "choropleth", label: "Area map", blurb: "Areas shaded by an answer, or by a measure.", kinds: [SO, TEXT] },
   { type: "text", label: "Text", blurb: "A heading or a note, in Markdown." },
   { type: "narrative", label: "Narrative", blurb: "Text with live numbers and cited sources." },
   { type: "references", label: "Sources", blurb: "The sources this page's narratives cite." },
@@ -88,6 +89,7 @@ export const TIP_ROWS: Record<string, [string, string][]> = {
   ranking: [["score", "Score"], ["first", "Ranked first"]],
   map: [["count", "Count"], ["coords", "Coordinates"]],
   choropleth: [["value", "Its usual value"], ["count", "Count"], ["pct", "Share"]],
+  heatmap: [["value", "Its value"], ["n", "How many answered"]],
 };
 export const MAX_TIP_EXTRAS = 4;
 
@@ -279,6 +281,17 @@ export function newWidget(type: string, fields: Field[], layers: Layer[], taken:
     case "ranking":
       w.fields = keep?.fields ?? sameList(fields);
       break;
+    case "heatmap": {
+      w.fields = keep?.fields ?? sameList(fields);
+      // Columns: a single-choice question on another list (an area, a group), or the
+      // first single-choice question that isn't a row.
+      const rows = new Set<string>(w.fields);
+      const lists = new Set(usable(fields, [SO]).filter((f) => rows.has(f.xpath)).map((f) => f.list));
+      const others = usable(fields, [SO, TEXT]).filter((f) => !rows.has(f.xpath) && !f.meta);
+      w.by = keep?.by ?? (others.find((f) => f.kind === SO && !lists.has(f.list)) ?? others[0])?.xpath ?? "";
+      w.measure = keep?.measure && !keep.measure.field ? keep.measure : { op: "ordinal_mean" };
+      break;
+    }
     case "text":
       w.markdown = keep?.markdown ?? "## A heading\n\nWrite something here.";
       break;
@@ -476,8 +489,8 @@ export const usedBy = (spec: Spec, id: string) =>
 
 export const MAX_GRAPHIC = 6, MAX_STEPS = 20;
 /** Graphic widget types (spec.py GRAPHIC_TYPES), and what a step can do on each. */
-export const GRAPHIC = ["kpi", "bar", "donut", "tiles", "histogram", "timeline", "matrix", "ranking", "map", "choropleth", "custom", "image"];
-export const NAMED = ["bar", "donut", "tiles", "ranking", "matrix", "choropleth"];
+export const GRAPHIC = ["kpi", "bar", "donut", "tiles", "histogram", "timeline", "matrix", "heatmap", "ranking", "map", "choropleth", "custom", "image"];
+export const NAMED = ["bar", "donut", "tiles", "ranking", "matrix", "heatmap", "choropleth"];
 export const RANKED = ["bar", "donut", "tiles", "ranking", "choropleth"];
 export const SPANNED = ["histogram", "timeline"];
 export const MAPS = ["map", "choropleth"];

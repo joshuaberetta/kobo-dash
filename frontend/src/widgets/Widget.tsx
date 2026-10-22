@@ -5,6 +5,7 @@ import type { BarPayload, Basemap, FilterValues, Widget as W } from "../types";
 import { Bars } from "./Bars";
 import { Choropleth } from "./Choropleth";
 import { Custom } from "./Custom";
+import { Heatmap } from "./Heatmap";
 import { MapPoints } from "./MapPoints";
 import { Matrix } from "./Matrix";
 import { Narrative } from "./Narrative";
@@ -70,6 +71,8 @@ function inner({ w, hero, dark, basemap, filters, language, dataVersion }: Props
       return <MapPoints w={w} basemap={basemap} />;
     case "choropleth":
       return <Choropleth w={w} basemap={basemap} />;
+    case "heatmap":
+      return <Heatmap w={w} />;
     case "custom":
       return <Custom w={w} dark={dark} />;
     case "image":

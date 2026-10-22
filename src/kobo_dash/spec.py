@@ -148,6 +148,7 @@ TIP_ROWS: dict[str, tuple[str, ...]] = {
     "ranking": ("score", "first"),
     "map": ("count", "coords"),
     "choropleth": ("value", "count", "pct"),
+    "heatmap": ("value", "n"),
 }
 MAX_TIP_EXTRAS = 4
 CAPTION_CHARS = 120
@@ -356,10 +357,74 @@ class Choropleth(Tipped):
     type: Literal["choropleth"]
     field: Xpath
     boundary: Id
-    measure: Literal["count", "pct"] = "count"
+    # How many answers name each area, their share, or a measure over each area's own
+    # submissions (plans/shading-plan.md), e.g. the mean level of an ordered question.
+    measure: Literal["count", "pct"] | Measure = "count"
     # Off by default: shaded areas read best on a plain ground.
     basemap: bool = False
     reference: References_ = []
+
+    @model_validator(mode="after")
+    def _shades(self) -> "Choropleth":
+        if isinstance(self.measure, Measure) and self.measure.op == "mode":
+            raise ValueError("a choropleth shades by a number; `mode` is an answer")
+        return self
+
+
+class CellMeasure(Strict):
+    """A heatmap's measure: one op for every row, each over its own question."""
+
+    op: Literal[
+        "ordinal_mean",
+        "mean",
+        "median",
+        "sum",
+        "min",
+        "max",
+        "pct_of_respondents",
+        "pct_of_answers",
+    ]
+    # For pct_of_respondents / pct_of_answers: the choice (or value) to count.
+    value: str | None = None
+    # For ordinal_mean: the choices low to high, for every row; default each form order.
+    order: list[str] | None = None
+
+    @model_validator(mode="after")
+    def _needs(self) -> "CellMeasure":
+        if self.op in ("pct_of_respondents", "pct_of_answers") and self.value is None:
+            raise ValueError(f"`{self.op}` needs the value to count")
+        if self.order is not None and self.op != "ordinal_mean":
+            raise ValueError("only `ordinal_mean` takes an order")
+        return self
+
+    def on(self, field: str) -> Measure:
+        """The measure for one row's question."""
+        return Measure(op=self.op, field=field, value=self.value, order=self.order)
+
+
+class HeatmapOptions(Strict):
+    # Columns in the form's choice order, most submissions first, or highest value first.
+    sort: Literal["form", "count", "value"] = "form"
+    top: Annotated[int, Field(ge=1, le=100)] | None = 30
+    # An "All" column first: the measure over every group.
+    total: bool = False
+
+
+class Heatmap(Tipped):
+    """Questions as rows, the groups of `by` as columns (e.g. sectors by state), each
+    cell a measure over that group's answers to that question (plans/shading-plan.md)."""
+
+    type: Literal["heatmap"]
+    fields: Annotated[list[Xpath], Field(min_length=1, max_length=30)]
+    by: Xpath
+    measure: CellMeasure
+    options: HeatmapOptions = HeatmapOptions()
+
+    @model_validator(mode="after")
+    def _distinct(self) -> "Heatmap":
+        if len(set(self.fields)) != len(self.fields):
+            raise ValueError("a heatmap lists a question once")
+        return self
 
 
 class Custom(Strict):
@@ -481,6 +546,7 @@ Widget = Annotated[
     | Ranking
     | Map
     | Choropleth
+    | Heatmap
     | Custom
     | TextBlock
     | ImageWidget
@@ -629,8 +695,9 @@ class RefHighlight(Strict):
 Names = Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=50)]
 Highlight = Names | Top | Span | RefHighlight
 # What each kind of highlight can mark, by the graphic's type: answers (a choropleth's
-# are area codes; a matrix's are its questions), the top n, or a span.
-NAMED = {"bar", "donut", "tiles", "ranking", "matrix", "choropleth"}
+# are area codes; a matrix's are its questions; a heatmap's its questions or groups),
+# the top n, or a span.
+NAMED = {"bar", "donut", "tiles", "ranking", "matrix", "choropleth", "heatmap"}
 RANKED = {"bar", "donut", "tiles", "ranking", "choropleth"}
 SPANNED = {"histogram", "timeline"}
 GRAPHIC_TYPES = {*NAMED, *SPANNED, "kpi", "map", "choropleth", "custom", "image"}
@@ -1131,7 +1198,8 @@ class Spec(Strict):
         return {
             self.dataset_of(w)
             for w in self.widgets()
-            if w.type in ("bar", "donut", "tiles", "choropleth") and w.field == field
+            if (w.type in ("bar", "donut", "tiles", "choropleth") and w.field == field)
+            or (w.type == "heatmap" and w.by == field)
         }
 
     def every_calculated(self) -> list[Any]:
@@ -1224,6 +1292,13 @@ def check(
         if m.denominator:
             field(f"{where} (denominator)", m.denominator, {forms.NUMBER})
 
+    def shaded(where: str, m: Measure) -> None:
+        """A measure that colours a map or a cell: a number, never a date."""
+        measure(where, m)
+        q = current["form"].get(m.field) if m.field else None
+        if q is not None and q.kind == forms.DATE:
+            problems.append(f"{where}: {m.field!r} is a date, which doesn't shade.")
+
     problems += story_problems(spec)
     if images is not None:
         problems += image_problems(spec, images)
@@ -1269,6 +1344,18 @@ def check(
             field(where, w.field, {forms.GEO})
         if w.type == "choropleth":
             field(where, w.field, {forms.SELECT_ONE, forms.TEXT})
+            if isinstance(w.measure, Measure):
+                shaded(f"{where} (measure)", w.measure)
+        if w.type == "heatmap":
+            for x in w.fields:
+                shaded(where, w.measure.on(x))
+            field(f"{where} (by)", w.by, _BY_KINDS)
+            if w.measure.value is not None:
+                lists = [dict(q.choices) for x in w.fields if (q := form.get(x)) and q.choices]
+                if lists and not any(w.measure.value in c for c in lists):
+                    problems.append(
+                        f"{where}: {w.measure.value!r} isn't a choice of any of its questions."
+                    )
         layer = (
             w.boundary
             if w.type == "choropleth"
@@ -1301,6 +1388,11 @@ def _highlight_problems(sc: Scrolly, form_of: Any) -> list[str]:
             continue
         if current.type == "matrix":
             known: set[str] | None = set(current.fields)
+        elif current.type == "heatmap":
+            form = form_of(current)
+            q = form.get(current.by) if form is not None else None
+            groups = {*dict(q.choices)} if q is not None and q.choices else None
+            known = None if groups is None else {*current.fields, *groups}
         else:
             form = form_of(current)
             if form is None:
