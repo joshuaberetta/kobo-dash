@@ -329,7 +329,7 @@ svg.chart .bubble { fill: var(--series-1); fill-opacity: 0.55; stroke: var(--sur
 .heatmap-scroll { overflow-x: auto; margin: 0.4rem 0; }
 .heatmap { border-collapse: separate; border-spacing: 2px; font-size: 0.82rem; }
 .heatmap th { font-weight: 500; color: var(--text-secondary); text-align: left; }
-.heatmap thead th { vertical-align: bottom; padding: 0 2px 4px; white-space: nowrap; }
+.heatmap thead th { vertical-align: bottom; padding: 0 2px 4px; white-space: nowrap; text-align: center; }
 .heatmap.rotated thead th span { writing-mode: vertical-rl; transform: rotate(180deg); }
 .heatmap tbody th { position: sticky; left: 0; z-index: 1; background: var(--surface-1);
   padding-right: 0.6rem; max-width: 16rem; }
