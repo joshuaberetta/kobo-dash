@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     tile_attribution: str = "© OpenStreetMap contributors"
     tile_attribution_url: str = "https://www.openstreetmap.org/copyright"
     tile_max_zoom: int = 17
+    # Pre-fetched geoBoundaries layers (scripts/fetch_boundaries.py writes them as
+    # KEN_ADM1.geojson + KEN_ADM1.json). When set, "get administrative areas" reads only
+    # from here and never calls geoBoundaries: for an offline box.
+    boundaries_dir: str = ""
 
     @property
     def tile_origin(self) -> str | None:

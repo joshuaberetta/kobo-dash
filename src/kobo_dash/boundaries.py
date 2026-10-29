@@ -7,8 +7,10 @@ its geometry with coordinates rounded to 5 places (about 1 m), so unrelated prop
 never reach viewers.
 """
 
+import contextlib
 import json
 import re
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -16,6 +18,7 @@ import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kobo_dash.config import get_settings
 from kobo_dash.models import Boundary, Dashboard
 
 MAX_BYTES = 3_000_000
@@ -190,9 +193,7 @@ def _code_property(features: list[dict[str, Any]]) -> str:
     return "shapeISO" if all(isos) and len(set(isos)) == len(isos) else "shapeID"
 
 
-async def download(countries: list[str], level: str) -> dict[str, Any]:
-    """Simplified admin boundaries for the countries (ISO 3166-1 alpha-3) at a level,
-    as one layer: {features, code_property, source}."""
+def check_request(countries: list[str], level: str) -> list[str]:
     countries = list(dict.fromkeys(c.strip().upper() for c in countries if c.strip()))
     if not countries or len(countries) > MAX_COUNTRIES:
         raise BoundaryProblem(f"Name 1 to {MAX_COUNTRIES} countries.")
@@ -201,27 +202,72 @@ async def download(countries: list[str], level: str) -> dict[str, Any]:
         raise BoundaryProblem(f"Use three-letter country codes (KEN, UGA): not {', '.join(bad)}.")
     if level not in LEVELS:
         raise BoundaryProblem("Choose a level from ADM0 (country) to ADM4.")
+    return countries
+
+
+def geoboundaries_client() -> httpx.AsyncClient:
+    """A client that may only reach geoBoundaries and its GitHub hosts, over https."""
+    return httpx.AsyncClient(
+        follow_redirects=True,
+        timeout=httpx.Timeout(30.0, connect=10.0),
+        event_hooks={"request": [_allowed]},
+    )
+
+
+async def fetch_layer(c: httpx.AsyncClient, iso: str, level: str) -> tuple[bytes, dict]:
+    """One country's simplified layer from geoBoundaries: (GeoJSON bytes, its metadata)."""
+    try:
+        meta = json.loads(await _get(c, GB_API.format(iso=iso, level=level)))
+        url = meta.get("simplifiedGeometryGeoJSON") if isinstance(meta, dict) else None
+        if not isinstance(url, str) or urlsplit(url).hostname not in GB_HOSTS:
+            raise BoundaryProblem(f"geoBoundaries has no {level} layer for {iso}.")
+        return await _get(c, url), meta
+    except httpx.HTTPError:
+        raise BoundaryProblem("geoBoundaries can't be reached; try again later.") from None
+    except ValueError:
+        raise BoundaryProblem(f"geoBoundaries sent something unreadable for {iso}.") from None
+
+
+def _local_layer(directory: str, iso: str, level: str) -> tuple[bytes, dict]:
+    """One country's layer from BOUNDARIES_DIR (scripts/fetch_boundaries.py wrote it)."""
+    base = Path(directory) / f"{iso}_{level}"
+    geojson = base.with_suffix(".geojson")
+    if not geojson.is_file():
+        raise BoundaryProblem(
+            f"This server has no {level} layer for {iso}. Its boundaries are pre-loaded; "
+            "upload a GeoJSON file instead, or ask the operator to add the country."
+        )
+    if geojson.stat().st_size > MAX_DOWNLOAD:
+        raise BoundaryProblem("That layer is too large; choose a coarser level.")
+    try:
+        meta = json.loads(base.with_suffix(".json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = {}
+    return geojson.read_bytes(), meta if isinstance(meta, dict) else {}
+
+
+async def download(countries: list[str], level: str) -> dict[str, Any]:
+    """Simplified admin boundaries for the countries (ISO 3166-1 alpha-3) at a level,
+    as one layer: {features, code_property, source}. From BOUNDARIES_DIR when that's set
+    (an offline box; nothing is fetched), else from geoBoundaries."""
+    countries = check_request(countries, level)
+    directory = get_settings().boundaries_dir
     features: list[dict[str, Any]] = []
     sources = []
-    hooks = {"request": [_allowed]}
-    timeout = httpx.Timeout(30.0, connect=10.0)
-    async with httpx.AsyncClient(follow_redirects=True, timeout=timeout, event_hooks=hooks) as c:
+    async with contextlib.AsyncExitStack() as stack:
+        c = None if directory else await stack.enter_async_context(geoboundaries_client())
         for iso in countries:
+            if directory:
+                raw, meta = _local_layer(directory, iso, level)
+            else:
+                raw, meta = await fetch_layer(c, iso, level)
             try:
-                meta = json.loads(await _get(c, GB_API.format(iso=iso, level=level)))
-                url = meta.get("simplifiedGeometryGeoJSON") if isinstance(meta, dict) else None
-                if not isinstance(url, str) or urlsplit(url).hostname not in GB_HOSTS:
-                    raise BoundaryProblem(f"geoBoundaries has no {level} layer for {iso}.")
-                data = json.loads(await _get(c, url))
-            except httpx.HTTPError:
-                raise BoundaryProblem("geoBoundaries can't be reached; try again later.") from None
+                data = json.loads(raw)
             except ValueError:
-                raise BoundaryProblem(
-                    f"geoBoundaries sent something unreadable for {iso}."
-                ) from None
+                raise BoundaryProblem(f"The {level} layer for {iso} is unreadable.") from None
             got = data.get("features") if isinstance(data, dict) else None
             if not isinstance(got, list) or not got:
-                raise BoundaryProblem(f"geoBoundaries has no {level} areas for {iso}.")
+                raise BoundaryProblem(f"The {level} layer for {iso} has no areas.")
             features += got
             sources.append(
                 f"{meta.get('boundaryName', iso)} {level}: {meta.get('boundarySource', '')}"

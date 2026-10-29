@@ -144,6 +144,44 @@ async def test_download_refuses_other_hosts_and_bad_arguments(respx_mock):
         await boundaries.download(["KEN"], "ADM9")
 
 
+@pytest.fixture
+def boundaries_dir(tmp_path, monkeypatch):
+    """A pre-loaded BOUNDARIES_DIR, as scripts/fetch_boundaries.py writes it."""
+    from kobo_dash.config import get_settings
+
+    layer = {
+        "type": "FeatureCollection",
+        "features": [gb_feature("KE-01", "Mombasa", 39), gb_feature("KE-30", "Nairobi", 36)],
+    }
+    (tmp_path / "KEN_ADM1.geojson").write_text(json.dumps(layer))
+    (tmp_path / "KEN_ADM1.json").write_text(
+        json.dumps({"boundaryName": "Kenya", "boundarySource": "IEBC"})
+    )
+    monkeypatch.setenv("BOUNDARIES_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    yield tmp_path
+    get_settings.cache_clear()
+
+
+async def test_download_reads_boundaries_dir_without_fetching(boundaries_dir, respx_mock):
+    online = respx_mock.get(GB).mock(return_value=httpx.Response(500))
+    got = await boundaries.download(["ken"], "ADM1")
+    assert not online.called
+    assert got["code_property"] == "shapeISO"
+    assert [f["code"] for f in got["features"]] == ["KE-01", "KE-30"]
+    assert got["source"] == "Kenya ADM1: IEBC"
+
+
+async def test_boundaries_dir_says_what_is_missing(boundaries_dir):
+    with pytest.raises(boundaries.BoundaryProblem, match="no ADM2 layer for KEN.*pre-loaded"):
+        await boundaries.download(["KEN"], "ADM2")
+    with pytest.raises(boundaries.BoundaryProblem, match="no ADM1 layer for UGA"):
+        await boundaries.download(["KEN", "UGA"], "ADM1")
+    (boundaries_dir / "KEN_ADM0.geojson").write_text("not json")
+    with pytest.raises(boundaries.BoundaryProblem, match="unreadable"):
+        await boundaries.download(["KEN"], "ADM0")
+
+
 async def test_the_owner_api_fetches_a_layer(client, kobo, monkeypatch):
     from tests import helpers
 
