@@ -116,3 +116,21 @@ async def test_no_tile_url_means_no_basemap(client, dash, monkeypatch):
     shell = await client.get(f"/d/{dash}")
     assert "img-src 'self' data:;" in shell.headers["content-security-policy"]
     assert (await client.get(f"/api/d/{dash}/page")).json()["basemap"] is None
+
+
+def test_tile_origin_allows_http_only_on_an_http_service():
+    from kobo_dash.config import Settings
+
+    def origin(public_url, tile_url):
+        return Settings(public_url=public_url, tile_url=tile_url).tile_origin
+
+    osm = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    box = "http://kobo.local/tiles/{z}/{x}/{y}.png"
+    assert origin("https://dash.kobolabs.dev", osm) == "https://tile.openstreetmap.org"
+    assert origin("http://dash.kobo.local", osm) == "https://tile.openstreetmap.org"
+    # An offline box serves its own tiles over http, to dashboards also on http
+    assert origin("http://dash.kobo.local", box) == "http://kobo.local"
+    # An https page can't load http tiles (mixed content), so no basemap at all
+    assert origin("https://dash.kobolabs.dev", box) is None
+    assert origin("http://dash.kobo.local", "ftp://tiles.example/{z}/{x}/{y}.png") is None
+    assert origin("http://dash.kobo.local", "") is None
