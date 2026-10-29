@@ -41,7 +41,11 @@ function why(path: string, v: NarrativeValue | undefined): string {
 }
 
 function safeUrl(url: string | undefined): string | undefined {
-  return url && /^https:\/\//.test(url) ? url : undefined;
+  if (!url) return undefined;
+  if (/^https:\/\//.test(url)) return url;
+  // An offline box serves dashboards and its document library over http; the server
+  // accepts http sources only from LOCAL_EVIDENCE_ORIGINS.
+  return location.protocol === "http:" && /^http:\/\//.test(url) ? url : undefined;
 }
 
 export function Source({ c, id }: { c: Citation; id: string }) {

@@ -60,6 +60,17 @@ class Settings(BaseSettings):
     # KEN_ADM1.geojson + KEN_ADM1.json). When set, "get administrative areas" reads only
     # from here and never calls geoBoundaries: for an offline box.
     boundaries_dir: str = ""
+    # Comma-separated origins whose links are accepted as evidence sources besides public
+    # https ones, e.g. an offline box's document library (http://kobo.local).
+    local_evidence_origins: str = ""
+
+    @property
+    def local_evidence(self) -> frozenset[str]:
+        return frozenset(
+            o.strip().rstrip("/").lower()
+            for o in self.local_evidence_origins.split(",")
+            if o.strip()
+        )
 
     @property
     def tile_origin(self) -> str | None:

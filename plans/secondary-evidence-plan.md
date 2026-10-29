@@ -165,7 +165,7 @@ Its gaps, which this plan closes:
 | Who can publish | The owner in the admin page, or **through MCP behind `tools/confirm.py`**. Its preview shows the text with the values filled in and the citations listed, and kobo-dash requires an assertion carrying `publish: <slug>`, as `delete` does. | The owner's agent acts for the owner, but the two-step confirm makes the owner read the result first. That is the review gate without a separate reviewer role. |
 | Triangulation | **Co-location by default** (our number, with secondary reference markers on the same chart), plus an optional **assessment** that the agent writes and the owner publishes, labelled as the author's judgment with its reasons and citations. The server never computes agree or conflict. | This keeps ven-eq-rna's principle and lets the owner state a conclusion when they want to. |
 | Languages | A narrative's `body` is a spec `Text` (per form language). Every language must carry the same set of placeholders and citations. | This is ven-eq-rna's "preserve every citation token" lesson, as a check. |
-| Untrusted text | Claims, quotes and bodies are rendered as text through the safe markdown subset (`Markdown.tsx`): no HTML, https links only, `rel="noopener noreferrer"`, and length caps. | They come from the web via an agent. The CSP doesn't change: the viewer never loads anything from a source. |
+| Untrusted text | Claims, quotes and bodies are rendered as text through the safe markdown subset (`Markdown.tsx`): no HTML, https links only (and http links on a page itself served over http: an offline box), `rel="noopener noreferrer"`, and length caps. | They come from the web via an agent. The CSP doesn't change: the viewer never loads anything from a source. |
 
 ## How a session goes
 
@@ -178,7 +178,7 @@ Its gaps, which this plan closes:
 3. The agent researches **with its own tools**: web search, fetching ReliefWeb, HDX, DTM and cluster pages, and PDFs the user drops into the chat. It follows the curation rules in the `desk_review` prompt.
 4. **`save_evidence(sources, findings)`** stores the records. kobo-dash checks them:
    - required fields;
-   - https URLs;
+   - https URLs, or links on an origin listed in `LOCAL_EVIDENCE_ORIGINS` (an offline box's document library, e.g. `http://kobo.local`);
    - every figure in a claim appearing in its quote, and a finding's `value` in both;
    - dates and units;
    - unique keys.
