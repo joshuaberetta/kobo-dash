@@ -156,15 +156,23 @@ def _source(x: DashboardSource, full: bool) -> dict[str, Any]:
 
 async def _project(db: AsyncSession, owner: Owner, asset_uid: str) -> Project:
     """The owner's row for the project, created on first use. kobo-mcp has checked that
-    they own or manage it in Kobo; the poller checks again on every run."""
+    they own or manage it in Kobo (the `asset` claim), so that is recorded; the poller
+    checks again on every run."""
     # "Now" by the database's clock, which the worker compares with.
     stmt = insert(Project).values(
-        owner_id=owner.id, server=owner.server, asset_uid=asset_uid, next_poll_at=func.now()
+        owner_id=owner.id,
+        server=owner.server,
+        asset_uid=asset_uid,
+        next_poll_at=func.now(),
+        role_confirmed_at=func.now(),
     )
     stmt = stmt.on_conflict_do_update(
         # A new dashboard polls its project now, even if the project was already cached.
         index_elements=["server", "asset_uid", "owner_id"],
-        set_={"next_poll_at": stmt.excluded.next_poll_at},
+        set_={
+            "next_poll_at": stmt.excluded.next_poll_at,
+            "role_confirmed_at": stmt.excluded.role_confirmed_at,
+        },
     ).returning(Project.id)
     project_id = (await db.execute(stmt)).scalar_one()
     project = await db.get(Project, project_id, populate_existing=True)
@@ -261,6 +269,24 @@ async def owned(db: AsyncSession, owner_id: int, slug: str) -> tuple[Dashboard, 
     if d is None:
         raise InvalidRequest("No such dashboard of yours.")
     return d, main(d)
+
+
+async def confirm_roles(db: AsyncSession, d: Dashboard, asset_uids: list[str]) -> list[str]:
+    """kobo-mcp has just confirmed, with the owner's own token, that they own or manage
+    these projects: record it on the dashboard's projects among them, and poll now any
+    whose data was withdrawn for want of that. Returns the aliases confirmed."""
+    wanted = set(asset_uids)
+    done = []
+    for x in d.sources:
+        p = x.project
+        if p is None or p.asset_uid not in wanted:
+            continue
+        p.role_confirmed_at = func.now()
+        if p.status == NOT_MANAGER:
+            p.next_poll_at = func.now()
+        done.append(x.alias)
+    await db.flush()
+    return done
 
 
 async def request_refresh(db: AsyncSession, project: Project, *, force: bool = False) -> None:

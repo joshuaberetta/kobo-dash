@@ -253,6 +253,29 @@ async def refresh_dashboard(request: Request) -> JSONResponse:
         return _error(429, str(exc))
 
 
+async def confirm_roles(request: Request) -> JSONResponse:
+    """kobo-mcp confirms that the owner still owns or manages some of the dashboard's
+    projects (it checked with their own token; the assertion's `assets` claim lists
+    them), so the poller keeps reading those the dashboard account's view can't vouch
+    for (poller.ROLE_CONFIRMED_FOR)."""
+    try:
+        body = await _json(request)
+        assets = body.get("assets")
+        if not isinstance(assets, list) or not all(isinstance(a, str) for a in assets):
+            return _error(400, 'Send {"assets": ["<asset uid>", ...]}.')
+        async with db.session() as s:
+            caller, owner = await _caller(request, s)
+            claimed = caller.claims.get("assets")
+            if not isinstance(claimed, list) or sorted(claimed) != sorted(assets):
+                return _error(403, "The assertion doesn't cover these projects.")
+            d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
+            return _ok({"confirmed": await dashboards.confirm_roles(s, d, assets)})
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except dashboards.InvalidRequest as exc:
+        return _error(404, str(exc))
+
+
 MAX_SPEC = 512_000
 
 

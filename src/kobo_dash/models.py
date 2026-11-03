@@ -162,6 +162,11 @@ class Project(Base):
     # Since when the owner has neither owned nor managed the project in Kobo; its cache
     # is deleted after poller.NOT_MANAGER_PURGE.
     not_manager_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When kobo-mcp last confirmed, with the owner's own Kobo token, that they own or
+    # manage the project (an `asset` or `assets` claim). The dashboard account's view of
+    # the project may not list other users' permissions, so the poller accepts this for
+    # poller.ROLE_CONFIRMED_FOR when the permission list doesn't show the role.
+    role_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _now()
 
 

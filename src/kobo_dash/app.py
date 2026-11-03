@@ -68,6 +68,7 @@ def build_app() -> Starlette:
             methods=["POST"],
         ),
         Route("/api/dashboards/{slug}/refresh", api.refresh_dashboard, methods=["POST"]),
+        Route("/api/dashboards/{slug}/roles", api.confirm_roles, methods=["POST"]),
         Route("/api/dashboards/{slug}/spec", api.get_spec, methods=["GET"]),
         Route("/api/dashboards/{slug}/spec", api.put_spec, methods=["PUT"]),
         Route("/api/dashboards/{slug}/widgets", api.get_widgets, methods=["GET"]),

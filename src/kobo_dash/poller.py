@@ -16,7 +16,9 @@ the owner fixes it (or, for a share, slowly retries); Kobo being down retries as
 The project is read for one dashboard owner, through their dashboard account. Each run
 checks that they still own the project in Kobo or hold `manage_asset` on it
 (plans/datasets-plan.md, "Managed projects"); if not, its data stops being shown, it is
-retried slowly, and after NOT_MANAGER_PURGE its cache is deleted.
+retried slowly, and after NOT_MANAGER_PURGE its cache is deleted. A view-only account
+may not see other users' permissions (eu, 2026-11-03), so a manager's role also holds
+for ROLE_CONFIRMED_FOR after kobo-mcp last confirmed it (`role_confirmed_at`).
 """
 
 import random
@@ -55,6 +57,9 @@ REFETCH_BATCH = 100
 NO_ACCESS_RETRY = 6 * 3600
 # How long a former owner or manager's cache is kept before it is deleted.
 NOT_MANAGER_PURGE = timedelta(days=7)
+# How long kobo-mcp's confirmation of the owner's role holds when the dashboard
+# account's view of the project doesn't show it. Each MCP call on the dashboard renews it.
+ROLE_CONFIRMED_FOR = timedelta(days=30)
 
 
 @dataclass
@@ -136,10 +141,18 @@ def _last(url: Any) -> str:
     return str(url or "").split("?")[0].rstrip("/").rsplit("/", 1)[-1]
 
 
-def may_read(asset: dict[str, Any], username: str) -> bool:
+def may_read(
+    asset: dict[str, Any],
+    username: str,
+    confirmed_at: datetime | None = None,
+    now: datetime | None = None,
+) -> bool:
     """Whether `username` owns the project or holds manage_asset on it (KB §10: matched
-    on the exact username from the user URL)."""
+    on the exact username from the user URL), or kobo-mcp confirmed that within
+    ROLE_CONFIRMED_FOR: a view-only account may see only its own and the owner's rows."""
     if asset.get("owner__username") == username:
+        return True
+    if confirmed_at and (now or datetime.now(UTC)) - confirmed_at < ROLE_CONFIRMED_FOR:
         return True
     return any(
         isinstance(p, dict)
@@ -238,6 +251,7 @@ async def poll(project_id: int, *, force: bool = False) -> Result:
         every = await interval(s, project.id)
         owner = await s.get(Owner, project.owner_id)
         username = owner.username if owner else ""
+        confirmed_at = project.role_confirmed_at
     next_at = _next(started, every)
     asset: dict[str, Any] = {}
     if usable is None:
@@ -256,11 +270,13 @@ async def poll(project_id: int, *, force: bool = False) -> Result:
                 if not isinstance(asset, dict):
                     raise kobo.KoboError("Kobo sent an unexpected project.")
                 count = asset.get("deployment__submission_count")
-                if not may_read(asset, username):
+                if not may_read(asset, username, confirmed_at, started):
                     result.status = NOT_MANAGER
                     result.error = (
                         f"{username} no longer owns or manages this project in KoboToolbox, "
-                        "so its data isn't shown."
+                        "or that hasn't been confirmed for "
+                        f"{ROLE_CONFIRMED_FOR.days} days, so its data isn't shown. To "
+                        "confirm it, ask your assistant to refresh the dashboard."
                     )
                     next_at = started + timedelta(seconds=max(NO_ACCESS_RETRY, every or 0))
                 elif isinstance(count, int) and count > settings.max_submissions:
