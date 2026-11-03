@@ -49,6 +49,13 @@ async def add(client, slug, uid=UID2, alias="round2", **claims):
     )
 
 
+async def unconfirm(project_id: int) -> None:
+    """kobo-mcp last confirmed the owner's role longer ago than the poller trusts."""
+    async with db.session() as s:
+        row = await s.get(Project, project_id)
+        row.role_confirmed_at = datetime.now(UTC) - poller.ROLE_CONFIRMED_FOR - timedelta(1)
+
+
 async def project_of(uid: str) -> Project:
     async with db.session() as s:
         p = await s.scalar(select(Project).where(Project.asset_uid == uid))
@@ -180,6 +187,11 @@ def test_may_read():
     assert not poller.may_read(asset, "carol")
     assert not poller.may_read(asset, "bo")
     assert not poller.may_read({"owner__username": "alice"}, "bob")
+    # A view that doesn't list bob's role: kobo-mcp's confirmation holds for 30 days.
+    now = datetime.now(UTC)
+    hidden = {"owner__username": "alice"}
+    assert poller.may_read(hidden, "bob", now - timedelta(days=29), now)
+    assert not poller.may_read(hidden, "bob", now - timedelta(days=31), now)
 
 
 async def test_a_manager_who_loses_the_role(client, dash, round2):
@@ -189,6 +201,7 @@ async def test_a_manager_who_loses_the_role(client, dash, round2):
     before = (await project_of(UID2)).data_version
 
     round2.perms = {"bob_dash": ["view_asset", "view_submissions"]}  # bob only views now
+    await unconfirm(second.id)
     result = await poller.poll(second.id)
     assert result.status == NOT_MANAGER
     assert "no longer owns or manages" in (result.error or "")
@@ -225,9 +238,51 @@ async def test_a_manager_who_loses_the_role(client, dash, round2):
     assert p.data_version > gone  # open pages show it again
 
 
+async def test_a_role_the_view_hides_holds_while_kobo_mcp_confirms_it(client, dash, round2):
+    """On eu a view-only account sees only its own and the owner's permission rows, so
+    bob's manage_asset isn't listed: kobo-mcp's confirmation (on adding the source, and
+    POST .../roles) is what keeps the project read."""
+    round2.perms = {"bob_dash": ["view_asset", "view_submissions"]}
+    await add(client, dash)
+    second = await project_of(UID2)
+    assert second.role_confirmed_at is not None
+    assert (await poller.poll(second.id)).status == OK
+
+    await unconfirm(second.id)
+    result = await poller.poll(second.id)
+    assert result.status == NOT_MANAGER and "refresh the dashboard" in (result.error or "")
+
+    # kobo-mcp checks with bob's own token and confirms: it is polled again at once.
+    resp = await client.post(
+        f"/api/dashboards/{dash}/roles",
+        json={"assets": [UID2, "aSomeoneElsesProject0001"]},
+        headers=bearer(sign(**BOB, assets=["aSomeoneElsesProject0001", UID2])),
+    )
+    assert resp.status_code == 200 and resp.json() == {"confirmed": ["round2"]}
+    p = await project_of(UID2)
+    assert p.next_poll_at and p.next_poll_at <= datetime.now(UTC) + timedelta(seconds=5)
+    assert (await poller.poll(second.id)).status == OK
+
+
+async def test_roles_need_an_assertion_that_covers_them(client, dash, round2):
+    await add(client, dash)
+    url = f"/api/dashboards/{dash}/roles"
+    for claims in ({}, {"assets": [helpers.UID]}, {"assets": UID2}):
+        resp = await client.post(
+            url, json={"assets": [UID2]}, headers=bearer(sign(**BOB, **claims))
+        )
+        assert resp.status_code == 403, claims
+    resp = await client.post(url, json={"assets": "x"}, headers=bearer(sign(**BOB, assets="x")))
+    assert resp.status_code == 400
+    # Another owner can't confirm on bob's dashboard.
+    resp = await client.post(url, json={"assets": [UID2]}, headers=bearer(sign(assets=[UID2])))
+    assert resp.status_code == 404
+
+
 async def test_the_main_project_no_longer_managed_hides_the_data(client, dash, kobo):
     main = await project_of(helpers.UID)
     kobo.owner = "alice"  # the project moved to alice, and bob has no role on it
+    await unconfirm(main.id)
     assert (await poller.poll(main.id)).status == NOT_MANAGER
     page = await client.get(f"/api/d/{dash}/page")
     assert page.status_code == 409 and "no longer owns or manages" in page.json()["error"]

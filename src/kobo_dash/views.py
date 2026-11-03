@@ -426,7 +426,7 @@ async def computed(
     if project.status == NOT_MANAGER:
         raise NotReady(
             "The dashboard's owner no longer owns or manages this project in KoboToolbox, "
-            "so its data isn't shown."
+            "or that hasn't been confirmed recently, so its data isn't shown."
         )
     if found is None or versions is None:
         found, versions = await areas(s, d, spec)
