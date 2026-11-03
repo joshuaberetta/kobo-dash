@@ -182,6 +182,7 @@
 <p>To group submissions by place, a dashboard needs a map layer of areas. Then an <strong>Area from location</strong> field finds the area each submission's geopoint lies in. You can chart it, tile it, filter by it, or shade an area map with it.</p>
 <ul>
   <li><strong>Get a country's administrative areas</strong> in the dashboard's settings, under Map layers: give the country codes (<code>KEN</code>, or <code>KEN, UGA</code>) and a level, from the country itself down to sub-districts. Or ask your assistant. The boundaries come from <a href="https://www.geoboundaries.org">geoBoundaries</a>, which publishes open boundary data for every country.</li>
+  <li><strong>Or add the world map</strong> for a question that lists countries: the countries of the world, every one but Antarctica, joined on the choices' two-letter (<code>KE</code>) or three-letter (<code>KEN</code>) ISO codes. It comes with this site, from <a href="https://www.naturalearthdata.com">Natural Earth</a> (public domain), so nothing is fetched.</li>
   <li><strong>Or upload your own</strong> GeoJSON, naming the property that holds each area's code: for example P-codes that your form's choices also use.</li>
   <li><strong>No location leaves this site.</strong> The matching is done here, on the server; geoBoundaries only receives the country codes you asked for.</li>
 </ul>
@@ -341,7 +342,7 @@
     <tr><td><code>remove_dashboard_source</code> <span class="tag tag--write">Changes</span></td><td>Stop a dashboard reading one of its projects. Nothing in KoboToolbox changes.</td></tr>
     <tr><td><code>update_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Add, change, move or remove widgets, pages, filters and calculated fields; set the style; make it a story, with its chapters, scrolly sections and steps.</td></tr>
     <tr><td><code>set_dashboard_settings</code> <span class="tag tag--write">Changes</span></td><td>Make it public, password-protected or offline; how often it checks for new data.</td></tr>
-    <tr><td><code>fetch_dashboard_boundaries</code> <span class="tag tag--write">Changes</span></td><td>Get a country's regions or districts as a map layer.</td></tr>
+    <tr><td><code>fetch_dashboard_boundaries</code> <span class="tag tag--write">Changes</span></td><td>Get a country's regions or districts, or the countries of the world, as a map layer.</td></tr>
     <tr><td><code>refresh_dashboard</code> <span class="tag tag--write">Changes</span></td><td>Check KoboToolbox for new data now.</td></tr>
     <tr><td><code>get_dashboard_data</code></td><td>The numbers a dashboard page shows right now.</td></tr>
     <tr><td><code>list_dashboard_revisions</code></td><td>A dashboard's layout history.</td></tr>

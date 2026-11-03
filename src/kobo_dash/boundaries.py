@@ -8,6 +8,7 @@ never reach viewers.
 """
 
 import contextlib
+import functools
 import json
 import re
 from pathlib import Path
@@ -48,6 +49,11 @@ MAX_DOWNLOAD = 25_000_000
 MAX_COUNTRIES = 10
 ISO3 = re.compile(r"^[A-Z]{3}$")
 LEVELS = ("ADM0", "ADM1", "ADM2", "ADM3", "ADM4")
+# The world's countries (ADM0), bundled (scripts/build_world.py), so a world map needs
+# no fetch: countries ["WORLD"], with codes as ISO 3166-1 alpha-3 or alpha-2.
+WORLD = "WORLD"
+WORLD_FILE = Path(__file__).with_name("world.json")
+WORLD_CODES = {"iso3": "ISO 3166-1 alpha-3", "iso2": "ISO 3166-1 alpha-2"}
 
 
 class BoundaryProblem(Exception):
@@ -193,8 +199,16 @@ def _code_property(features: list[dict[str, Any]]) -> str:
     return "shapeISO" if all(isos) and len(set(isos)) == len(isos) else "shapeID"
 
 
-def check_request(countries: list[str], level: str) -> list[str]:
+def check_request(countries: list[str], level: str, codes: str | None = None) -> list[str]:
     countries = list(dict.fromkeys(c.strip().upper() for c in countries if c.strip()))
+    if WORLD in countries:
+        if countries != [WORLD] or level != "ADM0":
+            raise BoundaryProblem(f"{WORLD} is the countries of the world alone, at ADM0.")
+        if (codes or "iso3") not in WORLD_CODES:
+            raise BoundaryProblem("The world's codes are iso3 (KEN) or iso2 (KE).")
+        return countries
+    if codes is not None:
+        raise BoundaryProblem(f"codes is for the {WORLD} layer; geoBoundaries sets its own.")
     if not countries or len(countries) > MAX_COUNTRIES:
         raise BoundaryProblem(f"Name 1 to {MAX_COUNTRIES} countries.")
     bad = [c for c in countries if not ISO3.match(c)]
@@ -246,11 +260,33 @@ def _local_layer(directory: str, iso: str, level: str) -> tuple[bytes, dict]:
     return geojson.read_bytes(), meta if isinstance(meta, dict) else {}
 
 
-async def download(countries: list[str], level: str) -> dict[str, Any]:
+@functools.cache
+def _world_file() -> dict[str, Any]:
+    return json.loads(WORLD_FILE.read_text(encoding="utf-8"))
+
+
+def world(codes: str = "iso3") -> dict[str, Any]:
+    """The bundled world layer, coded by ISO 3166-1 alpha-3 (iso3) or alpha-2 (iso2)."""
+    data = _world_file()
+    features = [
+        {"code": f[codes], "name": f["name"], "geometry": f["geometry"]} for f in data["features"]
+    ]
+    return {
+        "features": features,
+        "skipped": 0,
+        "code_property": WORLD_CODES[codes],
+        "source": data["source"],
+    }
+
+
+async def download(countries: list[str], level: str, codes: str | None = None) -> dict[str, Any]:
     """Simplified admin boundaries for the countries (ISO 3166-1 alpha-3) at a level,
-    as one layer: {features, code_property, source}. From BOUNDARIES_DIR when that's set
-    (an offline box; nothing is fetched), else from geoBoundaries."""
-    countries = check_request(countries, level)
+    as one layer: {features, code_property, source}. ["WORLD"] is the bundled world
+    layer (nothing is fetched). Otherwise from BOUNDARIES_DIR when that's set (an
+    offline box; nothing is fetched), else from geoBoundaries."""
+    countries = check_request(countries, level, codes)
+    if countries == [WORLD]:
+        return world(codes or "iso3")
     directory = get_settings().boundaries_dir
     features: list[dict[str, Any]] = []
     sources = []
@@ -278,10 +314,15 @@ async def download(countries: list[str], level: str) -> dict[str, Any]:
 
 
 async def fetch(
-    s: AsyncSession, d: Dashboard, key: str, countries: list[str], level: str
+    s: AsyncSession,
+    d: Dashboard,
+    key: str,
+    countries: list[str],
+    level: str,
+    codes: str | None = None,
 ) -> Boundary:
-    """Fetch geoBoundaries' layer and save it under `key`."""
+    """Fetch geoBoundaries' layer (or the bundled world layer) and save it under `key`."""
     if not KEY.match(key):
         raise BoundaryProblem("The layer's key is letters, numbers, - and _ (e.g. counties).")
-    got = await download(countries, level)
+    got = await download(countries, level, codes)
     return await _store(s, d, key, got, got["code_property"])
