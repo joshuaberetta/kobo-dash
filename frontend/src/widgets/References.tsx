@@ -5,7 +5,10 @@ import { Figure } from "../components/Figure";
 import type { ReferencesPayload } from "../types";
 
 function safeUrl(url: string): string | undefined {
-  return /^https:\/\//.test(url) ? url : undefined;
+  if (/^https:\/\//.test(url)) return url;
+  // An offline box serves dashboards and its document library over http; the server
+  // accepts http sources only from LOCAL_EVIDENCE_ORIGINS.
+  return location.protocol === "http:" && /^http:\/\//.test(url) ? url : undefined;
 }
 
 export function References({ w }: { w: ReferencesPayload }) {

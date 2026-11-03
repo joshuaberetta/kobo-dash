@@ -118,7 +118,7 @@ def _bar(owner: Owner) -> str:
     """The app bar's right-hand side: who is signed in, and signing out."""
     return (
         f"<div class='account'><span class='who'><b>{esc(owner.username)}</b>"
-        f"<small>{esc(owner.server.removeprefix('https://'))}</small></span>"
+        f"<small>{esc(owner.server.split('://', 1)[-1])}</small></span>"
         "<form method='post' action='/auth/logout'>"
         "<button class='btn ghost' type='submit'>Sign out</button></form></div>"
     )

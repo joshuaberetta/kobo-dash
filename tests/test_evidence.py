@@ -148,6 +148,31 @@ def test_source_checks(field, value, says):
     assert all(p.startswith("sources[0] ocha_hno_ven_2026") for p in problems)
 
 
+def test_local_evidence_origins(monkeypatch):
+    """An offline box's own document library counts as a source; nothing else on http."""
+    from kobo_dash.config import get_settings
+
+    monkeypatch.setenv("LOCAL_EVIDENCE_ORIGINS", "http://kobo.local/, http://docs.box")
+    get_settings.cache_clear()
+    try:
+        for url in (
+            "http://kobo.local/docs/hno-2026.pdf",
+            "HTTP://KOBO.LOCAL/x",
+            "http://docs.box/a",
+        ):
+            _, _, problems = evidence.parse([{**HNO, "url": url}], [])
+            assert problems == [], (url, problems)
+        for url in (
+            "http://kobo.local:8080/x",  # another origin
+            "http://evil.example/x",
+            "http://user:pw@kobo.local/x",
+        ):
+            _, _, problems = evidence.parse([{**HNO, "url": url}], [])
+            assert problems, url
+    finally:
+        get_settings.cache_clear()
+
+
 def test_keys_given_twice():
     _, _, problems = evidence.parse([HNO, HNO], [PIN, PIN])
     assert "sources: the key ocha_hno_ven_2026 is given twice." in problems

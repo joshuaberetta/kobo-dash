@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kobo_dash.config import get_settings
 from kobo_dash.models import (
     Dashboard,
     EvidenceFinding,
@@ -154,7 +155,10 @@ class SourceIn(_Strict):
         if any(c.isspace() or ord(c) < 32 for c in v):
             raise ValueError("a link has no spaces")
         parts = urlsplit(v)
-        if parts.scheme != "https" or not parts.hostname or "." not in parts.hostname:
+        local = f"{parts.scheme}://{parts.netloc}".lower() in get_settings().local_evidence
+        if not local and (
+            parts.scheme != "https" or not parts.hostname or "." not in parts.hostname
+        ):
             raise ValueError("give the https link the document was read at")
         if parts.username or parts.password:
             raise ValueError("a link mustn't carry a username or password")

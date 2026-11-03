@@ -1,9 +1,10 @@
 """A read-only Kobo client for the poller: GETs with a dashboard account's token, retries,
 pagination by `next`, and a host guard.
 
-The token goes only to its own server over https (kobo-mcp KB §6.2): a `next` or redirect
-to any other host is refused, not followed. Errors carry safe messages, never the token
-or a query string.
+The token goes only to its own server (kobo-mcp KB §6.2): a `next` or redirect to any
+other host is refused, not followed. It goes over https, unless the operator listed the
+server's http:// URL in ALLOWED_SERVERS (a Kobo on an offline box's LAN). Errors carry
+safe messages, never the token or a query string.
 """
 
 import asyncio
@@ -64,9 +65,14 @@ def _retry_after(resp: httpx.Response) -> float | None:
 class Kobo:
     def __init__(self, server: str, token: str, http: httpx.AsyncClient | None = None) -> None:
         parts = urlsplit(server)
-        if parts.scheme != "https" and parts.hostname not in ("localhost", "127.0.0.1"):
-            raise ValueError("Kobo servers must be https")
         self.server = server.rstrip("/")
+        if (
+            parts.scheme != "https"
+            and parts.hostname not in ("localhost", "127.0.0.1")
+            and self.server not in get_settings().servers
+        ):
+            raise ValueError("Kobo servers must be https, or listed as http:// in ALLOWED_SERVERS")
+        self.scheme = parts.scheme
         self.host = parts.netloc
         self._token = token
         timeout = httpx.Timeout(get_settings().kobo_timeout)
@@ -88,8 +94,13 @@ class Kobo:
 
     def _url(self, path_or_url: str, params: dict[str, Any] | None) -> str:
         url = path_or_url if "://" in path_or_url else self.server + path_or_url
-        if urlsplit(url).netloc != self.host:
+        parts = urlsplit(url)
+        if parts.netloc != self.host:
             raise KoboError(f"{self.host} pointed to another host; not following it.")
+        if parts.scheme != self.scheme:
+            # e.g. an https server behind a proxy that emits http:// next links: keep the
+            # server's own scheme, so the token never drops to http
+            url = parts._replace(scheme=self.scheme).geturl()
         if params:
             url += ("&" if "?" in url else "?") + urlencode(query_params(params))
         return url

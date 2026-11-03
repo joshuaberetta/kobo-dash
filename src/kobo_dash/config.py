@@ -49,17 +49,40 @@ class Settings(BaseSettings):
     stream_ping_seconds: float = 25.0
     # The basemap under maps: an XYZ raster tile URL ({z}/{x}/{y}), its required credit
     # line and link, and the deepest zoom offered. Empty TILE_URL turns basemaps off.
-    # Viewers' browsers fetch tiles from this host directly (CSP img-src allows it).
+    # Viewers' browsers fetch tiles from this host directly (CSP img-src allows it): https,
+    # or http when PUBLIC_URL is http too (see tile_origin).
     # OpenStreetMap's tile policy: https://operations.osmfoundation.org/policies/tiles/
     tile_url: str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
     tile_attribution: str = "© OpenStreetMap contributors"
     tile_attribution_url: str = "https://www.openstreetmap.org/copyright"
     tile_max_zoom: int = 17
+    # Pre-fetched geoBoundaries layers (scripts/fetch_boundaries.py writes them as
+    # KEN_ADM1.geojson + KEN_ADM1.json). When set, "get administrative areas" reads only
+    # from here and never calls geoBoundaries: for an offline box.
+    boundaries_dir: str = ""
+    # Comma-separated origins whose links are accepted as evidence sources besides public
+    # https ones, e.g. an offline box's document library (http://kobo.local).
+    local_evidence_origins: str = ""
+
+    @property
+    def local_evidence(self) -> frozenset[str]:
+        return frozenset(
+            o.strip().rstrip("/").lower()
+            for o in self.local_evidence_origins.split(",")
+            if o.strip()
+        )
 
     @property
     def tile_origin(self) -> str | None:
+        """The tile host's origin, for the CSP. https, or http when this service is itself
+        on http (an offline box serving its own tiles): an https page couldn't load http
+        tiles anyway (mixed content)."""
         parts = urlsplit(self.tile_url)
-        return f"https://{parts.netloc}" if parts.scheme == "https" and parts.netloc else None
+        if not parts.netloc:
+            return None
+        if parts.scheme == "https" or (parts.scheme == "http" and not self.secure_cookies):
+            return f"{parts.scheme}://{parts.netloc}"
+        return None
 
     @property
     def basemap(self) -> dict | None:

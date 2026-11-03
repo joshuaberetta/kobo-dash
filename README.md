@@ -280,6 +280,9 @@ Point maps (and choropleths that ask for it) draw OpenStreetMap tiles underneath
 from that host directly, sending only this site's origin as the Referer. OSM's tile
 policy discourages heavy traffic, so a busy production deployment should switch to a
 tile provider meant for it (or self-hosted tiles) through the same settings.
+`TILE_URL` must be https, except that a service itself on http (`PUBLIC_URL`, e.g. an
+offline box) may serve its own tiles over http, such as
+`http://kobo.local/tiles/{z}/{x}/{y}.png`.
 
 A viewer can also drag a map to move it, at whatever zoom the buttons have set; a
 story step that moves the map takes it back from wherever the viewer put it.
