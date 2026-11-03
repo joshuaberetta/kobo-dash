@@ -22,7 +22,7 @@ export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Base
   const marks = useMarks();
   const [ref, width] = useWidth<HTMLDivElement>();
   const [layer, setLayer] = useState<Feature[] | null>(null);
-  const [extra, zoomBy] = useZoomBy(JSON.stringify(marks.focus));
+  const [extra, pan, zoomBy, panBy] = useZoomBy(JSON.stringify(marks.focus));
   const tiles = w.basemap ? basemap : null;
   const maxZoom = tiles?.max_zoom ?? 17;
   useEffect(() => {
@@ -72,10 +72,10 @@ export function Choropleth({ w, basemap }: { w: ChoroplethPayload; basemap: Base
         {!!unmatched && <><dt>Not on the map</dt><dd>{unmatched} answers whose code isn't in the {w.boundary} layer</dd></>}</dl>}>
       <div ref={ref}>
         {!layer ? <div className="empty">Loading the map…</div> : !box ? <div className="empty">The {w.boundary} layer is empty or missing.</div> : (() => {
-          const view = fit(box, width, { maxZoom, extra });
+          const view = fit(box, width, { maxZoom, extra, pan });
           return (
             <MapFrame view={view} width={width} basemap={tiles} maxZoom={maxZoom}
-              zoomBy={zoomBy} label={w.title ?? "Map"}>
+              zoomBy={zoomBy} panBy={panBy} label={w.title ?? "Map"}>
               {layer.map((f) => {
                 const v = value(f.code);
                 const label = f.name ?? byCode.get(f.code)?.label ?? f.code;

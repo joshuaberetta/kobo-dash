@@ -344,7 +344,11 @@ svg.chart .bubble { fill: var(--series-1); fill-opacity: 0.55; stroke: var(--sur
 iframe.custom { width: 100%; border: 0; display: block; background: transparent; }
 
 /* -- basemap ---------------------------------------------------------------- */
-.map-frame { position: relative; overflow: hidden; border-radius: 8px; background: var(--page); }
+/* Grab and drag to pan; the pointer is captured. On touch a sideways drag pans and an
+   upright one still scrolls the page, so a tall map (or a story's sticky one) never
+   traps a phone's scrolling. */
+.map-frame { position: relative; overflow: hidden; border-radius: 8px; background: var(--page);
+  cursor: grab; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
 .map-frame .tiles { position: absolute; inset: 0; }
 .map-frame .map-move { position: absolute; inset: 0; transform-origin: 0 0; }
 .map-frame .tiles img { position: absolute; max-width: none; user-select: none; }

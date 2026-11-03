@@ -528,6 +528,13 @@ Each step ends when its acceptance criteria pass. Steps 1–6 are in `kobo-dash`
   - Map extras and free-text modes join "Answers shown as written".
   - Found on the way: the viewer's tooltip had a transparent background since house styles. Fixed.
 
+- **Dragging maps to pan** (2026-11-03). Branch `map-pan`.
+  - Point maps and choropleths move under a mouse drag (`MapFrame.tsx`), at whatever zoom the buttons set. A press that moves under 4 px is still a click, so cross-filtering an area works; a drag swallows its click.
+  - The pan is kept in pixels at zoom 0 (`fit`'s `pan`), so zooming after a drag keeps the dragged-to centre. It stops at the world's edge. A story step's focus resets it, as it does the zoom.
+  - **Touch:** `touch-action: pan-y pinch-zoom`, so a sideways drag pans and an upright one scrolls the page; a tall map, or a story's sticky one, never traps a phone's scrolling.
+  - Not done: keyboard panning (the zoom buttons are keyboard-reachable).
+  - **Tests:** the viewer browser test drags, checks a near-still click pans nothing, and that a zoom after the drag doubles each point's offset from the centre.
+
 ## Later
 
 - `preview_dashboard` as an MCP App.

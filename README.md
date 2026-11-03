@@ -281,6 +281,9 @@ from that host directly, sending only this site's origin as the Referer. OSM's t
 policy discourages heavy traffic, so a busy production deployment should switch to a
 tile provider meant for it (or self-hosted tiles) through the same settings.
 
+A viewer can also drag a map to move it, at whatever zoom the buttons have set; a
+story step that moves the map takes it back from wherever the viewer put it.
+
 ## Deploying steps 3–7
 
 Merging into `main` deploys web, the poller and the pre-deploy migrations (`0003`–`0006`)

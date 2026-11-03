@@ -5,7 +5,7 @@ import type { Feature } from "../api";
 import type { Focus } from "../types";
 
 export type Box = { south: number; west: number; north: number; east: number };
-const TILE = 256;
+export const TILE = 256;
 const MAX_LAT = 85.0511;
 
 export function boxOf(features: Feature[]): Box | null {
@@ -44,8 +44,14 @@ export type View = {
   minZoom: number;
 };
 
-/** The view of `box` in a `width` px wide frame; `extra` zooms in or out from the fit. */
-export function fit(box: Box, width: number, opts: { maxZoom: number; extra?: number; pad?: number }): View {
+/** The view of `box` in a `width` px wide frame; `extra` zooms in or out from the fit,
+ * and `pan` (from dragging, in pixels at zoom 0, so a zoom keeps the dragged-to centre)
+ * moves it, kept on the world. */
+export function fit(
+  box: Box,
+  width: number,
+  opts: { maxZoom: number; extra?: number; pad?: number; pan?: [number, number] }
+): View {
   const pad = opts.pad ?? 24;
   const height = Math.round(Math.min(520, Math.max(240, width * 0.62)));
   let fitted = 2;
@@ -62,8 +68,14 @@ export function fit(box: Box, width: number, opts: { maxZoom: number; extra?: nu
   const zoom = Math.max(0, Math.min(opts.maxZoom, fitted + (opts.extra ?? 0)));
   const [cx0, cy0] = world(box.west, box.north, zoom);
   const [cx1, cy1] = world(box.east, box.south, zoom);
-  const ox = (cx0 + cx1) / 2 - width / 2;
-  const oy = (cy0 + cy1) / 2 - height / 2;
+  const [px, py] = (opts.pan ?? [0, 0]).map((v) => v * 2 ** zoom);
+  let ox = (cx0 + cx1) / 2 - width / 2 + px;
+  let oy = (cy0 + cy1) / 2 - height / 2 + py;
+  if (px || py) { // a drag can wander, but not off the world's edge
+    const size = TILE * 2 ** zoom;
+    ox = Math.max(0, Math.min(ox, size - width));
+    oy = Math.max(0, Math.min(oy, size - height));
+  }
   const project = (lon: number, lat: number): [number, number] => {
     const [x, y] = world(lon, lat, zoom);
     return [x - ox, y - oy];
