@@ -231,10 +231,48 @@ async def test_more_widgets(server, kobo):
         assert tile_requests and all(r["referer"] == f"{server}/" for r in tile_requests), (
             tile_requests[:2]
         )
+        # Click and drag pans: the map follows the pointer, and stays put on release.
+        circles = where.locator("circle.bubble")
+
+        async def at() -> list[float]:  # each circle's [cx, cy], flattened
+            xs = await circles.evaluate_all(
+                "els => els.map(e => [e.cx.baseVal.value, e.cy.baseVal.value])"
+            )
+            return [v for xy in xs for v in xy]
+
+        fb = await where.locator(".map-frame").bounding_box()
+        fx, fy = fb["x"] + fb["width"] / 2, fb["y"] + fb["height"] / 2
+        was = await at()
+        await page.mouse.move(fx, fy)
+        await page.mouse.down()
+        await page.mouse.move(fx + 80, fy + 50, steps=4)
+        await page.mouse.up()
+        now = await at()
+        assert now == pytest.approx([a + (80 if i % 2 == 0 else 50) for i, a in enumerate(was)]), (
+            was,
+            now,
+        )
+        # A click that barely moves pans nothing.
+        await page.mouse.move(fx, fy)
+        await page.mouse.down()
+        await page.mouse.move(fx - 2, fy - 1)
+        await page.mouse.up()
+        assert await at() == pytest.approx(now)
         zoom = lambda: where.locator(".tiles img").first.get_attribute("src")  # noqa: E731
         before = int((await zoom()).split("/")[-3])
         await where.get_by_role("button", name="Zoom in").click()
         await expect(where.locator(f".tiles img[src*='.org/{before + 1}/']").first).to_be_attached()
+        # Zooming after a drag keeps the dragged-to centre: each circle's offset from the
+        # frame's centre doubles.
+        cw, ch = await where.locator("svg.map-layer").evaluate(
+            "s => [s.width.baseVal.value, s.height.baseVal.value]"
+        )
+        mid = [cw / 2 if i % 2 == 0 else ch / 2 for i in range(len(now))]
+        zoomed = await at()
+        assert zoomed == pytest.approx([m + 2 * (a - m) for a, m in zip(now, mid, strict=True)]), (
+            now,
+            zoomed,
+        )
         # The choropleth defaults to no basemap.
         areas = page.locator(".figure", has_text="Answers by area")
         assert await areas.locator(".tiles img").count() == 0

@@ -20,7 +20,7 @@ export function MapPoints({ w, basemap }: { w: MapPayload; basemap: Basemap | nu
   const [ref, width] = useWidth<HTMLDivElement>();
   const [layer, setLayer] = useState<Feature[]>([]);
   const { focus } = useMarks();
-  const [extra, zoomBy] = useZoomBy(JSON.stringify(focus));
+  const [extra, pan, zoomBy, panBy] = useZoomBy(JSON.stringify(focus));
   useEffect(() => {
     if (w.boundary) fetchBoundary(w.boundary).then((g) => setLayer(g.features)).catch(() => setLayer([]));
   }, [w.boundary]);
@@ -46,10 +46,10 @@ export function MapPoints({ w, basemap }: { w: MapPayload; basemap: Basemap | nu
         {tiles && <><dt>Map</dt><dd>{tiles.attribution}</dd></>}</dl>}>
       <div ref={ref}>
         {!box ? <div className="empty">No locations yet.</div> : (() => {
-          const view = fit(box, width, { maxZoom, extra });
+          const view = fit(box, width, { maxZoom, extra, pan });
           return (
             <MapFrame view={view} width={width} basemap={tiles} maxZoom={maxZoom}
-              zoomBy={zoomBy} label={w.title ?? "Map"}>
+              zoomBy={zoomBy} panBy={panBy} label={w.title ?? "Map"}>
               {layer.map((f) => <path key={f.code} className="outline" d={view.path(f.geometry)} />)}
               {w.points.map((p) => {
                 const [x, y] = view.project(p.lon, p.lat);
