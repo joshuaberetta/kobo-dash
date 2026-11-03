@@ -882,6 +882,25 @@ location leaves it.</p>
   <div class="hint">From <a href="https://www.geoboundaries.org">geoBoundaries</a> (open
   licences): only the country codes are sent.</div>
 </form>
+<form method="post" action="{a}/boundaries/fetch">{h}
+  <h3 class="h-small">Or the countries of the world</h3>
+  <input type="hidden" name="countries" value="WORLD">
+  <input type="hidden" name="level" value="ADM0">
+  <div class="grid2">
+    <div><label for="wcodes">Your choices' codes</label>
+    <select id="wcodes" name="codes">
+      <option value="iso3">Three letters (KEN)</option>
+      <option value="iso2">Two letters (KE)</option>
+    </select></div>
+    <div><label for="wkey">Layer key</label>
+    <input id="wkey" name="key" type="text" required pattern="[A-Za-z0-9_-]{{1,40}}"
+           value="world"></div>
+  </div>
+  <div class="form-actions"><button class="btn" type="submit">Add the world map</button></div>
+  <div class="hint">Every country but Antarctica, from <a
+  href="https://www.naturalearthdata.com">Natural Earth</a> (public domain), kept on this
+  server: nothing is fetched.</div>
+</form>
 <h3 class="h-small">Or upload your own</h3>
 <form method="post" action="{a}/boundaries" enctype="multipart/form-data">{h}
   <div class="grid2">
@@ -1125,7 +1144,12 @@ async def fetch_boundary(request: Request) -> Response:
         countries = re.split(r"[\s,]+", str(form.get("countries", "")))
         try:
             layer = await boundaries.fetch(
-                s, d, str(form.get("key", "")).strip(), countries, str(form.get("level", ""))
+                s,
+                d,
+                str(form.get("key", "")).strip(),
+                countries,
+                str(form.get("level", "")),
+                str(form["codes"]) if form.get("codes") else None,
             )
         except boundaries.BoundaryProblem as exc:
             raise settings.SettingProblem(str(exc)) from None

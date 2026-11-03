@@ -257,7 +257,8 @@ MAX_SPEC = 512_000
 
 
 async def fetch_boundaries(request: Request) -> JSONResponse:
-    """Fetch a geoBoundaries layer (countries, level) into the dashboard under `key`."""
+    """Fetch a geoBoundaries layer (countries, level) into the dashboard under `key`, or
+    the bundled world layer (countries ["WORLD"], level ADM0, codes iso3 or iso2)."""
     try:
         body = await _json(request)
         countries = body.get("countries")
@@ -265,11 +266,14 @@ async def fetch_boundaries(request: Request) -> JSONResponse:
             countries = [countries]
         if not isinstance(countries, list) or not all(isinstance(c, str) for c in countries):
             return _error(400, 'Send {"countries": ["KEN"], "level": "ADM1", "key": "counties"}.')
+        codes = body.get("codes")
+        if codes is not None and not isinstance(codes, str):
+            return _error(400, 'codes is "iso3" or "iso2".')
         async with db.session() as s:
             _, owner = await _caller(request, s)
             d, _ = await dashboards.owned(s, owner.id, request.path_params["slug"])
             layer = await boundaries.fetch(
-                s, d, str(body.get("key", "")), countries, str(body.get("level", ""))
+                s, d, str(body.get("key", "")), countries, str(body.get("level", "")), codes
             )
             names = sorted(
                 str(f.get("name") or f["code"]) for f in (layer.geojson or {}).get("features", [])

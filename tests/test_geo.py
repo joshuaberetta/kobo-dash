@@ -144,6 +144,34 @@ async def test_download_refuses_other_hosts_and_bad_arguments(respx_mock):
         await boundaries.download(["KEN"], "ADM9")
 
 
+async def test_the_world_layer_is_bundled_and_coded_either_way(respx_mock):
+    online = respx_mock.route().mock(return_value=httpx.Response(500))
+    two = await boundaries.download(["world"], "ADM0", "iso2")
+    three = await boundaries.download(["WORLD"], "ADM0")  # iso3 by default
+    assert not online.called  # nothing is fetched, so it works offline too
+    assert two["code_property"] == "ISO 3166-1 alpha-2"
+    assert three["code_property"] == "ISO 3166-1 alpha-3"
+    codes = [f["code"] for f in two["features"]]
+    assert len(codes) == len(set(codes)) > 230
+    assert "AQ" not in codes  # Antarctica would stretch the map to the pole
+    names = {f["code"]: f["name"] for f in three["features"]}
+    assert names["SOM"] == "Somalia" and names["XKX"] == "Kosovo" and names["AUS"] == "Australia"
+    # Somaliland has no ISO code, so it is shaded as part of Somalia: Hargeisa is in SO.
+    assert geo.Index(two["features"]).find(9.56, 44.06) == "SO"
+    assert geo.Index(three["features"]).find(-1.29, 36.82) == "KEN"  # Nairobi
+
+
+async def test_the_world_layer_refuses_other_requests():
+    with pytest.raises(boundaries.BoundaryProblem, match="world alone, at ADM0"):
+        await boundaries.download(["WORLD", "KEN"], "ADM0")
+    with pytest.raises(boundaries.BoundaryProblem, match="world alone, at ADM0"):
+        await boundaries.download(["WORLD"], "ADM1")
+    with pytest.raises(boundaries.BoundaryProblem, match="iso3.*iso2"):
+        await boundaries.download(["WORLD"], "ADM0", "names")
+    with pytest.raises(boundaries.BoundaryProblem, match="codes is for the WORLD layer"):
+        await boundaries.download(["KEN"], "ADM0", "iso2")
+
+
 @pytest.fixture
 def boundaries_dir(tmp_path, monkeypatch):
     """A pre-loaded BOUNDARIES_DIR, as scripts/fetch_boundaries.py writes it."""
@@ -188,8 +216,8 @@ async def test_the_owner_api_fetches_a_layer(client, kobo, monkeypatch):
     o = await helpers.owner("alice")
     d, _ = await helpers.dashboard(o)
 
-    async def fake(countries, level):
-        assert countries == ["KEN"] and level == "ADM1"
+    async def fake(countries, level, codes):
+        assert countries == ["KEN"] and level == "ADM1" and codes is None
         parsed = boundaries._features(
             {"type": "FeatureCollection", "features": [gb_feature("KE-30", "Nairobi", 36)]},
             "shapeISO",
@@ -209,3 +237,24 @@ async def test_the_owner_api_fetches_a_layer(client, kobo, monkeypatch):
         "code_property": "shapeISO",
         "examples": ["Nairobi"],
     }
+
+
+async def test_the_owner_api_adds_the_world_layer(client, kobo):
+    from tests import helpers
+
+    o = await helpers.owner("alice")
+    d, _ = await helpers.dashboard(o)
+    resp = await client.post(
+        f"/api/dashboards/{d.slug}/boundaries",
+        json={"countries": ["WORLD"], "level": "ADM0", "key": "world", "codes": "iso2"},
+        headers={"Authorization": f"Bearer {sign()}"},
+    )
+    assert resp.status_code == 200, resp.text
+    got = resp.json()
+    assert got["code_property"] == "ISO 3166-1 alpha-2" and got["areas"] > 230
+    bad = await client.post(
+        f"/api/dashboards/{d.slug}/boundaries",
+        json={"countries": ["WORLD"], "level": "ADM0", "key": "world", "codes": 2},
+        headers={"Authorization": f"Bearer {sign()}"},
+    )
+    assert bad.status_code == 400
