@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     # Comma-separated origins whose links are accepted as evidence sources besides public
     # https ones, e.g. an offline box's document library (http://kobo.local).
     local_evidence_origins: str = ""
+    # Comma-separated EspoCRM origins accepted besides public https ones, e.g. an offline
+    # box's own EspoCRM (http://espo.local); anything else on a private address is refused.
+    local_espo_origins: str = ""
+    espo_timeout: float = 30.0
 
     @property
     def local_evidence(self) -> frozenset[str]:
@@ -70,6 +74,12 @@ class Settings(BaseSettings):
             o.strip().rstrip("/").lower()
             for o in self.local_evidence_origins.split(",")
             if o.strip()
+        )
+
+    @property
+    def local_espo(self) -> frozenset[str]:
+        return frozenset(
+            o.strip().rstrip("/").lower() for o in self.local_espo_origins.split(",") if o.strip()
         )
 
     @property

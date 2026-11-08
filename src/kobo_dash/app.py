@@ -12,7 +12,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from kobo_dash import admin, api, db, editor, login, pages, tables_admin, viewer
+from kobo_dash import admin, api, db, editor, espo_admin, login, pages, tables_admin, viewer
 from kobo_dash.assertions import check_public_key
 from kobo_dash.config import get_settings
 from kobo_dash.crypto import keyring
@@ -84,6 +84,7 @@ def build_app() -> Starlette:
         ),
         Route("/api/dashboards/{slug}/widgets/{widget}/rows", api.get_table_rows, methods=["GET"]),
         Route("/admin/kobo-access", admin.kobo_access, methods=["POST"]),
+        Route("/admin/espo", espo_admin.action, methods=["POST"]),
         Route("/admin/evidence", admin.evidence_page, methods=["GET"]),
         Route("/admin/evidence/archive", admin.evidence_archive, methods=["POST"]),
         Route("/admin/evidence/delete", admin.evidence_delete, methods=["POST"]),

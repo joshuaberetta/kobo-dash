@@ -113,6 +113,27 @@ class KoboCredential(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
 
 
+class EspoConnection(Base):
+    """An owner's EspoCRM API user (plans/espo-source-plan.md): its URL and key, the key
+    encrypted (crypto.py), entered only in the admin page. Feeds read through it."""
+
+    __tablename__ = "espo_connections"
+    __table_args__ = (UniqueConstraint("owner_id", "name"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    base_url: Mapped[str] = mapped_column(Text)
+    api_user: Mapped[str] = mapped_column(Text)
+    key_id: Mapped[str] = mapped_column(String(16))
+    key_ciphertext: Mapped[str] = mapped_column(Text)
+    # ok | key_refused | unreachable
+    status: Mapped[str] = mapped_column(String(16), server_default="ok")
+    last_error: Mapped[str | None] = mapped_column(Text)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _now()
+
+
 # Project states, shown to the owner.
 OK, WAITING, NEEDS_ACCOUNT, TOKEN_REFUSED, NO_ACCESS, NOT_MANAGER, TOO_LARGE, FAILING = (
     "ok",

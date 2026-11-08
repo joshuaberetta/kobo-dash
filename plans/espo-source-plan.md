@@ -145,6 +145,12 @@ Contact, User, Account's people fields, and attachment fields.
 2. **EspoCRM connections**: model, migration, admin page, the check. Acceptance: tests
    with a fake EspoCRM (refused key, admin key, unreachable, private URL); live against
    the kobo-espo test droplet with a read-only API user.
+   *2026-11-08: done (branch `espo-source`): `espo.py` (client, URL check, connections),
+   `espo_admin.py` (the admin card), migration `0013`, `LOCAL_ESPO_ORIGINS`,
+   `tests/fake_espo.py`, `tests/test_espo.py` 16 (refused: an admin's or a person's key, a
+   wrong key, http, a private or mixed address, an unknown host, credentials in the URL;
+   unreachable; a ciphertext moved to another URL; the card's save, check, revoked key and
+   remove). 861 passed. The live check comes with step 5's API user.*
 3. **Feeds and the poller**: model, columns from metadata, incremental and hourly
    reconcile, versions, status in the admin page. Acceptance: hand-computed fixtures (a
    fake EspoCRM with sites, a status change, a deletion); live: a site edited in EspoCRM
