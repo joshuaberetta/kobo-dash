@@ -168,8 +168,23 @@ Contact, User, Account's people fields, and attachment fields.
    feed on a dashboard's map and bar). 870 passed. Live: with step 5.*
 4. **API and kobo-mcp tools**, the prompt. Acceptance: a feed made and put on a
    dashboard through the tools against local kobo-dash and the test droplet.
+   *2026-11-08: done. kobo-dash: `/api/espo` (connections, never keys, and feeds), `POST
+   /api/espo/feeds`, `PATCH`/`DELETE /api/espo/feeds/{key}`. kobo-mcp (branch
+   `dash-espo-source`): `list_espo_connections`, `create_espo_feed`, `update_espo_feed`
+   and the `dashboard_from_espocrm` prompt; no remove tool (the owner deletes a feed's
+   table in the admin page, as kobo-mcp gates anything that deletes). Unit tests in both
+   (kobo-mcp 965). The chat through kobo-mcp's tools comes with step 6.*
 5. **The EspoCRM MCP's `create_dashboard_feed`** (kobo-espo-bridge, tests in kobo-espo
    against the droplet: the user reads only its team and fields).
+   *2026-11-08: done (kobo-espo-bridge e9497f4): `create_dashboard_feed`,
+   `list_dashboard_feeds`, `remove_dashboard_feed`. kobo-espo `tests/cases/dash_feeds.py`
+   18/18 against the droplet, with each user's own key: only its team's records of its
+   entity, only its fields (EspoCRM's field-level access hides the rest), nothing else,
+   no writes. **Live, kobo-dash against the droplet** (a local kobo-dash, its code as
+   committed): a connection with such a user's key, a feed of the ETC project's activity
+   locations (3 rows; community and parish names, people reached, the Melissa form's
+   labels for location types and groups), an edit in EspoCRM on the next poll (version
+   2), and an unchanged poll leaving it.*
 6. **Acceptance chat** in Claude Desktop with both MCPs: the ETC project's sites map by
    status, tasks by site, visits over time, from one conversation.
 7. Later, with kobo-espo's 5W: activities joined to organisations and admin areas, a
