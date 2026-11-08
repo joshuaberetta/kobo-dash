@@ -61,6 +61,10 @@ def build_app() -> Starlette:
         Route("/api/tables/{key}", api.get_table, methods=["GET"]),
         Route("/api/tables/{key}", api.put_table, methods=["PUT"]),
         Route("/api/tables/{key}/columns", api.patch_table_columns, methods=["PATCH"]),
+        Route("/api/espo", api.list_espo, methods=["GET"]),
+        Route("/api/espo/feeds", api.create_espo_feed, methods=["POST"]),
+        Route("/api/espo/feeds/{key}", api.update_espo_feed, methods=["PATCH"]),
+        Route("/api/espo/feeds/{key}", api.delete_espo_feed, methods=["DELETE"]),
         Route("/api/dashboards/{slug}/revisions", api.list_revisions, methods=["GET"]),
         Route(
             "/api/dashboards/{slug}/revisions/{revision}/restore",

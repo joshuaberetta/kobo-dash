@@ -245,3 +245,57 @@ async def test_a_feed_on_a_dashboard_map(client, fakes):
     [[shown, bars]] = page["rows"]
     assert len(shown["points"]) == 3
     assert {c["label"]: c["count"] for c in bars["categories"]}["Operational"] == 3
+
+
+# -- through the API, as kobo-mcp's EspoCRM tools ----------------------------------------
+
+
+async def test_the_api_lists_makes_changes_and_removes_feeds(client, fakes):
+    o = await helpers.owner("bob")
+    async with db.session() as s:
+        await espo.save(s, o, "ETC", URL, KEY)
+
+    async def call(method, path, **kw):
+        return await client.request(method, path, headers=bearer(sign(**BOB)), **kw)
+
+    listed = await call("GET", "/api/espo")
+    assert listed.status_code == 200, listed.text
+    body = listed.json()
+    assert [c["name"] for c in body["connections"]] == ["ETC"] and body["feeds"] == []
+    assert KEY not in listed.text and body["add_connections_at"].endswith("/admin#espo")
+    made = await call(
+        "POST",
+        "/api/espo/feeds",
+        json={
+            "connection": "ETC",
+            "key": "etc_sites",
+            "entity": "CSite",
+            "fields": FIELDS,
+            "name": "ETC sites",
+        },
+    )
+    assert made.status_code == 201, made.text
+    got = made.json()
+    assert (got["rows"], got["entity"], got["status"], len(got["sample"])) == (3, "CSite", "ok", 3)
+    bad = await call(
+        "POST",
+        "/api/espo/feeds",
+        json={"connection": "ETC", "key": "x", "entity": "CSite", "fields": ["photos"]},
+    )
+    assert bad.status_code == 400 and "can't carry" in bad.json()["error"]
+    nope = await call(
+        "POST",
+        "/api/espo/feeds",
+        json={"connection": "Nope", "key": "y", "entity": "CSite", "fields": ["name"]},
+    )
+    assert nope.status_code == 400 and "No EspoCRM connection" in nope.json()["error"]
+    changed = await call(
+        "PATCH",
+        "/api/espo/feeds/etc_sites",
+        json={"where": [{"type": "equals", "attribute": "siteCode", "value": "S-2"}]},
+    )
+    assert changed.status_code == 200 and changed.json()["rows"] == 1, changed.text
+    gone = await call("DELETE", "/api/espo/feeds/etc_sites")
+    assert gone.status_code == 200 and (await call("GET", "/api/espo")).json()["feeds"] == []
+    anon = await client.get("/api/espo")
+    assert anon.status_code == 401

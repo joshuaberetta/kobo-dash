@@ -22,7 +22,9 @@ from kobo_dash import (
     dashboards,
     db,
     engine,
+    espo,
     evidence,
+    feeds,
     images,
     owners,
     publishing,
@@ -629,6 +631,92 @@ async def patch_table_columns(request: Request) -> JSONResponse:
     except assertions.InvalidAssertion as exc:
         return _error(401, str(exc))
     except (dashboards.InvalidRequest, tables.TableProblem) as exc:
+        return _error(400, str(exc))
+
+
+# -- EspoCRM (espo.py, feeds.py): connections and feeds, for kobo-mcp's EspoCRM tools ---------
+# Connections are made in the admin page only (their keys never pass through kobo-mcp);
+# here they're listed, and feeds are made, changed and removed through them.
+
+
+async def list_espo(request: Request) -> JSONResponse:
+    """The owner's EspoCRM connections (name, URL, API user, status; never keys) and feeds."""
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            conns = await espo.for_owner(s, owner.id)
+            found = await feeds.for_owner(s, owner.id)
+            return _ok(
+                {
+                    "connections": [espo.summary(c) for c in conns],
+                    "feeds": [feeds.summary(f) for f in found],
+                    "add_connections_at": f"{get_settings().public_url}/admin#espo",
+                }
+            )
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+
+
+async def create_espo_feed(request: Request) -> JSONResponse:
+    """{connection, key, entity, fields, where?, name?, refresh?}: a feed, read once now."""
+    try:
+        body = await _json(request)
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            f = await feeds.create(
+                s,
+                owner,
+                str(body.get("connection") or ""),
+                str(body.get("key") or ""),
+                str(body.get("entity") or ""),
+                body.get("fields"),
+                body.get("where"),
+                str(body.get("name") or "")[:200],
+                int(body.get("refresh") or 300),
+            )
+            sample = [r for _, r in (await tables.rows(s, f.table))[:5]]
+            return _ok({**feeds.summary(f), "sample": sample}, 201)
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except (ValueError, TypeError):
+        return _error(400, "refresh is a number of seconds.")
+    except (dashboards.InvalidRequest, tables.TableProblem, espo.EspoProblem) as exc:
+        return _error(400, str(exc))
+
+
+async def update_espo_feed(request: Request) -> JSONResponse:
+    """{fields?, where?, refresh?}: the feed changed, and read again now."""
+    try:
+        body = await _json(request)
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            f = await feeds.update(
+                s,
+                owner,
+                request.path_params["key"],
+                fields=body.get("fields"),
+                where=body.get("where"),
+                refresh=body.get("refresh"),
+            )
+            return _ok(feeds.summary(f))
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except (ValueError, TypeError):
+        return _error(400, "refresh is a number of seconds.")
+    except (dashboards.InvalidRequest, tables.TableProblem, espo.EspoProblem) as exc:
+        return _error(400, str(exc))
+
+
+async def delete_espo_feed(request: Request) -> JSONResponse:
+    """The feed and its table, if no dashboard reads it."""
+    try:
+        async with db.session() as s:
+            _, owner = await _caller(request, s)
+            await feeds.remove(s, owner, request.path_params["key"])
+            return _ok({"deleted": request.path_params["key"]})
+    except assertions.InvalidAssertion as exc:
+        return _error(401, str(exc))
+    except (tables.TableProblem, espo.EspoProblem) as exc:
         return _error(400, str(exc))
 
 
