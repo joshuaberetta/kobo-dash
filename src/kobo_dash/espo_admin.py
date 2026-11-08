@@ -7,28 +7,52 @@ from datetime import UTC, datetime
 from starlette.requests import Request
 from starlette.responses import Response
 
-from kobo_dash import admin, db, espo
+from kobo_dash import admin, db, espo, feeds
 from kobo_dash.pages import esc
 
 STATUS = {espo.OK: "Working", espo.KEY_REFUSED: "Key refused", espo.UNREACHABLE: "Unreachable"}
+FEED_STATUS = {
+    feeds.OK: "Up to date",
+    feeds.WAITING: "Waiting",
+    feeds.KEY_REFUSED: "Key refused",
+    feeds.NO_ACCESS: "No access",
+    feeds.FAILING: "EspoCRM unreachable",
+    feeds.TOO_LARGE: "Too large",
+    feeds.NO_CONNECTION: "No connection",
+}
 
 
-def _item(c, h: str) -> str:
+def _feed(f) -> str:
+    when = admin._when(f.last_success) if f.last_success else "never"
+    problem = f" <span class='error'>{esc(f.last_error)}</span>" if f.last_error else ""
+    return (
+        f"<li><a href='/admin/tables/{esc(f.table.key)}'>{esc(f.table.key)}</a> "
+        f"<span class='hint'>{esc(f.entity)} · {len(f.fields)} fields · {f.table.row_count} rows · "
+        f"{esc(FEED_STATUS.get(f.status, f.status))} · read {esc(when)}</span>{problem}</li>"
+    )
+
+
+def _item(c, h: str, its: list) -> str:
     state = esc(STATUS.get(c.status, c.status))
     problem = f"<p class='error'>{esc(c.last_error)}</p>" if c.last_error else ""
+    listed = (
+        f"<ul class='rows'>{''.join(_feed(f) for f in its)}</ul>"
+        if its
+        else "<p class='hint'>No feeds yet: your assistant makes them with kobo-mcp.</p>"
+    )
     return f"""<li><div><b>{esc(c.name)}</b>
 <span class='hint'>{esc(c.base_url)} · API user {esc(c.api_user)} · {state}</span>
-{problem}</div>
+{problem}{listed}</div>
 <form method="post" action="/admin/espo">{h}
 <input type="hidden" name="name" value="{esc(c.name)}">
 <button class="btn" type="submit" name="action" value="check">Check again</button>
 <button class="btn danger" type="submit" name="action" value="remove">Remove</button></form></li>"""
 
 
-def card(found: list, csrf: str) -> str:
-    """The home page's EspoCRM card."""
+def card(found: list, feeds_: list, csrf: str) -> str:
+    """The home page's EspoCRM card: each connection with its feeds."""
     h = f"<input type='hidden' name='csrf' value='{csrf}'>"
-    items = "".join(_item(c, h) for c in found)
+    items = "".join(_item(c, h, [f for f in feeds_ if f.connection_id == c.id]) for c in found)
     listing = (
         f"<ul class='rows'>{items}</ul>"
         if items
@@ -94,7 +118,7 @@ async def action(request: Request) -> Response:
                     raise espo.EspoProblem(conn.last_error)
             elif what == "remove":
                 await espo.remove(s, await espo.get(s, owner.id, name))
-                notice = f"Removed {name}. Its feeds stop updating."
+                notice = f"Removed {name}. Its feeds stop updating; their tables stay."
             else:
                 raise espo.EspoProblem("Choose save, check or remove.")
     except admin._NotSignedIn:

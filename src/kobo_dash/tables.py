@@ -303,16 +303,25 @@ async def put(
     name: str,
     columns: list[dict[str, Any]],
     data: list[dict[str, Any]],
+    source: str = "upload",
 ) -> Table:
     """Create the table, or replace its rows (a new version), keeping the columns the
-    owner set before."""
+    owner set before. A feed's table (source espo) is replaced only by its feed."""
     if not KEY.match(key):
         raise TableProblem("A table's key is lower-case letters, digits and _ (e.g. targets).")
     t = await s.scalar(
         select(Table).where(Table.owner_id == owner.id, Table.key == key).with_for_update()
     )
+    if t is not None and (t.source == "espo") != (source == "espo"):
+        raise TableProblem(
+            f"{key} is an EspoCRM feed's table: it changes with EspoCRM. Use another key."
+            if t.source == "espo"
+            else f"There is a table {key} already: an EspoCRM feed needs a key of its own."
+        )
     if t is None:
-        t = Table(owner_id=owner.id, key=key, name=name or key, columns=columns, version=1)
+        t = Table(
+            owner_id=owner.id, key=key, name=name or key, columns=columns, version=1, source=source
+        )
         s.add(t)
     else:
         t.columns = merge(t.columns, columns)
@@ -447,5 +456,6 @@ def summary(t: Table) -> dict[str, Any]:
         "rows": t.row_count,
         "version": t.version,
         "columns": t.columns,
+        "source": t.source,
         "updated_at": t.updated_at.isoformat() if t.updated_at else None,
     }

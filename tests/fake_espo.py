@@ -89,7 +89,9 @@ class FakeEspo:
         if path == "Metadata":
             entity = params.get("key", "").split(".")[1]
             if entity not in self.reads.get(key, ()):
-                return httpx.Response(200, json=None)
+                return httpx.Response(
+                    200, content=b"null", headers={"Content-Type": "application/json"}
+                )
             return httpx.Response(200, json=self.fields[entity])
         if path == "I18n":
             return httpx.Response(

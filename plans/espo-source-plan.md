@@ -155,6 +155,17 @@ Contact, User, Account's people fields, and attachment fields.
    reconcile, versions, status in the admin page. Acceptance: hand-computed fixtures (a
    fake EspoCRM with sites, a status change, a deletion); live: a site edited in EspoCRM
    shows on an open dashboard within a refresh.
+   *2026-11-08: done (branch `espo-source`): `feeds.py`, `EspoFeed` and `tables.source`
+   (migration `0014`), the worker polls due feeds, the EspoCRM card lists each
+   connection's feeds. **Changed from the design:** no incremental upsert and hourly
+   reconcile; each poll asks for the records' count and newest change, and only when they
+   moved reads them all (200 a page) and replaces the table's rows, a new version. Edits,
+   additions and deletions all show, an unchanged feed is one small request, and there's
+   one code path. A feed's table can't be replaced by an upload or an agent's table.
+   `tests/test_feeds.py` 9 (the columns and rows; refused fields and entities; a poll that
+   reads again only after an edit, an addition, a deletion; a filter over 450 records, 200
+   a page; EspoCRM down, a revoked key, access taken away, the data kept; the worker; a
+   feed on a dashboard's map and bar). 870 passed. Live: with step 5.*
 4. **API and kobo-mcp tools**, the prompt. Acceptance: a feed made and put on a
    dashboard through the tools against local kobo-dash and the test droplet.
 5. **The EspoCRM MCP's `create_dashboard_feed`** (kobo-espo-bridge, tests in kobo-espo
