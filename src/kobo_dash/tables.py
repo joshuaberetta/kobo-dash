@@ -39,7 +39,12 @@ KINDS = {
     "number": forms.NUMBER,
     "date": forms.DATE,
     "select_one": forms.SELECT_ONE,
+    # Space-separated choice names, as Kobo writes select_multiple answers
+    "select_multiple": forms.SELECT_MULTIPLE,
+    # "lat lon" (and Kobo's altitude and accuracy after them), as a geopoint answer
+    "geo": forms.GEO,
 }
+_CHOICE_KINDS = ("select_one", "select_multiple")
 _SEPARATORS = (",", ";", "\t")
 _BATCH = 1000
 
@@ -144,15 +149,35 @@ def _date_format(values: list[str]) -> str | None | bool:
     return False
 
 
+def _geo(value: str) -> bool:
+    parts = value.split()
+    return (
+        2 <= len(parts) <= 4
+        and all(engine.number(x) is not None for x in parts)
+        and bool(engine.point(value))
+    )
+
+
+def _seen(kind: str, values: list[str]) -> list[str]:
+    """The choice names in a column's values: each value, or each of a select_multiple's."""
+    if kind == "select_multiple":
+        return sorted({n for v in values for n in engine.names(v)})
+    return sorted(set(values))
+
+
 def infer(headers: list[tuple[str, str]], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each column's kind from its values: number if all are, date if all are ISO or
-    fit one format, select_one if at most 50 distinct values repeat, text otherwise."""
+    """Each column's kind from its values: number if all are, geo if all are geopoints
+    ("lat lon", up to Kobo's four numbers), date if all are ISO or fit one format,
+    select_one if at most 50 distinct values repeat, text otherwise. select_multiple is
+    never inferred (a space can be part of a name): the owner or the agent says so."""
     out = []
     for cid, label in headers:
         values = [str(r[cid]) for r in rows if cid in r]
         col: dict[str, Any] = {"id": cid, "label": label, "kind": "text"}
         if values and all(_numeric(v) for v in values):
             col["kind"] = "number"
+        elif values and all(_geo(v) for v in values):
+            col["kind"] = "geo"
         elif values and (fmt := _date_format(values)) is not False:
             col["kind"] = "date"
             if fmt:
@@ -179,7 +204,7 @@ def merge(before: list[dict[str, Any]], now: list[dict[str, Any]]) -> list[dict[
             **c,
             **{k: old[c["id"]][k] for k in ("kind", "label", "format") if k in old[c["id"]]},
         }
-        if kept["kind"] == "select_one":
+        if kept["kind"] in _CHOICE_KINDS:
             labels = old[c["id"]].get("choices") or {}
             kept["choices"] = {k: labels.get(k, v) for k, v in (c.get("choices") or {}).items()}
             kept["choices"].update({k: v for k, v in labels.items() if k not in kept["choices"]})
@@ -199,7 +224,7 @@ def form(table: Table) -> forms.Form:
             c["kind"],
             kind,
             c.get("label") or c["id"],
-            choices=dict(c.get("choices") or {}) if kind == forms.SELECT_ONE else {},
+            choices=dict(c.get("choices") or {}) if c["kind"] in _CHOICE_KINDS else {},
             origin="table",
         )
     return forms.Form(None, [None], questions)
@@ -219,6 +244,10 @@ def typed(table: Table, raw: list[tuple[int, dict[str, Any]]]) -> list[engine.Ro
                 v: Any = None if num is None else (int(num) if num.is_integer() else num)
             elif kind == "date":
                 v = datasets._parse_date(str(value), fmt)
+            elif kind == "geo":
+                v = str(value).strip() if engine.point(str(value)) else None
+            elif kind == "select_multiple":
+                v = " ".join(engine.names(str(value))) or None
             else:
                 v = str(value)
             if v is not None:
@@ -274,16 +303,25 @@ async def put(
     name: str,
     columns: list[dict[str, Any]],
     data: list[dict[str, Any]],
+    source: str = "upload",
 ) -> Table:
     """Create the table, or replace its rows (a new version), keeping the columns the
-    owner set before."""
+    owner set before. A feed's table (source espo) is replaced only by its feed."""
     if not KEY.match(key):
         raise TableProblem("A table's key is lower-case letters, digits and _ (e.g. targets).")
     t = await s.scalar(
         select(Table).where(Table.owner_id == owner.id, Table.key == key).with_for_update()
     )
+    if t is not None and (t.source == "espo") != (source == "espo"):
+        raise TableProblem(
+            f"{key} is an EspoCRM feed's table: it changes with EspoCRM. Use another key."
+            if t.source == "espo"
+            else f"There is a table {key} already: an EspoCRM feed needs a key of its own."
+        )
     if t is None:
-        t = Table(owner_id=owner.id, key=key, name=name or key, columns=columns, version=1)
+        t = Table(
+            owner_id=owner.id, key=key, name=name or key, columns=columns, version=1, source=source
+        )
         s.add(t)
     else:
         t.columns = merge(t.columns, columns)
@@ -344,9 +382,9 @@ def declared(columns: Any, data: Any) -> tuple[list[dict[str, Any]], list[dict[s
         col = {"id": c["id"], "label": c.get("label") or c["id"], "kind": kind}
         if kind == "date" and (c.get("format") or g.get("format")):
             col["format"] = c.get("format") or g.get("format")
-        if kind == "select_one":
-            seen = {str(r[c["id"]]): str(r[c["id"]]) for r in out if c["id"] in r}
-            col["choices"] = {**dict(sorted(seen.items())), **(c.get("choices") or {})}
+        if kind in _CHOICE_KINDS:
+            seen = _seen(kind, [str(r[c["id"]]) for r in out if c["id"] in r])
+            col["choices"] = {**{v: v for v in seen}, **(c.get("choices") or {})}
         final.append(col)
     return final, out
 
@@ -370,9 +408,9 @@ async def set_columns(s: AsyncSession, t: Table, changes: Any) -> Table:
             if ch["kind"] not in KINDS:
                 raise TableProblem(f"Column {col['id']}: kind is one of {sorted(KINDS)}.")
             col["kind"] = ch["kind"]
-            if col["kind"] == "select_one" and not col.get("choices"):
+            if col["kind"] in _CHOICE_KINDS and not col.get("choices"):
                 raw = raw if raw is not None else await rows(s, t)
-                seen = sorted({str(r[col["id"]]) for _, r in raw if col["id"] in r})
+                seen = _seen(col["kind"], [str(r[col["id"]]) for _, r in raw if col["id"] in r])
                 col["choices"] = {v: v for v in seen[:500]}
         if "format" in ch:
             if ch["format"] is not None and ch["format"] not in specs.DATE_FORMATS:
@@ -387,7 +425,7 @@ async def set_columns(s: AsyncSession, t: Table, changes: Any) -> Table:
                 **(col.get("choices") or {}),
                 **{str(k): str(v) for k, v in ch["choices"].items()},
             }
-        if col["kind"] != "select_one":
+        if col["kind"] not in _CHOICE_KINDS:
             col.pop("choices", None)
         if col["kind"] != "date":
             col.pop("format", None)
@@ -418,5 +456,6 @@ def summary(t: Table) -> dict[str, Any]:
         "rows": t.row_count,
         "version": t.version,
         "columns": t.columns,
+        "source": t.source,
         "updated_at": t.updated_at.isoformat() if t.updated_at else None,
     }

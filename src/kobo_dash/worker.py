@@ -1,9 +1,9 @@
 """The poller worker: `python -m kobo_dash.worker`.
 
-Every POLL_TICK seconds it claims due projects with `FOR UPDATE SKIP LOCKED`, so several
-workers never poll the same project. A claim pushes `next_poll_at` out by a lease;
-poller.poll() then sets the real next time. If a worker dies mid-poll, the lease runs
-out and another one picks the project up.
+Every POLL_TICK seconds it claims due projects, and due EspoCRM feeds (feeds.py), with
+`FOR UPDATE SKIP LOCKED`, so several workers never poll the same one. A claim pushes
+`next_poll_at` out by a lease; poller.poll() (or feeds.poll()) then sets the real next
+time. If a worker dies mid-poll, the lease runs out and another one picks it up.
 """
 
 import asyncio
@@ -13,7 +13,7 @@ import signal
 
 from sqlalchemy import text
 
-from kobo_dash import db, poller
+from kobo_dash import db, feeds, poller
 from kobo_dash.config import get_settings
 
 LEASE_SECONDS = 900
@@ -56,11 +56,22 @@ async def _one(project_id: int) -> None:
     )
 
 
+async def _feed(feed_id: int) -> None:
+    try:
+        status = await feeds.poll(feed_id)
+    except Exception:
+        log.error("poll crashed for EspoCRM feed %s", feed_id)  # not the text: it may hold a row
+        return
+    log.info("polled EspoCRM feed %s: %s", feed_id, status)
+
+
 async def run_once() -> int:
     """One tick: claim and poll what is due. Returns how many were polled."""
-    ids = await claim(get_settings().poll_parallel)
-    await asyncio.gather(*(_one(i) for i in ids))
-    return len(ids)
+    n = get_settings().poll_parallel
+    ids = await claim(n)
+    feed_ids = await feeds.claim(n, LEASE_SECONDS)
+    await asyncio.gather(*(_one(i) for i in ids), *(_feed(i) for i in feed_ids))
+    return len(ids) + len(feed_ids)
 
 
 async def run(stop: asyncio.Event) -> None:

@@ -14,6 +14,8 @@ KIND_LABELS = {
     "number": "Number",
     "date": "Date",
     "select_one": "Categories",
+    "select_multiple": "Several categories",
+    "geo": "Map point",
 }
 
 

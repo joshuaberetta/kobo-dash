@@ -99,8 +99,9 @@ async def clean(database):
             text(
                 "TRUNCATE narrative_citations, narrative_publications, evidence_findings, "
                 "evidence_sources, dashboard_images, boundaries, spec_revisions, "
-                "dashboard_sources, table_rows, tables, poll_runs, submissions, form_versions, "
-                "dashboards, projects, kobo_credentials, owners, used_assertions "
+                "dashboard_sources, espo_feeds, table_rows, tables, poll_runs, submissions, "
+                "form_versions, dashboards, projects, kobo_credentials, espo_connections, owners, "
+                "used_assertions "
                 "RESTART IDENTITY"
             )
         )

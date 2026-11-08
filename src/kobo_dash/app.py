@@ -12,7 +12,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from kobo_dash import admin, api, db, editor, login, pages, tables_admin, viewer
+from kobo_dash import admin, api, db, editor, espo_admin, login, pages, tables_admin, viewer
 from kobo_dash.assertions import check_public_key
 from kobo_dash.config import get_settings
 from kobo_dash.crypto import keyring
@@ -61,6 +61,10 @@ def build_app() -> Starlette:
         Route("/api/tables/{key}", api.get_table, methods=["GET"]),
         Route("/api/tables/{key}", api.put_table, methods=["PUT"]),
         Route("/api/tables/{key}/columns", api.patch_table_columns, methods=["PATCH"]),
+        Route("/api/espo", api.list_espo, methods=["GET"]),
+        Route("/api/espo/feeds", api.create_espo_feed, methods=["POST"]),
+        Route("/api/espo/feeds/{key}", api.update_espo_feed, methods=["PATCH"]),
+        Route("/api/espo/feeds/{key}", api.delete_espo_feed, methods=["DELETE"]),
         Route("/api/dashboards/{slug}/revisions", api.list_revisions, methods=["GET"]),
         Route(
             "/api/dashboards/{slug}/revisions/{revision}/restore",
@@ -84,6 +88,7 @@ def build_app() -> Starlette:
         ),
         Route("/api/dashboards/{slug}/widgets/{widget}/rows", api.get_table_rows, methods=["GET"]),
         Route("/admin/kobo-access", admin.kobo_access, methods=["POST"]),
+        Route("/admin/espo", espo_admin.action, methods=["POST"]),
         Route("/admin/evidence", admin.evidence_page, methods=["GET"]),
         Route("/admin/evidence/archive", admin.evidence_archive, methods=["POST"]),
         Route("/admin/evidence/delete", admin.evidence_delete, methods=["POST"]),

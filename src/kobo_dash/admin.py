@@ -20,7 +20,9 @@ from kobo_dash import (
     credentials,
     dashboards,
     db,
+    espo,
     evidence,
+    feeds,
     house,
     images,
     owners,
@@ -215,9 +217,11 @@ async def home(request: Request, *, error: str = "", notice: str = "") -> Respon
             stale = {d.id: len(await publishing.needing_review(s, d)) for d, _ in items}
             n_sources, n_findings = await evidence.counts(s, owner.id)
             library = await tables.library(s, owner.id)
+            connections = await espo.for_owner(s, owner.id)
+            espo_feeds = await feeds.for_owner(s, owner.id)
     except _NotSignedIn:
         return _to_login()
-    from kobo_dash import tables_admin  # it uses this module's helpers
+    from kobo_dash import espo_admin, tables_admin  # they use this module's helpers
 
     csrf = esc(_csrf(request))
     rows = "".join(_dashboard_card(d, p, csrf, stale.get(d.id, 0)) for d, p in items)
@@ -237,7 +241,8 @@ async def home(request: Request, *, error: str = "", notice: str = "") -> Respon
 {listing}
 {_evidence_card(n_sources, n_findings)}
 {_account(cred, csrf)}
-{tables_admin.card(library, csrf)}"""
+{tables_admin.card(library, csrf)}
+{espo_admin.card(connections, espo_feeds, csrf)}"""
     return page("Dashboards", body, 400 if error else 200, account=_bar(owner), heading=heading)
 
 

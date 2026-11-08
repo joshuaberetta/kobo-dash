@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from kobo_dash import boundaries, dashboards, db, poller, tables, views
 from kobo_dash.live import Broker
-from kobo_dash.models import Dashboard
+from kobo_dash.models import Dashboard, Table
 from tests import helpers, sample2, test_sources
 from tests.conftest import sign
 from tests.test_api import bearer
@@ -278,6 +278,81 @@ async def test_an_agents_targets_table_joins_a_choropleth(client, signed):
         json={"columns": ["a"], "rows": [[i] for i in range(tables.MAX_AGENT_ROWS + 1)]},
     )
     assert too_many.status_code == 400 and "admin page" in too_many.json()["error"]
+
+
+def test_geo_inferred_select_multiple_declared():
+    columns, rows = tables.parse(
+        b"site,where,needs\nS1,18.01 -76.80 12 5,water food\nS2,18.40 -77.10,water\n"
+        b"S3,17.99 -76.79,shelter\n"
+    )
+    assert [c["kind"] for c in columns] == ["text", "geo", "text"]  # needs: never guessed
+    cols, out = tables.declared(
+        [{"id": "needs", "kind": "select_multiple"}, "where"],
+        [["water  food", "18 -76"], ["shelter", "0 0"]],
+    )
+    # An unset 0 0 fix isn't a place: that column stays text
+    assert [(c["id"], c["kind"]) for c in cols] == [("needs", "select_multiple"), ("where", "text")]
+    assert cols[0]["choices"] == {"food": "food", "shelter": "shelter", "water": "water"}
+    t = Table(columns=[{"id": "where", "kind": "geo"}, {"id": "needs", "kind": "select_multiple"}])
+    raw = [(1, {"where": "18 -76", "needs": "water  food"}), (2, {"where": "0 0"})]
+    typed = tables.typed(t, raw)
+    assert typed == [{"_id": 1, "where": "18 -76", "needs": "water food"}, {"_id": 2}]
+    q = tables.form(Table(columns=cols)).questions["needs"]
+    assert (q.kind, q.choices["water"]) == ("select_multiple", "water")
+
+
+async def test_sites_on_a_map_and_needs_counted_once_each(client, signed):
+    """A table of sites, as an EspoCRM feed gives it (plans/espo-source-plan.md): a point
+    map of their locations, and a bar of needs where a site counts once per need."""
+    _, slug = signed
+    put = await _call(
+        client,
+        "PUT",
+        "/api/tables/sites",
+        json={
+            "name": "Sites",
+            "columns": [
+                "code",
+                {"id": "location", "kind": "geo"},
+                {"id": "needs", "kind": "select_multiple", "choices": {"water": "Water"}},
+            ],
+            "rows": [
+                ["S1", "18.0179 -76.8099", "water food"],
+                ["S2", "18.4762 -77.8939", "water"],
+                ["S3", "18.0179 -76.8099", "shelter"],
+            ],
+        },
+    )
+    assert put.status_code == 200, put.text
+    assert [c["kind"] for c in put.json()["columns"]] == ["text", "geo", "select_multiple"]
+    added = await _call(
+        client, "POST", f"/api/dashboards/{slug}/sources", json={"table": "sites", "alias": "sites"}
+    )
+    assert added.status_code == 201, added.text
+    spec = {
+        "datasets": [{"id": "s", "from": [{"source": "sites"}]}],
+        "pages": [
+            {
+                "id": "p",
+                "rows": [
+                    {
+                        "widgets": [
+                            {"id": "m", "type": "map", "dataset": "s", "field": "location"},
+                            {"id": "b", "type": "bar", "dataset": "s", "field": "needs"},
+                        ]
+                    }
+                ],
+            }
+        ],
+    }
+    saved = await _call(client, "PUT", f"/api/dashboards/{slug}/spec", json={"spec": spec})
+    assert saved.status_code == 200 and saved.json()["problems"] == [], saved.text
+    page = (await _call(client, "GET", f"/api/dashboards/{slug}/widgets")).json()
+    [[shown, bars]] = page["rows"]
+    points = {(round(x["lat"], 2), round(x["lon"], 2)): x["count"] for x in shown["points"]}
+    assert points == {(18.02, -76.81): 2, (18.48, -77.89): 1}
+    counts = {c["label"]: c["count"] for c in bars["categories"]}
+    assert counts == {"Water": 2, "food": 1, "shelter": 1}
 
 
 async def test_a_new_version_changes_the_page_and_reaches_streams(client, signed):

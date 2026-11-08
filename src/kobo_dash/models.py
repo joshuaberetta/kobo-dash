@@ -113,6 +113,59 @@ class KoboCredential(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
 
 
+class EspoConnection(Base):
+    """An owner's EspoCRM API user (plans/espo-source-plan.md): its URL and key, the key
+    encrypted (crypto.py), entered only in the admin page. Feeds read through it."""
+
+    __tablename__ = "espo_connections"
+    __table_args__ = (UniqueConstraint("owner_id", "name"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    base_url: Mapped[str] = mapped_column(Text)
+    api_user: Mapped[str] = mapped_column(Text)
+    key_id: Mapped[str] = mapped_column(String(16))
+    key_ciphertext: Mapped[str] = mapped_column(Text)
+    # ok | key_refused | unreachable
+    status: Mapped[str] = mapped_column(String(16), server_default="ok")
+    last_error: Mapped[str | None] = mapped_column(Text)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _now()
+
+
+class EspoFeed(Base):
+    """One EspoCRM entity's records, some of their fields and a filter, kept as a library
+    table (`table_id`) that the poller replaces when EspoCRM changes (feeds.py)."""
+
+    __tablename__ = "espo_feeds"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    table_id: Mapped[int] = mapped_column(
+        ForeignKey("tables.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    connection_id: Mapped[int | None] = mapped_column(
+        ForeignKey("espo_connections.id", ondelete="SET NULL"), index=True
+    )
+    entity: Mapped[str] = mapped_column(String(60))
+    fields: Mapped[list[str]] = mapped_column(JSONB)
+    where: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default="[]")
+    refresh_seconds: Mapped[int] = mapped_column(Integer, server_default="300")
+    # waiting | ok | key_refused | no_access | failing | too_large | no_connection
+    status: Mapped[str] = mapped_column(String(16), server_default="waiting")
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_success: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failures: Mapped[int] = mapped_column(Integer, server_default="0")
+    # What EspoCRM had at the last poll: its records' count and newest change
+    seen: Mapped[str | None] = mapped_column(Text)
+    next_poll_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    created_at: Mapped[datetime] = _now()
+    table: Mapped["Table"] = relationship(lazy="selectin")
+    connection: Mapped["EspoConnection | None"] = relationship(lazy="selectin")
+
+
 # Project states, shown to the owner.
 OK, WAITING, NEEDS_ACCOUNT, TOKEN_REFUSED, NO_ACCESS, NOT_MANAGER, TOO_LARGE, FAILING = (
     "ok",
@@ -184,6 +237,9 @@ class Table(Base):
     columns: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     # Bumped by every upload (the rows) and column change: caches and open pages follow.
     version: Mapped[int] = mapped_column(Integer, server_default="1")
+    # Where its rows come from: upload (the admin page), agent (kobo-mcp), espo (a feed's
+    # poll; nothing else may replace them)
+    source: Mapped[str] = mapped_column(String(8), server_default="upload")
     row_count: Mapped[int] = mapped_column(Integer, server_default="0")
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
