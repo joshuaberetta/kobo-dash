@@ -137,6 +137,11 @@ Contact, User, Account's people fields, and attachment fields.
 
 1. **Table kinds** `geo` and `select_multiple` (tables, engine, editor). Acceptance: an
    uploaded CSV with both maps and charts as a Kobo form's would.
+   *2026-11-08: code and tests written on branch `espo-source` (`tables.py`: the kinds,
+   geo inferred from values, select_multiple only when declared, choices from split
+   values; `tables_admin.py` labels; `tests/test_tables.py` two new tests). Not run yet:
+   the tests need the compose database. Still to do: kobo-mcp's kind descriptions
+   (`tools/dashboards.py`), and the editor's kind picker if it lists kinds.*
 2. **EspoCRM connections**: model, migration, admin page, the check. Acceptance: tests
    with a fake EspoCRM (refused key, admin key, unreachable, private URL); live against
    the kobo-espo test droplet with a read-only API user.
