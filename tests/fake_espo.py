@@ -32,6 +32,8 @@ SITE_FIELDS = {
     "createdAt": {"type": "datetime"},
     "modifiedAt": {"type": "datetime"},
 }
+# The fields' labels, as EspoCRM's I18n gives them (entityDefs have none)
+SITE_FIELD_LABELS = {"siteCode": "Site code", "lastVisit": "Last visit"}
 SITE_LABELS = {
     "status": {"planned": "Planned", "operational": "Operational", "needs_repair": "Needs repair"},
     "needs": {"water": "Water", "food": "Food", "shelter": "Shelter"},
@@ -67,6 +69,7 @@ class FakeEspo:
         self.reads = {KEY: {"CSite"}}  # what each key's role may read
         self.fields = {"CSite": SITE_FIELDS}
         self.labels = {"CSite": SITE_LABELS}
+        self.field_labels = {"CSite": SITE_FIELD_LABELS}
         self.rows: dict[str, list[dict[str, Any]]] = {"CSite": [site(n) for n in range(1, 4)]}
         self.requests: list[httpx.Request] = []
         self.down = False
@@ -97,7 +100,7 @@ class FakeEspo:
             return httpx.Response(
                 200,
                 json={
-                    e: {"options": o}
+                    e: {"options": o, "fields": self.field_labels.get(e, {})}
                     for e, o in self.labels.items()
                     if e in self.reads.get(key, ())
                 },

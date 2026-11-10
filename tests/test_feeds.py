@@ -76,6 +76,9 @@ async def test_a_feed_is_a_table_of_the_records(fakes):
         "location": "geo",
         "modified_at": "date",
     }
+    labels = {c["id"]: c["label"] for c in t.columns}
+    # EspoCRM's labels where it has them (its I18n), the field's name where it hasn't
+    assert (labels["site_code"], labels["last_visit"], labels["people"]) == ("Site code", "Last visit", "people")
     status = next(c for c in t.columns if c["id"] == "status")
     assert status["choices"] == {
         "planned": "Planned",

@@ -187,7 +187,13 @@ async def describe(c: espo.Espo, entity: str) -> tuple[dict[str, Any], dict[str,
             f"The API user can't read {entity} in EspoCRM (or there is no such entity)."
         )
     i18n = await c.get("I18n")
-    labels = ((i18n or {}).get(entity) or {}).get("options") or {} if isinstance(i18n, dict) else {}
+    mine = ((i18n or {}).get(entity) or {}) if isinstance(i18n, dict) else {}
+    labels = mine.get("options") or {}
+    # A column's label is the field's, as EspoCRM shows it ("Type", not "csoType"): it's in
+    # EspoCRM's labels (I18n), not in the entity's definitions
+    for f, label in (mine.get("fields") or {}).items():
+        if f in fields and isinstance(fields[f], dict) and not fields[f].get("label") and label:
+            fields[f] = {**fields[f], "label": str(label)}
     return fields, labels
 
 
