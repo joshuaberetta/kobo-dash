@@ -239,6 +239,18 @@ export function unavailable(type: string, fields: Field[], layers: Layer[]): str
   return null;
 }
 
+/** Why `w` can't become `type` without losing its question, or null. Bar, donut and
+ * tiles chart the same answers, so switching between them must keep the question: a
+ * donut can't show a question with several answers, and would pick another. */
+export function loses(type: string, w: WidgetSpec, fields: Field[]): string | null {
+  const same = ["bar", "donut", "tiles"];
+  if (!same.includes(type) || !same.includes(w.type) || !w.field) return null;
+  const f = fields.find((x) => x.xpath === w.field);
+  const kinds = typeInfo(type).kinds;
+  if (!f || !kinds || kinds.includes(f.kind)) return null;
+  return f.kind === SM ? "Not for a question with several answers." : "Not for this question.";
+}
+
 /** A new widget of `type`, with sensible fields picked; `keep` carries what fits over
  * from the widget it replaces (changing a widget's type). */
 export function newWidget(type: string, fields: Field[], layers: Layer[], taken: Iterable<string>,

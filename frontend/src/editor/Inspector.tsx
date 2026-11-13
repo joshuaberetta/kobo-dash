@@ -2,7 +2,7 @@
 // the form can't express (conditions, translated texts) is in "Advanced", as JSON.
 import { cloneElement, useEffect, useId, useState, type ReactElement, type ReactNode } from "react";
 import {
-  DATE, GEO, GRAPHIC, MAX_TIP_EXTRAS, NUMBER, SM, SO, TEXT, TIP_ROWS, TYPES, freshId, tidyTooltip, typeInfo, unavailable,
+  DATE, GEO, GRAPHIC, MAX_TIP_EXTRAS, NUMBER, SM, SO, TEXT, TIP_ROWS, TYPES, freshId, tidyTooltip, typeInfo, unavailable, loses,
   usable, usedBy, widgets, MAIN, datasetOf, type DatasetInfo, type Field, type Layer, type Spec, type Text,
   type WidgetSpec,
 } from "./spec";
@@ -240,7 +240,7 @@ export function Inspector(props: Props) {
       <Labeled label="Type">
         <select value={w.type} onChange={(e) => props.onType(e.target.value)}>
           {TYPES.filter((t) => !props.inGraphic || GRAPHIC.includes(t.type)).map((t) => {
-            const why = t.type === w.type ? null : unavailable(t.type, fields, layers);
+            const why = t.type === w.type ? null : unavailable(t.type, fields, layers) ?? loses(t.type, w, fields);
             return <option key={t.type} value={t.type} disabled={!!why}>{t.label}{why ? ` (${why})` : ""}</option>;
           })}
         </select>
