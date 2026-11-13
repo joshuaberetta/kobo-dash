@@ -674,6 +674,9 @@ def table(
 ) -> dict[str, Any]:
     cols = w.columns
     cells = [[cell(form, c, r.get(c)) for c in cols] for r in rows]
+    # A submission that answered none of the columns (an "other" text the form's logic
+    # skipped) would be a row of dashes.
+    cells = [row for row in cells if any(v is not None for v in row)]
     if search and w.options.search:
         needle = search.casefold()
         cells = [row for row in cells if any(needle in str(v).casefold() for v in row if v)]

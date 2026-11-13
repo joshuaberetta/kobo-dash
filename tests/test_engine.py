@@ -211,6 +211,8 @@ def test_table():
     # Newest first by default.
     plain = run({"id": "t", "type": "table", "columns": ["comment"]})
     assert plain["rows"][0] == ["fine"]
+    # Submissions that answered none of the columns aren't rows.
+    assert plain["total"] == 6 and None not in sum(plain["rows"], [])
 
 
 def test_language():
