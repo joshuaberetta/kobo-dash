@@ -328,3 +328,11 @@ Before the first deploy:
    in the console, and `CRED_KEYS` on both web and poller (one value, step 2).
 3. On kobo-mcp staging, set `DASH_URL=https://staging.dash.kobolabs.dev` and the matching
    `DASH_SIGNING_KEY` (SECRET), and deploy the `dashboards-step-1` branch there.
+
+## Deploy (production)
+
+`.do/app.yaml` is the `kobo-dash` app at `dash.kobolabs.dev`, with its own dev Postgres and
+secrets. Like kobo-mcp, it deploys from the `production` branch: release by fast-forwarding
+`production` to a `main` commit that has passed on staging, together with kobo-mcp's
+`production` when the two changed together (kobo-dash first, as above). kobo-mcp
+production holds `DASH_URL=https://dash.kobolabs.dev` and the matching `DASH_SIGNING_KEY`.

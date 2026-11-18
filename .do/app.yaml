@@ -1,0 +1,101 @@
+# DigitalOcean App Platform spec (production). Created once with
+#   doctl apps create --spec <copy of this file with the SECRETs filled in>
+# SECRET values (SECRET_KEY, CRED_KEYS, DASH_PUBLIC_KEY) live only in DO, never here, and
+# differ from staging's. Don't apply this file to the running app as-is (its empty
+# SECRETs could blank the live ones): edit the live spec (`doctl apps spec get`).
+# Production deploys from the `production` branch: release by fast-forwarding it to a
+# main commit that has passed on staging, after kobo-mcp's (or with it).
+# kobo-mcp production needs DASH_URL=https://dash.kobolabs.dev and the matching
+# DASH_SIGNING_KEY (auth/sso.py).
+# The database is a dev database, like staging's: no backups. Move to a managed cluster
+# before data there matters.
+name: kobo-dash
+region: nyc
+alerts:
+  - rule: DEPLOYMENT_FAILED
+  - rule: DOMAIN_FAILED
+domains:
+  - domain: dash.kobolabs.dev
+    type: PRIMARY
+    zone: kobolabs.dev
+databases:
+  - name: db
+    engine: PG
+    version: "17"
+    production: false
+jobs:
+  # Migrations run before each deploy goes live.
+  - name: migrate
+    kind: PRE_DEPLOY
+    github:
+      repo: joshuaberetta/kobo-dash
+      branch: production
+      deploy_on_push: true
+    dockerfile_path: Dockerfile
+    run_command: alembic upgrade head
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    envs:
+      - key: DATABASE_URL
+        scope: RUN_TIME
+        value: ${db.DATABASE_URL}
+services:
+  - name: web
+    github:
+      repo: joshuaberetta/kobo-dash
+      branch: production
+      deploy_on_push: true
+    dockerfile_path: Dockerfile
+    http_port: 8080
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    health_check:
+      http_path: /healthz
+    envs:
+      # config.py turns the plain postgresql:// URL into the asyncpg form.
+      - key: DATABASE_URL
+        scope: RUN_TIME
+        value: ${db.DATABASE_URL}
+      - key: PUBLIC_URL
+        scope: RUN_TIME
+        value: https://dash.kobolabs.dev
+      - key: MCP_URL
+        scope: RUN_TIME
+        value: https://mcp.kobolabs.dev
+      - key: HOST
+        scope: RUN_TIME
+        value: 0.0.0.0
+      - key: PORT
+        scope: RUN_TIME
+        value: "8080"
+      # The viewer's password rate limit keys on the caller's IP (step 4).
+      - key: CLIENT_IP_HEADER
+        scope: RUN_TIME
+        value: do-connecting-ip
+      - key: DASH_PUBLIC_KEY
+        scope: RUN_TIME
+        type: SECRET
+      - key: SECRET_KEY
+        scope: RUN_TIME
+        type: SECRET
+      # Encrypts dashboard-account tokens. The same value on web (stores) and worker (uses).
+      - key: CRED_KEYS
+        scope: RUN_TIME
+        type: SECRET
+workers:
+  # The poller: claims due projects, so more instances are safe (worker.py).
+  - name: poller
+    github:
+      repo: joshuaberetta/kobo-dash
+      branch: production
+      deploy_on_push: true
+    dockerfile_path: Dockerfile
+    run_command: python -m kobo_dash.worker
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    envs:
+      - key: DATABASE_URL
+        scope: RUN_TIME
+        value: ${db.DATABASE_URL}
+      - key: CRED_KEYS
+        scope: RUN_TIME
+        type: SECRET
